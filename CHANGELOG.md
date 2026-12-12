@@ -109,6 +109,11 @@
   （升级引导、打开即幂等补齐 ini、导出 filter.txt、查询安装状态等）逐个列入
   白名单并注明原因。方法体截断到下一个方法声明为止，避免把 `requirePost`
   辅助函数自身的定义误当成调用而漏报。
+- 新增 PHP 8 移除函数扫描：`each()`、`create_function()`、`money_format()`、
+  `ereg`/`eregi`、`get_magic_quotes_*`、`utf8_encode`/`utf8_decode`、`mysql_*`
+  在 8.x 已移除，命中即 fatal，且只有真正执行到那一行才会暴露。全仓库扫描结果
+  为零命中（此前只有一处 `${...}` 被误报，实为 PHP 单引号字符串里的 shell
+  参数展开）。
 
 ### Changed
 - 伪协议收尾，模板与页面脚本中已无 `javascript:`：

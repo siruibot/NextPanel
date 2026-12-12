@@ -5478,6 +5478,20 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过写操作 POST 扫描\n'
 fi
 
+# PHP 8 已移除的函数：一旦命中就是 fatal error，而且只有真正执行到那一行才暴露，
+# 静态扫描比等用户在某个冷门页面点一下更可靠。
+php8_bad="$(grep -rnE --include='*.php' '(^|[^A-Za-z0-9_>$])(each|create_function|money_format|ereg|eregi|get_magic_quotes_gpc|get_magic_quotes_runtime|utf8_encode|utf8_decode|mysql_query|mysql_connect|mysql_fetch_array)[[:space:]]*\(' \
+  "$ROOT/data/kangle/nodewww/webftp/admin" \
+  "$ROOT/data/kangle/nodewww/webftp/vhost" \
+  "$ROOT/data/kangle/nodewww/webftp/framework" \
+  "$ROOT/data/kangle/nodewww/webftp/api" 2>/dev/null | grep -v '/lng/' || true)"
+if [[ -z "$php8_bad" ]]; then
+  ok "未使用 PHP 8 已移除的函数"
+else
+  bad "存在 PHP 8 已移除的函数调用"
+  printf '%s\n' "$php8_bad" | head -5
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
