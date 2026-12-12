@@ -249,7 +249,7 @@ function check_db(status)
     <div class="form-group">
       <label>计划任务:</label>
     <div class="controls">
-        <input style="width:60px;" name="cron" value="{{$vhost.cron}}">条
+        <input style="width:60px;" name="cron" value="{{$vhost.cron|escape}}">条
       </div>
   </div>
     <div class="form-group">
@@ -262,7 +262,7 @@ function check_db(status)
     <div class="form-group">
       <label>域名绑定个数(-1表示无限):</label>
     <div class="controls">
-        <input name="domain" id='domain' value="{{if $vhost}}{{$vhost.domain}}{{else}}-1{{/if}}" style="width:120px;">
+        <input name="domain" id='domain' value="{{if $vhost}}{{$vhost.domain|escape}}{{else}}-1{{/if}}" style="width:120px;">
       </div>
   </div>
 

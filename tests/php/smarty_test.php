@@ -25,6 +25,15 @@ function ep_json_for_script($value)
 	return json_encode($value, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 }
 
+/**
+ * 与 runtime.php 的 ep_js_source 同义：把引擎返回的 JS 源码里的 "</"
+ * 改写成 "<\/"，让 HTML 解析器看不到 script 结束标签。
+ */
+function ep_js_source($value)
+{
+	return str_replace('</', '<\\/', (string) $value);
+}
+
 function is_https()
 {
 	return false;
@@ -130,6 +139,7 @@ file_put_contents($fixture . '/fixture.html', <<<'SMARTY'
 {{include file='partial.html'}}
 {{if is_https()}}HTTPS{{else}}HTTP{{/if}}
 {{$payload|ep_json_for_script}}
+{{$rqs|ep_js_source}}
 {{number_format(12345.6,1)}}
 {{substr(md5('nextpanel'),0,6)}}
 {{foreach from=$rows item=row}}{{$row|upper}};{{/foreach}}
@@ -139,6 +149,7 @@ $smarty = TPL::template_config($fixture . '/');
 $smarty->setCompileDir($tmp . '/compiled-fixture');
 $smarty->assign('name', '<Next & "Panel">');
 $smarty->assign('payload', array('html' => '</script><script>alert(1)</script>'));
+$smarty->assign('rqs', 'rqs=[["/?x=</script><script>alert(1)</script>"]];');
 $smarty->assign('rows', array('next', 'panel'));
 $html = '';
 try {
@@ -149,6 +160,8 @@ try {
 smarty_test_check('include 与 HTML 转义正常', strpos($html, '&lt;Next &amp; &quot;Panel&quot;&gt;') !== false, $html);
 smarty_test_check('条件函数经白名单正常执行', strpos($html, 'HTTP') !== false && strpos($html, 'HTTPS') === false, $html);
 smarty_test_check('JSON 修饰器阻止 script 逃逸', strpos($html, '</script><script>') === false && strpos($html, '\u003C') !== false, $html);
+smarty_test_check('JS 源码修饰器阻止 script 逃逸',
+	strpos($html, '</script') === false && strpos($html, '<\\/script><script>alert(1)<\\/script>') !== false, $html);
 smarty_test_check('内置函数、循环与 upper 修饰器正常', strpos($html, '12,345.6') !== false
 	&& strpos($html, substr(md5('nextpanel'), 0, 6)) !== false
 	&& strpos($html, 'NEXT;PANEL;') !== false, $html);

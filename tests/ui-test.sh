@@ -1403,6 +1403,105 @@ else
   ok "模板已无裸 json_encode 内联"
 fi
 
+# 2.23) 模板输出转义：XSS 的最后一道闸
+#   模板本身不执行任何过滤，`{{$x}}` 就是把 PHP 字符串原样拼进 HTML。
+#   数据行、配置项与站点名/模块名/目录名都来自数据库或文件系统，
+#   一旦有人写进 `<script>` 或 `" onmouseover=…`，页面就成了存储型 XSS。
+#   规则：请求参数（$smarty.get 等）与数据行字段（$row.* / $setting.* …）
+#   直接输出时必须带 |escape；只有 id / port / quota / pct 之类数值字段、
+#   算术表达式与脚本块内的 JS 片段例外。新增字段忘了转义会在这里失败。
+if command -v python3 >/dev/null 2>&1; then
+  if python3 - "$WEB" <<'PY'
+import re, sys, pathlib
+
+web = pathlib.Path(sys.argv[1])
+roots = [web / 'admin/view', web / 'vhost/view']
+expr_re = re.compile(r'\{\{([^{}]*)\}\}')
+script_re = re.compile(r'<script\b(?![^>]*\bsrc=)[^>]*>(.*?)</script>', re.S | re.I)
+skip_re = re.compile(r'^(if |elseif |/if|else\b|assign |foreach |/foreach|section |include |'
+                     r'literal|/literal|strip|capture|/capture|config_load|break|continue|'
+                     r'php|/php|for |/for|\*)')
+prefixes = {'row', 'file', 'setting', 'user', 'task', 'node', 'nd', 'vhost',
+            'channel', 'cron', 'b', 'creds', 'quota', 'flow', 'db'}
+numeric_field = re.compile(
+    r'(id|uid|gid|port|status|prio|ttl|version|cycle|timeout|errcount|latency|retry|'
+    r'wait|count|quota|pct|total|used|left|limit|time|days?|date|hour|size|max|min|'
+    r'num|sum|level|record|worker|queue|subdir|connect|dsl|usl|rate|flag|code)$', re.I)
+
+def js_lines(text):
+    lines = set()
+    for m in script_re.finditer(text):
+        start = text[:m.start(1)].count('\n') + 1
+        end = start + m.group(1).count('\n')
+        lines.update(range(start, end + 1))
+    return lines
+
+param_bad, data_bad = [], []
+for root in roots:
+    for path in root.rglob('*'):
+        if not path.is_file():
+            continue
+        text = path.read_text(errors='replace')
+        in_js = js_lines(text)
+        rel = path.relative_to(web)
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for m in expr_re.finditer(line):
+                inner = m.group(1).strip()
+                if skip_re.match(inner):
+                    continue
+                if inner.startswith('$smarty.'):
+                    if re.search(r'\$smarty\.(get|request|post|cookie)\.', inner) \
+                            and '|escape' not in inner:
+                        param_bad.append('%s:%d %s' % (rel, lineno, inner[:100]))
+                    continue
+                if lineno in in_js:
+                    continue
+                if '|escape' in inner or '|ep_json_for_script' in inner \
+                        or '|ep_js_source' in inner:
+                    continue
+                name = re.match(r'\$([A-Za-z_][A-Za-z0-9_]*)', inner)
+                if not name or name.group(1) not in prefixes:
+                    continue
+                expr = inner.split('|')[0]
+                if '(' in expr or '[' in expr or '/' in expr or '*' in expr \
+                        or '+' in expr or re.search(r'\s-\s', expr):
+                    continue
+                field = expr.split('.')[-1]
+                if numeric_field.search(field):
+                    continue
+                data_bad.append('%s:%d %s' % (rel, lineno, expr[:100]))
+
+if param_bad:
+    print('请求参数未转义输出:')
+    print('\n'.join(param_bad[:12]))
+if data_bad:
+    print('数据行字段未转义输出:')
+    print('\n'.join(data_bad[:12]))
+sys.exit(1 if (param_bad or data_bad) else 0)
+PY
+  then
+    ok "模板请求参数与数据行输出均已 escape"
+  else
+    bad "模板存在未转义的请求参数或数据行输出"
+  fi
+else
+  printf '\033[1;33m[SKIP]\033[0m 无 python3，跳过模板输出转义扫描\n'
+fi
+
+# 连接列表：kangle 直接把 JS 数组字面量交给模板，元素是访客可控的 URI /
+# Host / Referer。原样内联时 `</script>` 会提前闭合脚本块，必须经 ep_js_source
+# 把 "</" 改写成 "<\/" 后再输出。
+has vhost/view/default/connection/connectionfrom.html '{{$con|ep_js_source}}' \
+  && ok "连接列表内联数据经 ep_js_source 处理" || bad "连接列表仍裸输出 \$con"
+hasf framework/runtime.php 'function ep_js_source' \
+  && hasf framework/tpl.php "'ep_js_source'" \
+  && ok "ep_js_source 修饰器已注册" || bad "缺少 ep_js_source 修饰器"
+if grep -Fq '{{$con}}' "$WEB/vhost/view/default/connection/connectionfrom.html"; then
+  bad "连接列表仍有裸 {{con}} 输出"
+else
+  ok "连接列表无裸 {{\$con}} 输出"
+fi
+
 # JS 端渲染：访客可控的请求信息必须转义
 hasf vhost/view/default/js/connection.js 'function epEsc' \
   && ok "连接列表提供 HTML 转义函数" || bad "连接列表缺少转义函数"

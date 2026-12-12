@@ -337,14 +337,14 @@ if (webmit > 0) {
             <tr><td>数据库用户名</td><td>{{$user.db_name|escape}}</td></tr>
             {{/if}}
             {{/if}}
-            <tr><td>绑定域名限制</td><td>{{if $user.domain==-1}}不限{{else}}{{$user.domain}}个{{/if}}</td></tr>
+            <tr><td>绑定域名限制</td><td>{{if $user.domain==-1}}不限{{else}}{{$user.domain|escape}}个{{/if}}</td></tr>
             <tr><td>最大连接数</td><td>{{if $user.max_connect==0}}不限{{else}}{{$user.max_connect}}{{/if}}</td></tr>
             <tr><td>流量限制</td><td>{{if $user.flow_limit}}{{$user.flow_limit}}G/月{{else}}不限{{/if}}</td></tr>
             <tr><td>本月流量</td><td>{{number_format($flow.flow/1024,2)}}M</td></tr>
             <tr><td>缓存命中率</td><td>{{if $flow.flow>0}}{{number_format($flow.flow_cache*100/$flow.flow,2)}}%{{else}}0%{{/if}}</td></tr>
             <tr><td>带宽</td><td>{{if $user.speed_limit==0}}不限{{else}}{{$user.speed_limit/1024/1024*8}}Mbps{{/if}}</td></tr>
             {{if $user.cdn==0}}
-            <tr><td>语言</td><td>{{if $user.module}}{{$user.module}}{{else}}{{$user.templete}}:{{$user.subtemplete}}{{/if}}</td></tr>
+            <tr><td>语言</td><td>{{if $user.module}}{{$user.module|escape}}{{else}}{{$user.templete|escape}}:{{$user.subtemplete|escape}}{{/if}}</td></tr>
             {{if count($subtempletes)>1 && $user.cs==1}}
             <tr>
               <td>版本切换</td>

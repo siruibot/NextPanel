@@ -1974,6 +1974,24 @@ function ep_json_for_script($value)
 }
 
 /**
+ * 把引擎返回的 JS 源码安全内联进 <script>（模板修饰器）。
+ *
+ * Kangle 的 core.whm / get_connection 直接返回一段 JS 数组字面量，元素是
+ * 当前连接的源地址、请求 URI、Host 与 Referer——全部由任意访客控制。
+ * 这段文本被原样写进页面 <script> 里，HTML 解析器只认字面量 "</script"，
+ * 与 JS 的字符串边界无关：访客请求 `/?x=</script><script>…` 就能闭合脚本块，
+ * 把面板变成挂马页面。这里把 "</" 改写成 "<\/"：在 JS 字符串与正则字面量里
+ * 语义完全等价（`\/` 就是 `/`），但 HTML 解析器再也看不到结束标签。
+ *
+ * @param mixed $value JS 源码文本
+ * @return string 可安全内联的 JS 源码
+ */
+function ep_js_source($value)
+{
+	return str_replace('</', '<\\/', (string) $value);
+}
+
+/**
  * 从当前请求中提取客户端提交的 token
  *
  * 只接受 POST 字段与请求头，**不接受 GET 查询串**：

@@ -52,7 +52,7 @@
           <label>清除整个域名缓存</label>
     <div class="controls">
             <select name="domain" id="domain">
-              {{foreach from=$list item=row}}<option value="{{$row}}">{{$row}}</option>{{/foreach}}
+              {{foreach from=$list item=row}}<option value="{{$row|escape}}">{{$row|escape}}</option>{{/foreach}}
             </select>
             <input type='button' value='提交' data-ep-call="domain_cache_clean" class="btn" /></div>
   </div>

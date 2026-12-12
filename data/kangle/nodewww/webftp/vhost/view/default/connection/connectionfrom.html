@@ -11,7 +11,7 @@
 
 <script src='{{$STATIC}}js/connection.js?v={{$ep_asset_ver}}'></script>
 <script>
-  {{$con}};
+  {{$con|ep_js_source}};
   sortrq(2);
 </script>
 {{include file='common/foot.html'}}

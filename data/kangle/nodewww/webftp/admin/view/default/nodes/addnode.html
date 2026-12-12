@@ -171,7 +171,7 @@ function testDnsdun()
     <div class="controls">
               <select name='view_dir'>
                 {{for $i=0;$i<$view_dir_count;$i++}}
-                <option value="{{$view_dir[$i]}}" {{if $setting.view_dir==$view_dir[$i]}}selected {{/if}}>{{$view_dir[$i]}}</option>
+                <option value="{{$view_dir[$i]|escape}}" {{if $setting.view_dir==$view_dir[$i]}}selected {{/if}}>{{$view_dir[$i]|escape}}</option>
                 {{/for}}
               </select>
               <span class="help-text">用于切换admin和vhost目录下view目录的模板</span>

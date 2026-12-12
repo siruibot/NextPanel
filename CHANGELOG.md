@@ -19,6 +19,28 @@
   `runtime.php` 只要在 `header()` 之前被任何文件输出过字节（BOM、多余空行、
   遗留调试 echo），`headers_sent()` 即为真，整组安全头会静默丢失而页面照常
   渲染；此前只有静态 grep，证明的是「代码写了」而非「真的发出来了」。
+- 新增模板输出转义门禁（`ui-test`）：请求参数（`$smarty.get/request/post/cookie`）
+  与数据行字段（`$row.*`、`$setting.*`、`$user.*`、`$file.*`、`$vhost.*` 等 15 类）
+  直接输出时必须带 `|escape`。数值字段（id / port / quota / pct / time 等）按
+  后缀白名单放行，脚本块内的 JS 片段与算术表达式跳过。模板不执行任何过滤，
+  `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
+
+### Fixed
+- 连接列表页的内联数据经新增的 `ep_js_source` 修饰器处理。Kangle 的
+  `core.whm / get_connection` 返回的是一段 JS 数组字面量，元素是当前连接的
+  源地址、请求 URI、Host 与 Referer——全部由任意访客控制。这段文本原本被原样
+  写进页面 `<script>`，而 HTML 解析器只认字面量 `</script`，与 JS 字符串边界
+  无关：访客请求 `/?x=</script><script>…` 就能提前闭合脚本块。修饰器把 `</`
+  改写成 `<\/`，在 JS 字符串与正则里语义完全等价，但解析器再也看不到结束标签。
+- 补齐模板里遗漏的转义（此前只有零星几处带 `|escape`）：
+  - 备份设置页的备份目录、加密密码与分卷大小（`$setting.backup_dir`、
+    `$setting.backup_passwd`、卷大小循环变量）直接拼进 `value=` 属性，
+    路径里出现双引号就会闭合属性。
+  - 缓存清理页的域名下拉、防 CC 页的防护模式下拉（`$row`、`$key`）。
+  - 产品页的计划任务数、用户信息页的绑定域名数与模块/模板名
+    （`$vhost.cron`、`$user.domain`、`$user.module`、`$user.templete`、
+    `$user.subtemplete`）。
+  - 文件管理页「属性」按钮的 `data-ep-arg1`、新增节点页的模板目录下拉。
 
 ### Removed
 - 删除 7 个没有任何入口的孤儿模板：`admin/view/default/nodes/listnode.html`、

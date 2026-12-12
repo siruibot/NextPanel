@@ -17,7 +17,7 @@ class TPL
 		$functions = array(
 			'basename', 'ceil', 'date', 'gethostbyname', 'implode', 'intval',
 			'md5', 'number_format', 'strncasecmp', 'time', 'urlencode',
-			'ep_json_for_script', 'is_https'
+			'ep_json_for_script', 'ep_js_source', 'is_https'
 		);
 		foreach ($functions as $function) {
 			$tpl->registerPlugin('modifier', $function, $function);

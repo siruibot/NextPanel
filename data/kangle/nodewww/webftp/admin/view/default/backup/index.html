@@ -127,7 +127,7 @@ function view_ftp(val)
           <div class="form-group">
             <label>备份文件目录</label>
     <div class="controls">
-    <input name="backup_dir" value="{{if $setting.backup_dir}}{{$setting.backup_dir}}{{else}}{{$dir}}{{/if}}" >
+    <input name="backup_dir" value="{{if $setting.backup_dir}}{{$setting.backup_dir|escape}}{{else}}{{$dir|escape}}{{/if}}" >
   </div>
   </div>
           <div class="form-group">
@@ -157,7 +157,7 @@ function view_ftp(val)
             <label>分卷大小</label>
     <div class="controls">
     {{foreach from=$volumn_size item=row}}
-    <label class="radio-inline"><input name="volumn_size" type="radio" value="{{$row}}" {{if $setting.volumn_size==$row}}checked{{/if}}>{{$row}}M</label>
+    <label class="radio-inline"><input name="volumn_size" type="radio" value="{{$row|escape}}" {{if $setting.volumn_size==$row}}checked{{/if}}>{{$row|escape}}M</label>
     {{/foreach}}
   </div>
   </div>
@@ -187,7 +187,7 @@ function view_ftp(val)
           <div class="form-group">
             <label>加密密码</label>
     <div class="controls">
-    <input name="backup_passwd" value="{{if $setting.backup_passwd}}{{$setting.backup_passwd}}{{/if}}" >
+    <input name="backup_passwd" value="{{if $setting.backup_passwd}}{{$setting.backup_passwd|escape}}{{/if}}" >
   </div>
   </div>
         </div>

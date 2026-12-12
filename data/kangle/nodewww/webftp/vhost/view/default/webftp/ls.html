@@ -94,7 +94,7 @@ var cwd = '{{$cwd|escape:'javascript'}}';
               {{/if}}
             </td>
             <td>
-              <button type="button" class="ep-linklike" data-ep-call="file_access" data-ep-arg0="{{$cwd|escape}}/{{$file.filename|escape}}" data-ep-arg1="{{$file.dir}}" data-ep-arg2="{{$file.propty|escape}}">属性</button>
+              <button type="button" class="ep-linklike" data-ep-call="file_access" data-ep-arg0="{{$cwd|escape}}/{{$file.filename|escape}}" data-ep-arg1="{{$file.dir|escape}}" data-ep-arg2="{{$file.propty|escape}}">属性</button>
               {{if $file.propty=='deny'}}
               <span class="badge badge-danger">锁定</span>
               {{/if}}
