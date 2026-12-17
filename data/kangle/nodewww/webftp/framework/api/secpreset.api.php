@@ -277,6 +277,8 @@ class SecpresetAPI extends API
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload)',
+			'(?:^|/)var/log/(?:auth\.log|secure|syslog)',
+			'\.ssh/config',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
 			'(?:^|/)run/secrets/',
 			'\.(?:bash|zsh|mysql|psql|python)_history',
@@ -1384,7 +1386,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php|configuration\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php|configuration\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 
@@ -2786,7 +2788,7 @@ class SecpresetAPI extends API
 			),
 			'mark_add_header#csp' => array(
 				'attr' => 'Content-Security-Policy',
-				'val' => "frame-ancestors 'self'",
+				'val' => "frame-ancestors 'self'; base-uri 'self'",
 				'force' => 0,
 			),
 			'mark_add_header#coop' => array(

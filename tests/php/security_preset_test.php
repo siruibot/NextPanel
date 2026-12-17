@@ -695,6 +695,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/etc/ld.so.preload') === 1
 		&& preg_match($exploitRe, '/root/.ssh/authorized_keys') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 /var/log/auth.log、secure/syslog 与 .ssh/config',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/var/log/auth.log') === 1
+		&& preg_match($exploitRe, '/var/log/secure') === 1
+		&& preg_match($exploitRe, '/var/log/syslog') === 1
+		&& preg_match($exploitRe, '/home/u/.ssh/config') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -1220,6 +1227,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/.profile') === 1
 		&& preg_match($exposeRe, '/.vimrc') === 1
 		&& preg_match($exposeRe, '/normal/profile.txt') === 0);
+	preset_check('暴露拦截扩展 .ftpconfig/sftp.json/remote-sync.json 部署凭据',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/.ftpconfig') === 1
+		&& preg_match($exposeRe, '/sftp.json') === 1
+		&& preg_match($exposeRe, '/remote-sync.json') === 1
+		&& preg_match($exposeRe, '/normal/config.json') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -1808,6 +1821,7 @@ if (class_exists('SecpresetAPI')) {
 		&& isset($hardChain['models']['mark_add_header#csp'])
 		&& $hardChain['models']['mark_add_header#csp']['attr'] === 'Content-Security-Policy'
 		&& strpos($hardChain['models']['mark_add_header#csp']['val'], "frame-ancestors 'self'") !== false
+		&& strpos($hardChain['models']['mark_add_header#csp']['val'], "base-uri 'self'") !== false
 		&& intval($hardChain['models']['mark_add_header#csp']['force']) === 0);
 	preset_check('响应链补充 Cross-Origin-Opener-Policy 隔离跨源窗口引用',
 		is_array($hardChain)
@@ -2317,7 +2331,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'X-Original-Path') !== false
 	&& strpos($tpl, 'BCEL') !== false
 	&& strpos($tpl, 'sudoers') !== false
-	&& strpos($tpl, 'svc/axd') !== false);
+	&& strpos($tpl, 'svc/axd') !== false
+	&& strpos($tpl, 'sftp.json') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

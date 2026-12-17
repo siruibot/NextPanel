@@ -185,6 +185,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：CSP 补 base-uri 防基址劫持、扩展认证日志/.ssh config 与部署凭据暴露拦截：
+  - Web/CDN 响应 CSP 补充 `base-uri 'self'`，与 `frame-ancestors 'self'` 共同防 `<base>`
+    基址劫持与点击劫持。
+  - Web/CDN `exploitPattern()` 新增 `/var/log/auth.log`、`/var/log/secure`、`/var/log/syslog`
+    与 `.ssh/config` 敏感文件读取拦截。
+  - Web/CDN 暴露与路径规则新增 `.ftpconfig`、`sftp.json`、`remote-sync.json` 部署凭据拦截。
+  - 安全页文案同步说明部署凭据文件。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 238 PASS、`security_preset_ext_test` 159 PASS、`security-test.sh` 112 PASS。
 - 安全保护：扩展 .svc/.axd 上传与 PATH_INFO 绕过拦截、回环 SSRF 与 ld.so.preload/authorized_keys：
   - Web 严格上传列表、CDN 上传规则与 Web 防 CC PATH_INFO 补丁新增 WCF/ASP.NET
     `.svc`、`.axd` 动态脚本后缀拦截。

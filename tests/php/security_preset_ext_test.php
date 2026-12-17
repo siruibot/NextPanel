@@ -1336,6 +1336,13 @@ ext_check('CDN 漏洞利用规则同步覆盖回环 SSRF、ld.so.preload 与 aut
 	&& preg_match($cdnExploitRe, '/etc/ld.so.preload') === 1
 	&& preg_match($cdnExploitRe, '/root/.ssh/authorized_keys') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 /var/log/auth.log、secure/syslog 与 .ssh/config',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '/var/log/auth.log') === 1
+	&& preg_match($cdnExploitRe, '/var/log/secure') === 1
+	&& preg_match($cdnExploitRe, '/var/log/syslog') === 1
+	&& preg_match($cdnExploitRe, '/home/u/.ssh/config') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1416,6 +1423,7 @@ ext_check('CDN 全局响应链补充 CSP frame-ancestors 防点击劫持',
 	&& isset($edgeHardChain['models']['mark_add_header#csp'])
 	&& $edgeHardChain['models']['mark_add_header#csp']['attr'] === 'Content-Security-Policy'
 	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "frame-ancestors 'self'") !== false
+	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "base-uri 'self'") !== false
 	&& intval($edgeHardChain['models']['mark_add_header#csp']['force']) === 0);
 ext_check('CDN 全局响应链补充 Cross-Origin-Opener-Policy 隔离跨源窗口',
 	is_array($edgeHardChain)
@@ -1675,7 +1683,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'X-Original-Path') !== false
 	&& strpos($tpl, 'BCEL') !== false
 	&& strpos($tpl, 'sudoers') !== false
-	&& strpos($tpl, 'svc/axd') !== false);
+	&& strpos($tpl, 'svc/axd') !== false
+	&& strpos($tpl, 'sftp.json') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false
