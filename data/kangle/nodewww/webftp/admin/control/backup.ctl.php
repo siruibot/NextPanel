@@ -327,7 +327,7 @@ class BackupControl extends control
 		// MySQL 未启动 / 口令错误时 new PDO 会抛异常，原实现直接 500，
 		// 备份页的 bin-log 检测连「未开启」提示都显示不出来。
 		try {
-			$pdo = new PDO($dsn, $user, $passwd);
+			$pdo = new PDO($dsn, $user, $passwd, array(PDO::ATTR_TIMEOUT => 5));
 		}
 		catch (Exception $e) {
 			exit('falied');

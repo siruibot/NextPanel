@@ -6842,6 +6842,10 @@ grep -Fq "fopen(\$file, 'c+b')" "$ROOT/data/kangle/nodewww/webftp/framework/api/
   && grep -Fq 'ftruncate($fp, 0)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
   && ok "任务日志追加与轮转在同一把锁内" \
   || bad "任务日志轮转存在并发丢行"
+grep -Fq 'EP_ADMINCRON_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && grep -Fq 'ep_cmd_timeout($cmdline' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && ok "计划任务 Shell 执行有 OS 级超时（卡死不永久占锁）" \
+  || bad "计划任务 Shell 无超时，卡死会长期占用 flock"
 grep -Fq 'flock($fp, LOCK_SH)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
   && ok "读取任务日志与轮转互斥" || bad "读取任务日志可能读到截断内容"
 # 首次安装 install.lock 不存在时不能对 file() 的结果直接取下标
@@ -7524,6 +7528,16 @@ done
 [ "$mysql_charset_ok" -eq 1 ] \
   && ok "全仓 MySQL PDO/mysqli 连接统一固定 utf8mb4（覆盖备份/恢复/建站）" \
   || bad "仍有 MySQL 连接未固定 utf8mb4（gb18030 转义绕过风险）"
+mysql_tmo_ok=1
+for f in data/kangle/nodewww/webftp/framework/api/restore.api.php \
+         data/kangle/nodewww/webftp/framework/api/backup.api.php \
+         data/kangle/nodewww/webftp/framework/api/utils.api.php \
+         data/kangle/nodewww/webftp/admin/control/backup.ctl.php; do
+  grep -Fq 'PDO::ATTR_TIMEOUT' "$ROOT/$f" || mysql_tmo_ok=0
+done
+[ "$mysql_tmo_ok" -eq 1 ] \
+  && ok "备份/恢复/同步 MySQL PDO 连接统一设置连接超时" \
+  || bad "仍有 MySQL PDO 连接未设置连接超时（库假死会阻塞 worker）"
 
 grep -Fq '避免任何字段中的引号闭合 SQL' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
   && ok "syncVhost 用 PDO quote 包裹字符串字段" \
@@ -8138,6 +8152,16 @@ grep -Fq "crypt_type' => 'smd5'" "$ROOT/data/kangle/nodewww/webftp/framework/lib
 grep -Fq 'private function withTimeout' "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php" \
   && grep -Fq 'exec($this->withTimeout(' "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php" \
   && ok "备份外部命令有 OS 级超时" || bad "备份命令挂起会长期占用备份锁"
+grep -Fq 'private function withTimeout' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  && grep -Fq 'EP_RESTORE_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  && [ "$(grep -Fc 'exec($this->withTimeout(' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php")" -ge 12 ] \
+  && ok "恢复流程外部命令全部有 OS 级超时（7z/mysql/权限命令不永久阻塞）" \
+  || bad "恢复流程仍有裸 exec 无超时（会占死恢复锁/FPM worker）"
+grep -Fq 'private function withTimeout' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq 'EP_BIND_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && [ "$(grep -Fc 'exec($this->withTimeout(' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php")" -ge 11 ] \
+  && ok "BIND 外部命令（dig/checkconf/rndc/killall）全部有超时" \
+  || bad "BIND 外部命令仍有裸 exec 无超时"
 grep -Fq 'EP_ACME_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
   && grep -Fq 'acme.sh 执行超时' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
   && ok "ACME 外部命令有超时兜底" || bad "ACME 挂起会占用 FPM worker"

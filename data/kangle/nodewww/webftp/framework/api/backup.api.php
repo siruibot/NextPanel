@@ -510,6 +510,7 @@ class BackupAPI extends API
 			 * 分支永远走不到，故显式静默。 */
 			$pdo = new PDO($dsn, $this->db_user, $this->db_passwd, array(
 				PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT,
+				PDO::ATTR_TIMEOUT => 10,
 			));
 		}
 		catch (Throwable $e) {

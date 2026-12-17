@@ -324,6 +324,7 @@ class RestoreAPI extends API
 			 * 权限不足）会抛 PDOException 中断整轮恢复，显式静默以走既有分支。 */
 			$this->pdo = new PDO($dsn, $this->db_user, $this->db_passwd, array(
 				PDO::ATTR_ERRMODE => PDO::ERRMODE_SILENT,
+				PDO::ATTR_TIMEOUT => 10,
 			));
 		}
 		catch (PDOException $e) {
@@ -450,7 +451,7 @@ class RestoreAPI extends API
 		$this->outCmd("restore mysqlinc cmd=\n");
 		$this->outCmd($zzcmd);
 		$this->outCmd("\n");
-		exec($zzcmd, $out, $status);
+		exec($this->withTimeout($zzcmd), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->showMsg('restore error : zip file ' . $wget_file . " failed\n");
 			$this->delLocalFile($wget_file);
@@ -517,7 +518,7 @@ class RestoreAPI extends API
 			/* T05-M6：binlog 列表项来自备份文件，转义后作为单个参数。 */
 			$acmd = $logcmd . ' ' . escapeshellarg($this->backup_dir . $f) . ' | ';
 			$bcmd = $acmd . $mcmd;
-			exec($bcmd, $out, $status);
+			exec($this->withTimeout($bcmd), $out, $status);
 			$this->outCmd("restore mysqlinc cmd=\n");
 			$this->outCmd($bcmd);
 			$this->outCmd("\n");
@@ -821,7 +822,7 @@ class RestoreAPI extends API
 		}
 
 		$command = $command0 . $command2;
-		exec($command, $out, $status);
+		exec($this->withTimeout($command), $out, $status);
 		$this->outCmd($command . "\n");
 		if ($status != 0 && $status != 0 - 1) {
 			print_r($out);
@@ -1076,10 +1077,10 @@ class RestoreAPI extends API
 		}
 		else {
 			$this->outCmd("/vhs/kangle/bin/kangle -q\n");
-			exec('/vhs/kangle/bin/kangle -q');
+			exec($this->withTimeout('/vhs/kangle/bin/kangle -q', 30));
 		}
 
-		exec($cmd, $out, $status);
+		exec($this->withTimeout($cmd), $out, $status);
 		$this->outCmd("restore etc cmd=\n" . $cmd . "\n");
 		if ($status != 0 && $status != 0 - 1) {
 			print_r($out);
@@ -1090,7 +1091,7 @@ class RestoreAPI extends API
 			}
 			else {
 				$this->outCmd("/vhs/kangle/bin/kangle\n");
-				exec('/vhs/kangle/bin/kangle');
+				exec($this->withTimeout('/vhs/kangle/bin/kangle', 60));
 			}
 
 			$this->delLocalFile($wget_file);
@@ -1104,7 +1105,7 @@ class RestoreAPI extends API
 		}
 		else {
 			$this->outCmd("/vhs/kangle/bin/kangle\n");
-			exec('/vhs/kangle/bin/kangle');
+			exec($this->withTimeout('/vhs/kangle/bin/kangle', 60));
 		}
 
 		$this->delLocalFile($wget_file);
@@ -1114,13 +1115,13 @@ class RestoreAPI extends API
 	private function netstartCmd($server_name)
 	{
 		$this->outCmd('net start ' . $server_name . "\n");
-		exec('net start ' . $server_name);
+		exec($this->withTimeout('net start ' . $server_name, 60));
 	}
 
 	private function netstopCmd($server_name)
 	{
 		$this->outCmd('net stop ' . $server_name . "\n");
-		exec('net stop ' . $server_name);
+		exec($this->withTimeout('net stop ' . $server_name, 60));
 	}
 
 	private function restoreWeb($vh)
@@ -1155,7 +1156,7 @@ class RestoreAPI extends API
 			$cmd .= ' ' . escapeshellarg($file);
 			$cmd .= ' -o' . escapeshellarg($vh['doc_root']) . ' ' . escapeshellarg($vh['name'] . '.txt');
 			$cmd .= ' -aoa';
-			exec($cmd, $out, $status);
+			exec($this->withTimeout($cmd), $out, $status);
 			$this->outCmd("restoreweb cmd=\n");
 			$this->outCmd($cmd);
 			$this->outCmd("\n");
@@ -1458,6 +1459,16 @@ class RestoreAPI extends API
 		$this->ftpconnect = null;
 	}
 
+	/**
+	 * 恢复流程 OS 级超时（与备份 withTimeout 同口径）：7z/MySQL/kangle/权限
+	 * 命令异常挂起时不永久占用恢复锁与 FPM worker；默认 2 小时，可用
+	 * EP_RESTORE_TIMEOUT 覆盖。
+	 */
+	private function withTimeout($cmd, $seconds = 7200)
+	{
+		return ep_cmd_timeout($cmd, $seconds, 'EP_RESTORE_TIMEOUT');
+	}
+
 	private function showMsg($msg)
 	{
 		echo $msg;
@@ -1489,7 +1500,7 @@ class RestoreAPI extends API
 			$cmd = 'cacls ' . escapeshellarg($this->backup_dir) . ' /E /D users';
 		}
 
-		exec($cmd);
+		exec($this->withTimeout($cmd, 600));
 	}
 
 	private function changeCompetence()
@@ -1501,7 +1512,7 @@ class RestoreAPI extends API
 			$cmd = 'cacls ' . escapeshellarg($this->backup_dir) . ' /t /E /g users:r';
 		}
 
-		exec($cmd);
+		exec($this->withTimeout($cmd, 600));
 	}
 }
 

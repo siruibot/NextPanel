@@ -279,7 +279,10 @@ class UtilsAPI extends API
 			// 等连接字符集下转义可被多字节尾字节绕过；连接显式固定 utf8mb4，避免
 			// 继承服务器默认字符集后在后续转义/拼接路径产生 SQL 注入。
 			$dsn = 'mysql:host=' . $db_host . ';port=' . $db_port . ';dbname=' . $db_name . ';charset=utf8mb4';
-			$pdo = new PDO($dsn, $db_user, $db_passwd, array(PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4'));
+			$pdo = new PDO($dsn, $db_user, $db_passwd, array(
+				PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4',
+				PDO::ATTR_TIMEOUT => 10,
+			));
 		}
 		catch (PDOException $e) {
 			echo '<font color=red>同步失败：无法连接目标数据库（' . htmlspecialchars($e->getMessage()) . '）</font><br>';

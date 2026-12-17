@@ -756,7 +756,14 @@ class AdmincronAPI extends API
 
 		$mark = '__EP_EXIT_' . uniqid() . '__';
 		$script = '( ' . $cmd . "\n) 2>&1\n" . 'echo ' . $mark . '$?' . "\n";
-		$raw = @shell_exec('/bin/sh -c ' . escapeshellarg($script));
+		$cmdline = '/bin/sh -c ' . escapeshellarg($script);
+		/* OS 级兜底超时：脚本卡死时不再永久占用计划任务进程并导致 flock 锁
+		 * 长期不释放（后续同类任务全被跳过）；默认 2 小时，可用
+		 * EP_ADMINCRON_TIMEOUT 覆盖。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmdline = ep_cmd_timeout($cmdline, 7200, 'EP_ADMINCRON_TIMEOUT');
+		}
+		$raw = @shell_exec($cmdline);
 		$code = -1;
 
 		if (is_string($raw)) {

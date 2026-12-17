@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓稳定性/可用性与阻塞命令超时专项加固：
+  - 恢复流程（[restore.api.php](data/kangle/nodewww/webftp/framework/api/restore.api.php)）：
+    新增 `withTimeout()`（`EP_RESTORE_TIMEOUT`，默认 7200s），将 12 处裸
+    `exec()`（7z 解包/列表、mysqlbinlog/mysql 回放、kangle 停止/启动、
+    chmod/cacls 权限修复等）全部纳入 OS 级 `timeout`，异常挂起时不再永久
+    占用恢复锁与 FPM worker。
+  - BIND 管理（[bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)）：
+    新增 `withTimeout()`（`EP_BIND_TIMEOUT`，默认 30s），覆盖 dig / rndc status /
+    named-checkconf / named-checkzone / rndc reload/reconfig / killall / named 启动
+    共 11 处外部命令，避免 BIND 假死拖死 DNS 后台与 cron。
+  - 管理员计划任务（[admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)）：
+    Shell 任务增加 `ep_cmd_timeout`（`EP_ADMINCRON_TIMEOUT`，默认 7200s）兜底，
+    卡死任务不再长期持有 flock 导致后续计划任务全部跳过。
+  - MySQL PDO 连接超时：备份/恢复/同步建站连接统一增加 `PDO::ATTR_TIMEOUT`
+    （restore/backup/syncVhost 10s，备份页探测 5s），数据库假死时请求可快速失败。
+  - 回归：`kangle-test.sh` 1393 PASS、`make php-test` 1662 PASS、
+    `platform-test.sh` 313 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓可靠性/可用性/流畅性与低负载高并发专项审计：
   - 流量库 `Flow`（[flow.lib.php](data/kangle/nodewww/webftp/framework/lib/flow.lib.php)）：
     SQLite 启用 `busy_timeout=5000`、`journal_mode=WAL`、`synchronous=NORMAL`，

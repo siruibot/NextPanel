@@ -32,7 +32,7 @@ class BindAPI extends API
 		// domainDig 的域名来自管理端请求，checkParam 不会移除 $() 或反引号；
 		// 原实现直接拼接 exec 会形成命令注入。所有动态参数作为独立 shell 参数转义。
 		$cmd = $this->bind_dir . "bin/dig @" . escapeshellarg($host) . " -y " . escapeshellarg($key) . " " . escapeshellarg($domain);
-		exec($cmd, $out, $status);
+		exec($this->withTimeout($cmd, 10), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->setErrorMsg("dig cmd run error");
 			return false;
@@ -43,7 +43,7 @@ class BindAPI extends API
 	{
 		if (file_exists($this->bind_dir . "sbin/named")) {
 			$cmd = $this->bind_dir . "sbin/rndc status";
-			exec($cmd, $out, $status);
+			exec($this->withTimeout($cmd, 10), $out, $status);
 			if ($status != 0 && $status != 0 - 1) {
 				$this->setErrorMsg("rndc status cmd run failed status:" . $status);
 				return false;
@@ -80,7 +80,7 @@ class BindAPI extends API
 
 		if (is_executable($bin)) {
 			$cmd = $bin . ' ' . escapeshellarg($filename);
-			exec($cmd, $out, $status);
+			exec($this->withTimeout($cmd, 15), $out, $status);
 
 			if ($status !== 0) {
 				$this->setErrorMsg('named-checkconf 校验失败: ' . implode(' ', $out));
@@ -110,7 +110,7 @@ class BindAPI extends API
 	{
 		// 历史数据库中的域名也可能含有 shell 元字符，不能把校验责任只放在新入口。
 		$cmd = $this->bind_dir . "sbin/named-checkzone " . escapeshellarg($domain) . " " . escapeshellarg($filename);
-		exec($cmd, $out, $status);
+		exec($this->withTimeout($cmd, 30), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->setErrorMsg("checkzone cmd result status=" . $status);
 			return false;
@@ -157,7 +157,7 @@ class BindAPI extends API
 	}
 	public function namedRestart()
 	{
-		exec("killall named", $out, $status);
+		exec($this->withTimeout("killall named", 10), $out, $status);
 		/* killall 成功只代表信号已发出，旧进程未必立刻退出。立即启动新 named 时
 		 * 53/953 端口仍被占用，新进程会启动失败而 exec 仍可能返回 0，表现为
 		 * 「重启成功」但 DNS 实际已停。最多等 5 秒，仍存活则强杀后再启动。 */
@@ -165,7 +165,7 @@ class BindAPI extends API
 
 		if ($status === 0) {
 			for ($i = 0; $i < 50; ++$i) {
-				exec("killall -0 named", $probe, $probe_status);
+				exec($this->withTimeout("killall -0 named", 3), $probe, $probe_status);
 
 				if ($probe_status !== 0) {
 					break;
@@ -175,12 +175,12 @@ class BindAPI extends API
 			}
 
 			if ($probe_status === 0) {
-				exec("killall -9 named", $force_out, $force_status);
+				exec($this->withTimeout("killall -9 named", 10), $force_out, $force_status);
 				sleep(1);
 			}
 		}
 
-		exec("/vhs/bind/sbin/named", $out, $status);
+		exec($this->withTimeout("/vhs/bind/sbin/named", 30), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->setErrorMsg(implode(" ", $out));
 			return false;
@@ -754,7 +754,7 @@ class BindAPI extends API
 	}
 	public function rndcReload($zone = null, $view = null)
 	{
-		exec("/vhs/bind/sbin/rndc reload", $out, $status);
+		exec($this->withTimeout("/vhs/bind/sbin/rndc reload", 15), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->setErrorMsg("重新加载失败 状态 " . $status . " line " . 535);
 			return false;
@@ -821,12 +821,25 @@ class BindAPI extends API
 	}
 	private function runCmd($cmd)
 	{
-		exec($cmd, $out, $status);
+		exec($this->withTimeout($cmd, 30), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->setErrorMsg("runcmd failed status=" . $status . " line " . 605);
 			return false;
 		}
 		return $out;
+	}
+
+	/**
+	 * BIND 外部命令统一 OS 级超时：rndc/named-check 系列/dig 卡死时不永久占死
+	 * 后台请求或 cron；可用 EP_BIND_TIMEOUT 覆盖默认值。
+	 */
+	private function withTimeout($cmd, $seconds = 30)
+	{
+		if (function_exists('ep_cmd_timeout')) {
+			return ep_cmd_timeout($cmd, $seconds, 'EP_BIND_TIMEOUT');
+		}
+
+		return $cmd;
 	}
 	private function generateRndcConf($key)
 	{
@@ -1037,7 +1050,7 @@ class BindAPI extends API
 		unset($GLOBALS['bind_error_msg']);
 		$out = array();
 		$status = 1;
-		@exec($this->bind_dir . 'sbin/rndc reconfig 2>&1', $out, $status);
+		@exec($this->withTimeout($this->bind_dir . 'sbin/rndc reconfig 2>&1', 15), $out, $status);
 
 		if ($status !== 0 && $status !== -1) {
 			if (!$this->rndcReload()) {
