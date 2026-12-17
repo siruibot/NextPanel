@@ -966,6 +966,12 @@ ext_check('CDN 边缘路径拦截多类 shell/数据库历史文件',
 	&& preg_match($cdnPathsRe, '/.mysql_history') === 1
 	&& preg_match($cdnPathsRe, '/.psql_history') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
+ext_check('CDN 边缘路径拦截 web.config/composer/wp-config 配置备份文件',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/web.config.bak') === 1
+	&& preg_match($cdnPathsRe, '/composer.json.bak') === 1
+	&& preg_match($cdnPathsRe, '/wp-config.php.bak') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 ext_check('CDN 边缘路径拦截 .bashrc/.zshrc/.profile/.vimrc 与四字节 Overlong ASCII 点/斜杠',
 	$cdnPathsRe !== ''
 	&& preg_match($cdnPathsRe, '/.bashrc') === 1

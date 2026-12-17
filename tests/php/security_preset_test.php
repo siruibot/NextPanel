@@ -210,6 +210,12 @@ if (class_exists('SecpresetAPI')) {
 		&& in_array('asp', $presets['strict']['upload'], true));
 	preset_check('严格预设对上传脚本后缀覆盖不少于均衡档',
 		count($presets['strict']['upload']) >= count($presets['balanced']['upload']));
+	preset_check('均衡预设同步拦截 cgi/sh/cfm/ashx/asmx 高风险后缀',
+		in_array('cgi', $presets['balanced']['upload'], true)
+		&& in_array('sh', $presets['balanced']['upload'], true)
+		&& in_array('cfm', $presets['balanced']['upload'], true)
+		&& in_array('ashx', $presets['balanced']['upload'], true)
+		&& in_array('asmx', $presets['balanced']['upload'], true));
 	preset_check('严格/均衡预设在参数污染上限上分档（128 / 256）',
 		isset($presets['strict']['param_guard'], $presets['balanced']['param_guard'])
 		&& intval($presets['strict']['param_guard']['max_count']) === 128
@@ -1251,6 +1257,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/sftp.json') === 1
 		&& preg_match($exposeRe, '/remote-sync.json') === 1
 		&& preg_match($exposeRe, '/normal/config.json') === 0);
+	preset_check('暴露拦截扩展 web.config/composer/wp-config 配置备份文件',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/web.config.bak') === 1
+		&& preg_match($exposeRe, '/composer.json.bak') === 1
+		&& preg_match($exposeRe, '/wp-config.php.bak') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1

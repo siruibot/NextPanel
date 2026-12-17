@@ -185,6 +185,14 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：均衡档上传拦截补齐高风险脚本后缀并扩展配置备份文件暴露防护：
+  - Web 均衡预设上传列表新增 `cgi`/`sh`/`cfm`/`ashx`/`asmx`，与严格档保持一致的高危
+    可执行脚本拦截面。
+  - Web/CDN 暴露与路径规则扩展配置备份变体：`web.config(.bak/.old/...)`、
+    `composer.json/.lock/.phar(.bak/...)`、`wp-config.php(.bak/...)`、
+    `configuration.php(.bak/...)`，防止配置备份随静态下载泄露数据库凭据。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 245 PASS、`security_preset_ext_test` 163 PASS、`security-test.sh` 113 PASS。
 - 安全保护：响应指纹剥离扩展后端主机/缓存/WordPress/Drupal 拓扑头：
   - Web 与 CDN 全局响应链新增移除 `X-Backend-Server`、`X-Served-By`、`X-Varnish`、
     `X-Drupal-Cache`、`X-Pingback`，减少后端主机名、缓存拓扑与 CMS 指纹泄露，
