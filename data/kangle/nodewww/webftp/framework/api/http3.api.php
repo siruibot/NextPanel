@@ -175,6 +175,11 @@ class Http3API extends API
 		$out = array();
 		$status = -1;
 		$cmd = 'LC_ALL=C grep -a -m 1 -E ' . escapeshellarg('nghttp3|ngtcp2|HTTP/3|[Aa]lt-[Ss]vc') . ' ' . escapeshellarg(self::BIN) . ' 2>/dev/null';
+		/* 46MB ELF 在磁盘/CPU 吃紧时 grep 可能明显变慢：加 OS 级超时，
+		 * 探测失败按「不支持」保守隐藏功能，不拖死页面。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 15, 'EP_PROBE_BIN_TIMEOUT');
+		}
 		@exec($cmd, $out, $status);
 		return $status === 0;
 	}
@@ -188,7 +193,11 @@ class Http3API extends API
 	{
 		$whereis = array();
 		$have = -1;
-		@exec('command -v ss 2>/dev/null', $whereis, $have);
+		$cmd = 'command -v ss 2>/dev/null';
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 5, 'EP_PROBE_BIN_TIMEOUT');
+		}
+		@exec($cmd, $whereis, $have);
 
 		if ($have !== 0 || empty($whereis)) {
 			return -1;
@@ -196,7 +205,11 @@ class Http3API extends API
 
 		$out = array();
 		$status = -1;
-		@exec('ss -uln 2>/dev/null | grep -c -E ' . escapeshellarg(':443([^0-9]|$)') , $out, $status);
+		$cmd = 'ss -uln 2>/dev/null | grep -c -E ' . escapeshellarg(':443([^0-9]|$)');
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 5, 'EP_PROBE_BIN_TIMEOUT');
+		}
+		@exec($cmd, $out, $status);
 
 		if ($status > 1 || empty($out)) {
 			// ss 执行失败（无权限等），按手段缺失处理

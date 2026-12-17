@@ -1061,7 +1061,7 @@ class DnsapiApi extends API
 	private function http($url, $method = 'GET', $body = null, $headers = array())
 	{
 		$ch = curl_init($url);
-		curl_setopt_array($ch, array(
+		$opts = array(
 			CURLOPT_RETURNTRANSFER => true,
 			// 单次 DNS API 调用压到 15s：kangle 对 CGI 响应有约 60s 的
 			// recv-head 超时（实测 504），一次 apply 最多串 4~6 个 API 调用，
@@ -1070,11 +1070,25 @@ class DnsapiApi extends API
 			CURLOPT_CONNECTTIMEOUT => 8,
 			CURLOPT_NOSIGNAL => true,
 			CURLOPT_SSL_VERIFYPEER => true,
+			// 显式校验主机名（libcurl 默认即 2，避免旧环境/调用方改动后静默降级）。
+			CURLOPT_SSL_VERIFYHOST => 2,
 			CURLOPT_FOLLOWLOCATION => true,
+			CURLOPT_MAXREDIRS => 3,
 			CURLOPT_CUSTOMREQUEST => $method,
 			CURLOPT_HTTPHEADER => $headers,
 			CURLOPT_USERAGENT => 'NextPanel-acme/1.0',
-		));
+		);
+		/* 跟随跳转时限定主协议与重定向协议为 HTTP/HTTPS，避免服务商端点异常
+		 * 或中间人把携带鉴权参数的请求引到 gopher:// 等非预期协议。 */
+		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+			if (defined('CURLOPT_PROTOCOLS')) {
+				$opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+			}
+			if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+				$opts[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+			}
+		}
+		curl_setopt_array($ch, $opts);
 		if ($body !== null) {
 			curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
 		}
@@ -1102,13 +1116,39 @@ class DnsapiApi extends API
 			$dir = rtrim($GLOBALS['safe_dir'], '/');
 		}
 		$f = $dir . '/dnsapi.log';
-		if (is_file($f) && @filesize($f) > 524288) {
-			$keep = @file_get_contents($f, false, null, filesize($f) / 2);
-			if ($keep !== false) {
-				@file_put_contents($f, $keep);
-			}
+		$line = date('Y-m-d H:i:s') . ' ' . $msg . "\n";
+		/* 追加与轮转必须在同一把锁内：原实现 is_file/filesize/读半/覆盖 与
+		 * LOCK_EX 追加分离，并发请求同时轮转时会互相截断、丢日志；且按字节
+		 * 取半可能切在行中间。这里用 c+b 句柄 + flock 串行化，并丢弃半个首行。 */
+		$fp = @fopen($f, 'c+b');
+		if (!$fp) {
+			return;
 		}
-		@file_put_contents($f, date('Y-m-d H:i:s') . ' ' . $msg . "\n", FILE_APPEND | LOCK_EX);
+		if (@flock($fp, LOCK_EX)) {
+			$stat = @fstat($fp);
+			$size = (is_array($stat) && isset($stat['size'])) ? intval($stat['size']) : 0;
+			if ($size > 524288) {
+				$keep = '';
+				if (@fseek($fp, intdiv($size, 2)) === 0) {
+					$raw = stream_get_contents($fp);
+					if ($raw !== false) {
+						$nl = strpos($raw, "\n");
+						$keep = ($nl === false) ? '' : substr($raw, $nl + 1);
+					}
+				}
+				if (@ftruncate($fp, 0)) {
+					@rewind($fp);
+					if ($keep !== '') {
+						@fwrite($fp, $keep);
+					}
+				}
+			}
+			@fseek($fp, 0, SEEK_END);
+			@fwrite($fp, $line);
+			@fflush($fp);
+			@flock($fp, LOCK_UN);
+		}
+		@fclose($fp);
 	}
 
 	/** 统一失败判定：网络错误 / HTTP 4xx5xx + JSON message 提取 */

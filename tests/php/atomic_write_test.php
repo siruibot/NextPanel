@@ -125,6 +125,8 @@ $targets = array(
 	'framework/api/dnsapi.api.php' => 1,
 	'admin/control/acmessl.ctl.php' => 1,
 	'framework/api/install.api.php' => 1,
+	'framework/api/cdn.api.php' => 1,
+	'api/control/cdn.ctl.php' => 1,
 );
 foreach ($targets as $rel => $min) {
 	$src = (string) @file_get_contents($web . '/' . $rel);

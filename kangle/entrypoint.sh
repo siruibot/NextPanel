@@ -256,7 +256,9 @@ else
 fi
 
 # 启动依赖服务：memcached + crond（kangle 运行时依赖）
-memcached -u root -d -m 64 2>/dev/null || echo "[entrypoint] WARN: memcached start failed"
+# memcached 仅作本地依赖保留：只监听回环并关闭 UDP，避免同网段其它容器
+# 连接/滥用或借 UDP 做反射放大。
+memcached -u root -d -m 64 -l 127.0.0.1 -U 0 2>/dev/null || echo "[entrypoint] WARN: memcached start failed"
 /usr/sbin/crond 2>/dev/null || echo "[entrypoint] WARN: crond start failed"
 
 # ── 面板/引擎管理口令兜底 ──
@@ -907,9 +909,14 @@ kangle_running()
     proc_running kangle
 }
 
+SLEEP_PID=""
 stop_stack()
 {
     log "收到停止信号，正在收敛服务 ..."
+    if [ -n "${SLEEP_PID:-}" ]; then
+        kill "$SLEEP_PID" 2>/dev/null || true
+        SLEEP_PID=""
+    fi
     kill_comm kangle TERM
     kill_comm pure-ftpd TERM
     kill_comm pure-authd TERM
@@ -923,9 +930,20 @@ trap 'stop_stack; exit 0' TERM INT
 log "starting kangle ..."
 /vhs/kangle/bin/kangle 2>&1 || warn "kangle launcher exited with code $?"
 
-# 给 daemonize 留出创建监听的时间，再确认进程真的在
-sleep 2
-if ! kangle_running; then
+# 给 daemonize 留出创建监听的时间，再确认进程真的在。
+# 低配/高负载主机上 fork/初始化可能超过 2s：轮询最多 10s，避免把慢启动
+# 误判成启动失败而让容器陷入重启循环。
+kangle_ready=0
+_ki=0
+while [ "$_ki" -lt 10 ]; do
+    sleep 1
+    _ki=$((_ki + 1))
+    if kangle_running; then
+        kangle_ready=1
+        break
+    fi
+done
+if [ "$kangle_ready" -ne 1 ]; then
     warn "kangle 未保持运行，容器将退出以便自动重启"
     exit 1
 fi
@@ -934,8 +952,13 @@ log "kangle is running"
 # 主循环：每 10s 检查一次，kangle 掉了就让容器退出。
 # crond / memcached 不是容器的 PID 1 职责，崩溃后容器本身不会退出；
 # 这里顺带拉起，否则定时任务（备份 / 同步 / 证书续期）与面板会话会静默失效。
+# sleep 放后台 + wait：收到 TERM/INT 时信号立即打断 wait 进入 trap，
+# 不必等满 10s 才响应停止（原实现最长延迟 10s 才收敛）。
 while true; do
-    sleep 10
+    sleep 10 &
+    SLEEP_PID=$!
+    wait "$SLEEP_PID" 2>/dev/null || true
+    SLEEP_PID=""
     if ! kangle_running; then
         warn "检测到 kangle 进程已退出"
         stop_stack
@@ -947,6 +970,6 @@ while true; do
     fi
     if ! proc_running memcached; then
         warn "检测到 memcached 已退出，尝试重新拉起"
-        memcached -u root -d -m 64 2>/dev/null || warn "memcached 重新拉起失败，面板会话可能异常"
+        memcached -u root -d -m 64 -l 127.0.0.1 -U 0 2>/dev/null || warn "memcached 重新拉起失败，面板会话可能异常"
     fi
 done

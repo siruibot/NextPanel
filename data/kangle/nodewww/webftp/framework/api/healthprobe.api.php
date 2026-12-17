@@ -613,9 +613,30 @@ class HealthprobeApi extends API
 		if (function_exists('curl_init')) {
 			$ch = curl_init();
 			curl_setopt($ch, CURLOPT_URL, $url);
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			/* 用 WRITEFUNCTION 截断响应体：被探测站返回超大页面时不再整包
+			 * 读入内存（探针每分钟并发运行，放大后会挤压 FPM 内存）；
+			 * 只保留前 1MiB 供 expect 匹配，HTTP 状态码照常判定。 */
+			$body_cap = 1048576;
+			$body = '';
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$body, $body_cap) {
+				$len = strlen($chunk);
+
+				if (strlen($body) < $body_cap) {
+					$body .= substr($chunk, 0, $body_cap - strlen($body));
+				}
+
+				return $len;
+			});
 			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+			/* 跟随 30x 时只允许 HTTP/HTTPS，防止被探测站把探针重定向到
+			 * file:// / gopher:// 等协议读取容器本地文件（与 notify 同口径）。 */
+			if (defined('CURLOPT_PROTOCOLS') && defined('CURLOPT_REDIR_PROTOCOLS')
+				&& defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
 			curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 			/* 探测结论决定「线上站点是否健康」，必须校验证书与主机名：
@@ -626,9 +647,10 @@ class HealthprobeApi extends API
 			curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
 			curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
 			curl_setopt($ch, CURLOPT_USERAGENT, 'NextPanel-HealthProbe/1.0');
-			$body = curl_exec($ch);
+			$exec_ok = curl_exec($ch);
 
-			if ($body === false) {
+			if ($exec_ok === false) {
+				$body = false;
 				$err = curl_error($ch);
 			}
 
@@ -658,7 +680,8 @@ class HealthprobeApi extends API
 			}
 			else {
 				$meta = stream_get_meta_data($fp);
-				$body = stream_get_contents($fp);
+				// 与 curl 分支同口径：响应体最多读取 1MiB，防止超大响应打爆内存。
+				$body = stream_get_contents($fp, 1048576);
 				fclose($fp);
 
 				// 响应头从 stream 元数据读取：PHP 8.5 已弃用预定义局部变量
@@ -707,6 +730,13 @@ class HealthprobeApi extends API
 		}
 
 		$cmd = 'ping -n -c 1 -W ' . intval($timeout) . ' ' . escapeshellarg($host) . ' >/dev/null 2>&1';
+
+		/* DNS 解析卡顿或 ping 异常时，仅靠 -W 不保证 exec 及时返回；
+		 * 用 OS 级 timeout 兜底，避免探测 cron 长期占锁。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, intval($timeout) + 2, 'EP_PROBE_TIMEOUT');
+		}
+
 		$start = microtime(true);
 		$status = -1;
 		@exec($cmd, $out, $status);

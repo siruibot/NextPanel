@@ -3225,6 +3225,25 @@ if ($body === '') {
     exit(1);
 }
 $helper = ep_probe_extract($src, 'private function validateListVhResponse(');
+/* 生产环境由 runtime.php 提供 ep_write_file_atomic；离线探针只 eval sync()
+ * 与校验方法，这里补一个等价的最小实现（完整写入 + rename）以便验证合法
+ * 响应仍能落盘。 */
+if (!function_exists('ep_write_file_atomic')) {
+    function ep_write_file_atomic($file, $content, $mode = null)
+    {
+        $tmp = $file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+        if (@file_put_contents($tmp, $content) !== strlen($content)) {
+            @unlink($tmp);
+            return false;
+        }
+        if ($mode !== null) @chmod($tmp, $mode);
+        if (!@rename($tmp, $file)) {
+            @unlink($tmp);
+            return false;
+        }
+        return true;
+    }
+}
 $methods = preg_replace('/public function/', 'public function', $body, 1);
 if ($helper !== '') {
     $methods .= "\n" . preg_replace('/private function/', 'public function', $helper, 1);
@@ -6632,13 +6651,13 @@ else
   ok "通知通道默认校验 TLS 证书"
 fi
 
-grep -Fq "if (!@rename(\$file . '.tmp', \$file)) {" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
-  && ok "cdn.api 节点配置 rename 结果不再判反" \
-  || bad "rename()==0 把成功判成失败、失败判成成功"
+grep -Fq 'ep_write_file_atomic($file, $msg, 0644)' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
+  && ok "cdn.api 节点配置改为唯一临时名原子落盘（并发不互相覆盖）" \
+  || bad "cdn.api 节点配置仍用固定 .tmp，并发同步会写坏配置"
 
-grep -Fq "if (!@rename(\$file . '.tmp', \$file)) {" "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
-  && ok "cdn.ctl 节点配置 rename 结果不再判反" \
-  || bad "同步落盘失败仍报成功，节点配置未更新"
+grep -Fq 'ep_write_file_atomic($file, $msg, 0644)' "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
+  && ok "cdn.ctl 节点配置改为唯一临时名原子落盘（并发不互相覆盖）" \
+  || bad "cdn.ctl 节点配置仍用固定 .tmp，并发同步会写坏配置"
 
 grep -Fq '节点 vh.d 配置直接消失' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
   && grep -Fq '节点 vh.d 配置直接消失' "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
@@ -8277,7 +8296,7 @@ grep -Fq 'path_segments($this->getusrfile($dir, $curdir))' "$WEBROOT/vhost/contr
   && grep -Fq 'if (is_link($walk))' "$WEBROOT/vhost/control/webftp.ctl.php" \
   && grep -Fq '$this->assertNoSymlinkRel($rel);' "$WEBROOT/vhost/control/webftp.ctl.php" \
   && grep -Fq 'private function treeHasSymlink' "$WEBROOT/framework/api/filemanager.api.php" \
-  && grep -Fq "(\$attr[0] === 'l'" "$WEBROOT/framework/api/filemanager.api.php" \
+  && grep -Fq '[lL][rwxstST-]{9}' "$WEBROOT/framework/api/filemanager.api.php" \
   && ok "站点路径逐段软链校验；压缩/解压均拒绝符号链接" \
   || bad "文件管理仍可经符号链接越界"
 for pair in "admin/control/manynode.ctl.php:testNode" "admin/control/nodes.ctl.php:testDnsdun" \
@@ -11613,6 +11632,63 @@ PHPEOF
 else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过站点访问日志下载防护校验\n'
 fi
+
+# ── 第 55 轮：外部调用超时 / 并发写 / 节点同步 / 探测健壮性 ──
+# 健康探测：HTTP 跟随跳转限定协议、响应体截断上限、ping OS 级超时。
+grep -Fq 'CURLOPT_REDIR_PROTOCOLS' "$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php" \
+  && grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php" \
+  && grep -Fq 'EP_PROBE_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php" \
+  && ok "健康探测限制跳转协议/响应体上限并给 ping 加超时" \
+  || bad "健康探测仍可被重定向到非 HTTP 协议/超大响应打爆内存/ping 卡死"
+grep -Fq 'EP_PROBE_BIN_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/http3.api.php" \
+  && ok "HTTP/3 内核特征探测有 OS 级超时" \
+  || bad "HTTP/3 46MB 二进制探测无超时，慢盘会拖死页面"
+grep -Fq 'EP_PROBE_BIN_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/webwaf.api.php" \
+  && ok "雷池 WAF 内核特征探测有 OS 级超时" \
+  || bad "雷池 WAF 二进制探测无超时，慢盘会拖死页面"
+# BIND 一键安装脚本无超时：软件源卡死会永久占用 FPM worker。
+grep -Fq 'EP_BIND_INSTALL_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/admin/control/bind.ctl.php" \
+  && ok "BIND 安装脚本有 OS 级超时" \
+  || bad "BIND 安装脚本无超时，源站卡死会长期占用 FPM worker"
+# 文件管理解压清单：带 DOS 属性前缀的软链条目必须同样拒绝。
+grep -Fq '[lL][rwxstST-]{9}' "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" \
+  && ok "文件管理解压按独立 token 识别软链条目" \
+  || bad "文件管理解压只看首字符，带属性前缀的软链可绕过检查"
+# DNS API：跳转协议收敛 + 审计日志轮转与追加同锁。
+grep -Fq 'CURLOPT_REDIR_PROTOCOLS' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && grep -Fq "fopen(\$f, 'c+b')" "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && grep -Fq 'flock($fp, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && ok "DNS API 跳转仅限 HTTP(S) 且审计日志轮转串行化" \
+  || bad "DNS API 可被重定向到非预期协议或并发轮转互相截断日志"
+# 原子写落盘前 fsync：掉电后不产生 0 字节配置。
+grep -Fq "function_exists('fsync')" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && ok "原子写落盘前 fsync（掉电不产生空配置）" \
+  || bad "原子写只 fflush，掉电可能留下空配置文件"
+# API 防重放清理不再整秒并发写锁争用。
+grep -Fq 'static $last_prune' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && ok "API 防重放清理错峰执行（不再整秒并发 DELETE 争锁）" \
+  || bad "API 防重放清理仍按 time()%17===0 引发并发写锁争用"
+# CDN 旧接口 nodename/vhost 校验与同步路径原子写。
+grep -Fq 'function validNodeName' "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
+  && grep -Fq 'invalid nodename' "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
+  && ok "CDN 节点同步校验 nodename（阻断 vh.d 路径穿越）" \
+  || bad "CDN getflow/getflow2/sync_cdn_domain 未校验 nodename，可路径穿越写文件"
+# 流量批量写入同一事务：减少 WAL 提交次数与写锁争用。
+grep -Fq '流量批量写入同一事务' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
+  && grep -Fq '流量批量写入同一事务' "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
+  && ok "CDN/流量 cron 批量写入合并为单事务" \
+  || bad "流量逐条 addFlow 单独提交，站点多时反复刷 WAL 抢占写锁"
+# entrypoint：停止信号即时响应、kangle 慢启动轮询、memcached 仅回环且关 UDP。
+grep -Fq 'SLEEP_PID' "$ROOT/kangle/entrypoint.sh" \
+  && grep -Fq 'sleep 10 &' "$ROOT/kangle/entrypoint.sh" \
+  && ok "entrypoint 主循环 sleep 可被停止信号立即打断" \
+  || bad "entrypoint 收到 TERM 后需等满 10s sleep 才收敛"
+grep -Fq 'kangle_ready' "$ROOT/kangle/entrypoint.sh" \
+  && ok "entrypoint 启动轮询等待 kangle 就绪（慢启动不误判失败）" \
+  || bad "entrypoint 固定 sleep 2 判断 kangle，低配主机慢启会误退出重启"
+[ "$(grep -Fc 'memcached -u root -d -m 64 -l 127.0.0.1 -U 0' "$ROOT/kangle/entrypoint.sh")" -ge 2 ] \
+  && ok "memcached 仅监听回环并关闭 UDP（减少暴露与放大面）" \
+  || bad "memcached 仍监听全部接口并开启 UDP"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

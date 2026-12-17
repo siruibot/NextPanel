@@ -431,43 +431,102 @@ class ShellAPI extends API
 
 		load_lib('pub:flow');
 		$flowobj = new flow($db_name);
+		$pdo = $flowobj->getPdo();
 
-		foreach ($lines as $line) {
-			$line = trim($line);
+		/* 流量批量写入同一事务：避免每行/每表单独提交反复刷 WAL 与占写锁，
+		 * 同一轮统计失败时整体回滚，不再留下半轮计数。 */
+		$in_tx = false;
 
-			if ($line === '') {
-				continue;
+		if (is_object($pdo)) {
+			try {
+				$in_tx = (bool) $pdo->beginTransaction();
 			}
-
-			$item = explode('	', $line);
-
-			if (count($item) < 2) {
-				continue;
+			catch (Throwable $e) {
+				$in_tx = false;
 			}
-
-			$name = trim($item[0]);
-
-			if ($name === '') {
-				continue;
-			}
-
-			if ($name[0] === '@' && strpos($name, ':') !== false) {
-				$s = explode(':', $name, 2);
-				$name = trim($s[1]);
-			}
-
-			if ($name === '') {
-				continue;
-			}
-
-			$flow = intval($item[1]);
-			echo $name . ' flow=' . $flow . ' db_name=' . $db_name . "\n";
-			$flowobj->addFlow('flow_hour', $name, $hour, $flow);
-			$flowobj->addFlow('flow_day', $name, $day, $flow);
-			$flowobj->addFlow('flow_month', $name, $month, $flow);
 		}
 
-		return true;
+		$ok = true;
+
+		try {
+			foreach ($lines as $line) {
+				$line = trim($line);
+
+				if ($line === '') {
+					continue;
+				}
+
+				$item = explode('	', $line);
+
+				if (count($item) < 2) {
+					continue;
+				}
+
+				$name = trim($item[0]);
+
+				if ($name === '') {
+					continue;
+				}
+
+				if ($name[0] === '@' && strpos($name, ':') !== false) {
+					$s = explode(':', $name, 2);
+					$name = trim($s[1]);
+				}
+
+				if ($name === '') {
+					continue;
+				}
+
+				$flow = intval($item[1]);
+				echo $name . ' flow=' . $flow . ' db_name=' . $db_name . "\n";
+
+				if ($flowobj->addFlow('flow_hour', $name, $hour, $flow) === false
+					|| $flowobj->addFlow('flow_day', $name, $day, $flow) === false
+					|| $flowobj->addFlow('flow_month', $name, $month, $flow) === false) {
+					$ok = false;
+				}
+			}
+		}
+		catch (Throwable $e) {
+			if ($in_tx) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e2) {
+				}
+			}
+
+			trigger_error('insert_flow 失败: ' . $e->getMessage());
+			return false;
+		}
+
+		if ($in_tx) {
+			if (!$ok) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e) {
+				}
+
+				return false;
+			}
+
+			try {
+				if ($pdo->commit() === false) {
+					$ok = false;
+				}
+			}
+			catch (Throwable $e) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e2) {
+				}
+				$ok = false;
+			}
+		}
+
+		return $ok;
 	}
 
 	/**

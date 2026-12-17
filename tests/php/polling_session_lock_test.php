@@ -126,7 +126,7 @@ $cases = array(
 	array('admin/control/restore.ctl.php', 'restoreForm', "apicall('restore', 'listFtpDirFile'"),
 	array('admin/control/views.ctl.php', 'viewsSync', "apicall('dnssync', 'syncViewAndIp'"),
 	array('admin/control/bind.ctl.php', 'bindInit', "apicall('bind', 'bindInit'"),
-	array('admin/control/bind.ctl.php', 'bindInstall', "@exec('/vhs/kangle/bind_install.sh"),
+	array('admin/control/bind.ctl.php', 'bindInstall', '@exec($cmd, $out, $code)'),
 	array('admin/control/bind.ctl.php', 'init', "apicall('bind', 'rundViewKey'"),
 	array('admin/control/nodes.ctl.php', 'editForm', '$whm->call($whmCall, 10)'),
 	array('vhost/control/webapp.ctl.php', 'browse', "apicall('webapp', 'getDomainInfo'"),

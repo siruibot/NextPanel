@@ -63,7 +63,17 @@ class BindControl extends Control
 		ep_session_release_lock();
 		$out = array();
 		$code = 1;
-		@exec('/vhs/kangle/bind_install.sh 2>&1', $out, $code);
+		$cmd = '/vhs/kangle/bind_install.sh 2>&1';
+		/* 软件源/网络卡顿时安装脚本可能无限等待；OS 级超时兜底，
+		 * 避免长期占用一个 FPM worker 与安装入口。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 1800, 'EP_BIND_INSTALL_TIMEOUT');
+		}
+		@exec($cmd, $out, $code);
+
+		if ($code === 124) {
+			exit('bind 安装失败：执行超时（超过 1800 秒），请检查网络与软件源');
+		}
 
 		if ($code !== 0 || !file_exists($this->bind_dir . 'sbin/named')) {
 			exit('bind 安装失败（退出码 ' . $code . '）：' . trim(implode("\n", array_slice($out, -10))));

@@ -152,6 +152,10 @@ class WebwafAPI extends API
 		$out = array();
 		$status = -1;
 		$cmd = 'LC_ALL=C grep -a -m 1 -E ' . escapeshellarg('safeline|acl_safeline') . ' ' . escapeshellarg(self::BIN) . ' 2>/dev/null';
+		/* 与 http3.api 同口径：46MB ELF 扫描加 OS 级超时，卡死按不支持处理。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 15, 'EP_PROBE_BIN_TIMEOUT');
+		}
 		@exec($cmd, $out, $status);
 		return $status === 0;
 	}

@@ -1443,13 +1443,14 @@ class FilemanagerApi extends API
 			if (!$inEntries) {
 				continue;
 			}
-			// 7z 对软链条目的 Attributes 以 l 开头（如 " lrwxrwxrwx"）。
 			// 解压软链会以 root 在目标目录创建链接，后续文件可能借它写到目录外，
-			// 因此整包拒绝。
+			// 因此整包拒绝。7z 会把 DOS 属性与 Unix 模式一起输出（如
+			// "A lrwxrwxrwx"），不能只看首字符；与 ep_archive_list_safe 同口径
+			// 按独立 token 匹配软链权限位，避免带前缀时漏检。
 			if (strpos($line, 'Attributes = ') === 0) {
 				$attr = trim(substr($line, 13));
 
-				if ($attr !== '' && ($attr[0] === 'l' || $attr[0] === 'L')) {
+				if ($attr !== '' && preg_match('/(^|\s)[lL][rwxstST-]{9}($|\s)/', $attr)) {
 					return false;
 				}
 			}

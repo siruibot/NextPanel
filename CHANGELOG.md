@@ -185,6 +185,47 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓安全/可靠性/稳定性/可用性/流畅性与低负载高并发深度审计加固：
+  - 健康探测（[healthprobe.api.php](data/kangle/nodewww/webftp/framework/api/healthprobe.api.php)）：
+    HTTP 探测改为 `CURLOPT_WRITEFUNCTION` 仅保留前 1MiB 响应体并限制协议/重定向协议为
+    HTTP/HTTPS、`CURLOPT_MAXREDIRS=3`，堵住被探测站重定向到 `file://` 等协议与超大响应
+    打爆 FPM 内存；stream 兜底读取同限 1MiB；ICMP ping 封装 `ep_cmd_timeout`
+    （`EP_PROBE_TIMEOUT`）防 DNS 卡顿拖住探测 cron。
+  - 功能探测超时（[http3.api.php](data/kangle/nodewww/webftp/framework/api/http3.api.php)、
+    [webwaf.api.php](data/kangle/nodewww/webftp/framework/api/webwaf.api.php)）：46MB 二进制
+    特征 grep 加 15s OS 级超时、`ss` 探测 5s（`EP_PROBE_BIN_TIMEOUT`），慢盘时保守按
+    「不支持」降级，不再拖死后台页面。
+  - BIND 一键安装（[bind.ctl.php](data/kangle/nodewww/webftp/admin/control/bind.ctl.php)）：
+    `bind_install.sh` 包 `ep_cmd_timeout`（`EP_BIND_INSTALL_TIMEOUT` 默认 1800s），退出码 124
+    给出明确超时提示，软件源卡死不再永久占用 FPM worker 与安装入口。
+  - 文件管理解压（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
+    zip/7z 软链识别由「首字符 l/L」改为与 `ep_archive_list_safe` 同口径的独立权限 token
+    正则 `[lL][rwxstST-]{9}`，堵住 `"A lrwxrwxrwx"` 等带 DOS 属性前缀的软链条目绕过。
+  - DNS API（[dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)）：
+    `http()` 显式 `CURLOPT_SSL_VERIFYHOST=2`、`CURLOPT_MAXREDIRS=3` 且主协议与重定向协议
+    限定 HTTP/HTTPS，防鉴权参数被重定向到非预期协议；`apilog()` 改为 `fopen('c+b')` +
+    `flock(LOCK_EX)` 在同一把锁内完成轮转与追加、丢弃半个首行并 `fflush`，并发请求不再
+    互相截断/撕裂审计日志。
+  - CDN 同步与流量统计（[cdn.ctl.php](data/kangle/nodewww/webftp/api/control/cdn.ctl.php)、
+    [cdn.api.php](data/kangle/nodewww/webftp/framework/api/cdn.api.php)、
+    [shell.api.php](data/kangle/nodewww/webftp/framework/api/shell.api.php)）：新增
+    `validNodeName()` 白名单（拒绝空/超 64/`..`/非法字符，兼容 IPv6）覆盖 `getflow`/
+    `getflow2`/`sync_cdn_domain`/`sync_cdn`，阻断 `vh.d/<nodename>.xml` 路径穿越；同步字段
+    补标量校验与 8MiB 消息上限；`vh.d` 落盘统一改 `ep_write_file_atomic`（唯一随机临时名 +
+    rename，0644），并发同步同一节点不再共用固定 `.tmp` 写坏配置；CDN 与流量 cron 的批量
+    `addFlow` 合并为单个 SQLite 事务并在失败时回滚，显著降低 WAL 提交次数与写锁争用。
+  - 运行时基础设施（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)）：
+    `ep_write_file_atomic` 在 `fflush` 后存在 `fsync` 时刷盘再关闭，降低掉电产生 0 字节
+    配置的风险；API nonce 判重表清理由 `time()%17===0` 整秒并发 DELETE 改为进程内
+    `static` 60s 节流 + 5% 概率错峰触发，削平并发写锁尖峰。
+  - 容器入口（[entrypoint.sh](kangle/entrypoint.sh)）：memcached 启动与重启统一
+    `-l 127.0.0.1 -U 0`（仅回环监听并关 UDP，减少暴露与反射放大面）；主循环改为
+    `sleep 10 &` + `wait` 并在 `stop_stack` 中终止 `SLEEP_PID`，TERM/INT 立即响应不再等满
+    10s；Kangle 启动由固定 `sleep 2` 改为最多 10s `kangle_ready` 轮询，低配主机慢启动不再
+    误判失败触发容器重启循环。
+  - 回归：`kangle-test.sh` 1406 PASS、`make php-test` 1664 PASS、
+    `platform-test.sh` 313 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓稳定性/可用性与阻塞命令超时专项加固：
   - 恢复流程（[restore.api.php](data/kangle/nodewww/webftp/framework/api/restore.api.php)）：
     新增 `withTimeout()`（`EP_RESTORE_TIMEOUT`，默认 7200s），将 12 处裸

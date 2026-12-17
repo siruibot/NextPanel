@@ -441,26 +441,84 @@ class CdnAPI extends API
 
 		load_lib('pub:flow');
 		$flowobj = new flow($db_name);
+		$pdo = $flowobj->getPdo();
 
-		foreach ($vhs as $vh) {
-			if (is_object($vh)) {
-				$vh = (array) $vh;
+		/* 流量批量写入同一事务：站点多时每个 addFlow 单独提交会反复刷 WAL；
+		 * 夹进一个事务显著降低锁持有与 IO，并保证同一轮统计要么全写要么不写。 */
+		$in_tx = false;
+
+		if (is_object($pdo)) {
+			try {
+				$in_tx = (bool) $pdo->beginTransaction();
 			}
-
-			if (!is_array($vh) || !isset($vh['flow_limit']) || intval($vh['flow_limit']) <= 0) {
-				continue;
+			catch (Throwable $e) {
+				$in_tx = false;
 			}
-
-			if (!isset($vh['name'])) {
-				continue;
-			}
-
-			$flowobj->addFlow('flow_hour', $vh['name'], $hour, $vh['flow_limit']);
-			$flowobj->addFlow('flow_day', $vh['name'], $day, $vh['flow_limit']);
-			$flowobj->addFlow('flow_month', $vh['name'], $month, $vh['flow_limit']);
 		}
 
-		return true;
+		$ok = true;
+
+		try {
+			foreach ($vhs as $vh) {
+				if (is_object($vh)) {
+					$vh = (array) $vh;
+				}
+
+				if (!is_array($vh) || !isset($vh['flow_limit']) || intval($vh['flow_limit']) <= 0) {
+					continue;
+				}
+
+				if (!isset($vh['name'])) {
+					continue;
+				}
+
+				if ($flowobj->addFlow('flow_hour', $vh['name'], $hour, $vh['flow_limit']) === false
+					|| $flowobj->addFlow('flow_day', $vh['name'], $day, $vh['flow_limit']) === false
+					|| $flowobj->addFlow('flow_month', $vh['name'], $month, $vh['flow_limit']) === false) {
+					$ok = false;
+				}
+			}
+		}
+		catch (Throwable $e) {
+			if ($in_tx) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e2) {
+				}
+			}
+
+			trigger_error('insert_flow 失败: ' . $e->getMessage());
+			return false;
+		}
+
+		if ($in_tx) {
+			if (!$ok) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e) {
+				}
+
+				return false;
+			}
+
+			try {
+				if ($pdo->commit() === false) {
+					$ok = false;
+				}
+			}
+			catch (Throwable $e) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e2) {
+				}
+				$ok = false;
+			}
+		}
+
+		return $ok;
 	}
 
 	public function delPrefix($vhs, $prefix = null)
@@ -779,36 +837,21 @@ class CdnAPI extends API
 		}
 
 		$md5str = md5($msg);
-		$file = $GLOBALS['safe_dir'] . 'vh.d/';
-		@mkdir($file);
-		$file .= $filename;
-		$fp = fopen($file . '.tmp', 'wb');
+		$dir = $GLOBALS['safe_dir'] . 'vh.d/';
 
-		if ($fp === false) {
-			trigger_error('cann\'t write file ' . $file . '.tmp');
+		if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+			trigger_error('cann\'t create directory ' . $dir);
 			return false;
 		}
 
-		$msglen = strlen($msg);
+		$file = $dir . $filename;
 
-		if ($msglen != fwrite($fp, $msg, $msglen)) {
-			fclose($fp);
-			unlink($file . '.tmp');
-			trigger_error('may no space to write ' . $file . '.tmp');
-			return false;
-		}
-
-		fclose($fp);
-
-		// 不能先删旧配置再 rename：rename 失败会让节点 vh.d 配置直接消失，
-		// 后续 kangle 重载可能整节点站点丢失。rename 覆盖是原子的，失败时
-		// 旧配置原样保留，节点仍可用旧版本继续服务。
-		// rename() 返回 bool，原实现 `== 0` 把结果判反了：
-		// 成功时 true==0 为 false（cron 误报失败），失败时 false==0 为 true
-		// （节点配置根本没落盘却报成功）。现按真实返回值处理并清理残片。
-		if (!@rename($file . '.tmp', $file)) {
-			@unlink($file . '.tmp');
-			trigger_error('rename ' . $file . '.tmp to ' . $file . ' failed');
+		/* 不能先删旧配置再 rename：rename 失败会让节点 vh.d 配置直接消失，
+		 * 后续 kangle 重载可能整节点站点丢失。改用 ep_write_file_atomic()
+		 *（唯一随机临时名 + 完整写入 + rename）：并发 sync 同一节点时不再
+		 * 共用固定 <file>.tmp 互相覆盖；失败时旧配置原样保留。 */
+		if (!ep_write_file_atomic($file, $msg, 0644)) {
+			trigger_error('write ' . $file . ' failed');
 			return false;
 		}
 

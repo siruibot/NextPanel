@@ -1853,8 +1853,13 @@ function ep_api_nonce_db_consume($nonce, $ttl)
 
 		$now = time();
 
-		// 低频清理，避免判重表无限增长。
-		if (($now % 17) === 0) {
+		/* 低频清理，避免判重表无限增长。原实现用 time()%17===0：那一整秒内的
+		 * 并发 API 请求会同时执行 DELETE，形成无谓的 SQLite 写锁争用；改为
+		 * 同进程至少间隔 60s 且 5% 概率触发，既保持清理又削峰。 */
+		static $last_prune = 0;
+
+		if ($now - $last_prune >= 60 && mt_rand(1, 20) === 1) {
+			$last_prune = $now;
 			$st = $db->prepare('DELETE FROM ep_api_nonce WHERE created_at < ?');
 
 			if ($st === false || $st->execute(array($now - $ttl)) === false) {
@@ -3786,6 +3791,12 @@ function ep_write_file_atomic($file, $content, $mode = null)
 
 	if ($ok && !@fflush($fp)) {
 		$ok = false;
+	}
+
+	/* PHP 8.1+ 提供 fsync：rename 前尽量刷到稳定存储，避免掉电/内核崩溃后
+	 * 原子替换出的配置是 0 字节；旧版本或平台不支持时静默跳过。 */
+	if ($ok && function_exists('fsync')) {
+		@fsync($fp);
 	}
 
 	if (!@fclose($fp)) {

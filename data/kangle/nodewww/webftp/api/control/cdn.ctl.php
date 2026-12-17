@@ -70,7 +70,12 @@ class CdnControl extends Control
 	 */
 	public function getflow2()
 	{
-		$nodename = ep_request_str('nodename');
+		$nodename = trim(ep_request_str('nodename'));
+
+		if (!$this->validNodeName($nodename)) {
+			whm_return(400, array('error' => 'invalid nodename'));
+		}
+
 		$prefix = $this->cdn_prefix . $nodename . '_';
 		$result = apicall('cdn', 'getflow', array($prefix, 0));
 		$vhs = daocall('vhost', 'listCdnVhost', array($prefix, null));
@@ -483,35 +488,52 @@ class CdnControl extends Control
 	 */
 	public function sync_cdn_domain()
 	{
-		$info = (array) json_decode(ep_request_str('info'));
-		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
-		$prefix = ep_request_str('nodename') . '_';
+		$raw_info = ep_request_str('info');
+		$decoded = is_string($raw_info) && $raw_info !== '' ? json_decode($raw_info, true) : null;
+		$info = is_array($decoded) ? $decoded : array();
+		$nodename = trim(ep_request_str('nodename'));
+		$vhost = trim(ep_request_str('vhost'));
 
 		if (!$info) {
 			exit("info is empty\r\n");
 		}
 
-		$vhost = ep_request_str('vhost');
-
+		// 节点名/站点名会拼进 vhost 名称前缀；与 sync_vhost_cdn 同口径校验，
+		// 避免任意前缀污染其它站点数据或触发异常字符路径。
 		if (!$vhost) {
 			exit("vhost is empty\r\n");
 		}
 
+		if (!$this->validNodeName($nodename)
+			|| !preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $vhost)) {
+			exit("error: invalid vhost or nodename\r\n");
+		}
+
+		foreach (array('name', 'type', 'value') as $field) {
+			if (!isset($info[$field]) || !is_scalar($info[$field])) {
+				exit("error: invalid info field\r\n");
+			}
+		}
+
+		$prefix = $nodename . '_';
 		$mode = ep_request_str('mode');
-		$check_value = apicall('utils', 'is_ipv4', array($info['value']));
-		$infovalue = $info['value'];
+		$infovalue = strval($info['value']);
+		$check_value = apicall('utils', 'is_ipv4', array($infovalue));
 
 		if (!$check_value) {
 			$infovalue = 'http://' . $_SERVER['REMOTE_ADDR'] . '/';
 		}
 
+		$name = strval($info['name']);
+		$type = strval($info['type']);
+
 		switch ($mode) {
 		case 'add':
-			apicall('vhost', 'addInfo', array($prefix . $vhost, $info['name'], $info['type'], $infovalue));
+			apicall('vhost', 'addInfo', array($prefix . $vhost, $name, $type, $infovalue));
 			break;
 
 		case 'del':
-			apicall('vhost', 'delInfo', array($prefix . $vhost, $info['name'], $info['type'], $infovalue));
+			apicall('vhost', 'delInfo', array($prefix . $vhost, $name, $type, $infovalue));
 			break;
 
 		default:
@@ -628,10 +650,16 @@ class CdnControl extends Control
 	public function getflow()
 	{
 		$msg = ep_request_str('msg', '', null, false);
-		$nodename = ep_request_str('nodename');
+		$nodename = trim(ep_request_str('nodename'));
 
-		if (!$nodename) {
-			$nodename = $_SERVER['REMOTE_ADDR'];
+		if ($nodename === '') {
+			$nodename = isset($_SERVER['REMOTE_ADDR']) ? strval($_SERVER['REMOTE_ADDR']) : '';
+		}
+
+		/* nodename 会拼进 vh.d/<nodename>.xml 路径：原实现直传请求值，
+		 * 可借 ../ 把任意 XML 写到目标目录之外。 */
+		if (!$this->validNodeName($nodename)) {
+			whm_return(400, array('error' => 'invalid nodename'));
 		}
 
 		$this->sync_cdn($nodename, $msg);
@@ -653,43 +681,63 @@ class CdnControl extends Control
 	 */
 	private function sync_cdn($nodename, $msg)
 	{
-		if (!$nodename || !$msg) {
+		$nodename = is_scalar($nodename) ? trim(strval($nodename)) : '';
+		$msg = is_scalar($msg) ? strval($msg) : '';
+
+		if ($nodename === '' || $msg === '') {
 			return true;
 		}
 
+		/* 纵深防御：即使调用方漏校验，也不允许节点名带路径穿越字符。 */
+		if (!$this->validNodeName($nodename) || strlen($msg) > 8388608) {
+			trigger_error('invalid nodename or oversized message');
+			return false;
+		}
+
 		$filename = $nodename . '.xml';
-		$file = $GLOBALS['safe_dir'] . 'vh.d/';
-		@mkdir($file);
-		$file .= $filename;
-		$fp = fopen($file . '.tmp', 'wb');
+		$dir = $GLOBALS['safe_dir'] . 'vh.d/';
 
-		if ($fp === false) {
-			trigger_error('cann\'t write file ' . $file . '.tmp');
+		if (!is_dir($dir) && !@mkdir($dir, 0755, true) && !is_dir($dir)) {
+			trigger_error('cann\'t create directory ' . $dir);
 			return false;
 		}
 
-		$msglen = strlen($msg);
+		$file = $dir . $filename;
 
-		if ($msglen != fwrite($fp, $msg, $msglen)) {
-			fclose($fp);
-			unlink($file . '.tmp');
-			trigger_error('may no space to write ' . $file . '.tmp');
-			return false;
-		}
-
-		fclose($fp);
-
-		// 不能先删旧配置再 rename：rename 失败会让节点 vh.d 配置直接消失，
-		// 后续 kangle 重载可能整节点站点丢失。rename 覆盖是原子的，失败时
-		// 旧配置原样保留，节点仍可用旧版本继续服务。
-		// 同上：rename() 返回 bool，`== 0` 会把成功判成失败、失败判成成功。
-		if (!@rename($file . '.tmp', $file)) {
-			@unlink($file . '.tmp');
-			trigger_error('rename ' . $file . '.tmp to ' . $file . ' failed');
+		/* 不能先删旧配置再 rename：rename 失败会让节点 vh.d 配置直接消失，
+		 * 后续 kangle 重载可能整节点站点丢失。改用 ep_write_file_atomic()
+		 *（唯一随机临时名 + 完整写入 + rename）：并发同步同一节点时不再
+		 * 共用固定 <node>.xml.tmp 互相覆盖出半截 XML，失败时旧配置原样保留。 */
+		if (!ep_write_file_atomic($file, $msg, 0644)) {
+			trigger_error('write ' . $file . ' failed');
 			return false;
 		}
 
 		return true;
+	}
+
+	/**
+	 * 节点名白名单：节点名会拼进 vh.d / access.d 文件名与前缀，必须拒绝
+	 * 路径分隔符、.. 与控制字符；兼容 IPv6 字面量（getflow 无参时回落
+	 * REMOTE_ADDR，IPv6 地址含冒号，通过 filter_var 校验放行）。
+	 */
+	private function validNodeName($n)
+	{
+		if (!is_scalar($n)) {
+			return false;
+		}
+
+		$n = trim(strval($n));
+
+		if ($n === '' || strlen($n) > 64 || strpos($n, '..') !== false) {
+			return false;
+		}
+
+		if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $n)) {
+			return true;
+		}
+
+		return filter_var($n, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
 	}
 }
 
