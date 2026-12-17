@@ -185,6 +185,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：CDN 边缘新增 SQL 注入扫描，扩展注入/利用载荷、污染头与调试端点拦截：
+  - CDN 边缘 `!sec_cdn_edge` 新增 7 条 SQL 注入扫描链（参数值/参数名/URL 路径/Cookie/
+    Referer/User-Agent/X-Forwarded-For），均聚合到已有 `exploit` 特性，保持 16 项边缘
+    特性计数不变。
+  - Web/CDN `sqlPattern()` 新增 MySQL `floor(rand()`、`exp(~(`、`GTID_SUBSET(` 与
+    PostgreSQL `pg_terminate_backend(` 注入识别。
+  - Web/CDN `exploitPattern()` 新增 `file_put_contents/fwrite/fputs($_...)` 文件写入
+    Webshell、`lua/luajit -e`、Thymeleaf `__${...}__`、`mb_ereg_replace /e`、shell 子串
+    绕过 `${PATH:0:1}` 以及 `TypedValue`/`XThis` 反序列化 gadget。
+  - Web/CDN 新增拒绝 `X-Forwarded-Context` 与 `X-Script-Name` 前缀覆盖污染头。
+  - Web 暴露拦截与 CDN 边缘路径新增 Laravel `_ignition/execute-solution`、
+    `_debugbar/(open|assets)` 与 `__clockwork` 调试端点拦截。
+  - Web/CDN 扫描器 UA 列表扩展覆盖 `fscan`/`afrog`/`goby`/`yakit`/`vulmap`/`rustscan`。
+  - 安全页文案同步更新；预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 286 PASS、`security_preset_ext_test` 197 PASS、
+    `security-test.sh` 131 PASS。
 - 安全保护：拦截 PURGE/BAN 与 X-Forwarded-Method，扩展备份归档/隐私策略/反序列化与 TTY 硬化：
   - Web/CDN 危险方法拦截新增 `PURGE`/`BAN`（缓存管理/清除方法），CDN 聚合到已有 `trace`
     特性，保持 16 项边缘特性计数不变；Web/CDN 新增拒绝 `X-Forwarded-Method` 方法覆盖污染头。

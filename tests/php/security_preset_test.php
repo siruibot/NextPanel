@@ -250,6 +250,15 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($presets['balanced']['scanners'], 'kiterunner') !== false
 		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; kiterunner/1.0)') === 1
 		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; dirb/2.0)') === 1);
+	preset_check('扫描器 UA 规则扩展覆盖 fscan/afrog/goby/yakit/vulmap/rustscan',
+		strpos($presets['strict']['scanners'], 'fscan') !== false
+		&& strpos($presets['strict']['scanners'], 'afrog') !== false
+		&& strpos($presets['strict']['scanners'], 'goby') !== false
+		&& strpos($presets['strict']['scanners'], 'yakit') !== false
+		&& strpos($presets['strict']['scanners'], 'vulmap') !== false
+		&& strpos($presets['strict']['scanners'], 'rustscan') !== false
+		&& strpos($presets['balanced']['scanners'], 'fscan') !== false
+		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; fscan/1.8)') === 1);
 
 	$sql = $api->sqlPattern();
 	preset_check('SQL 注入正则覆盖 union/select/outfile/information_schema',
@@ -381,6 +390,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'select @@sql_mode') === 1
 		&& preg_match($sqlRe, 'select @@tmpdir') === 1
 		&& preg_match($sqlRe, 'select @@port') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖 floor/exp/GTID 与 PostgreSQL 终止会话函数',
+		is_string($sql)
+		&& preg_match($sqlRe, '1 and floor(rand(0)*2)=1') === 1
+		&& preg_match($sqlRe, 'exp(~(select version()))') === 1
+		&& preg_match($sqlRe, 'GTID_SUBSET(@@version,1)') === 1
+		&& preg_match($sqlRe, 'select pg_terminate_backend(123)') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
@@ -798,6 +814,20 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/proc/kallsyms') === 1
 		&& preg_match($exploitRe, '/proc/modules') === 1
 		&& preg_match($exploitRe, 'C:/Windows/System32/drivers/etc/hosts') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖文件写入 Webshell/lua -e/Thymeleaf/mb_ereg_replace 与 shell 子串绕过',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'file_put_contents($_GET[x])') === 1
+		&& preg_match($exploitRe, 'fwrite($f, $_POST[x])') === 1
+		&& preg_match($exploitRe, 'lua -e os.execute(1)') === 1
+		&& preg_match($exploitRe, '__${T(java.lang.Runtime).getRuntime().exec(1)}__') === 1
+		&& preg_match($exploitRe, "mb_ereg_replace('/.*/e', 'system(1)', 'a')") === 1
+		&& preg_match($exploitRe, '${PATH:0:1}etc${PATH:0:1}passwd') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 TypedValue/XThis 反序列化 gadget',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'TypedValue') === 1
+		&& preg_match($exploitRe, 'XThis') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1342,6 +1372,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/nginx_status') === 1
 		&& preg_match($exposeRe, '/fpm-status') === 1
 		&& preg_match($exposeRe, '/normal/file.txt') === 0);
+	preset_check('暴露拦截扩展 Laravel Ignition/Debugbar 与 Clockwork 调试端点',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/_ignition/execute-solution') === 1
+		&& preg_match($exposeRe, '/_debugbar/open') === 1
+		&& preg_match($exposeRe, '/__clockwork/app') === 1
+		&& preg_match($exposeRe, '/normal/page') === 0);
 	preset_check('暴露拦截扩展 .config 目录（GitHub/容器等工具凭据）',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/.config/gh/hosts.yml') === 1
@@ -1943,6 +1979,18 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['regex']) === 1
 		&& intval($chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['nc']) === 1
 		&& $chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['val'] === '.*');
+	preset_check('X-Forwarded-Context 与 X-Script-Name 前缀覆盖污染头被拒绝',
+		isset($chains['secpreset_poison_xfwdcontext_v1'], $chains['secpreset_poison_xscriptname_v1'])
+		&& $chains['secpreset_poison_xfwdcontext_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xfwdcontext_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xfwdcontext_v1']['models']['acl_header']['header'] === 'X-Forwarded-Context'
+		&& intval($chains['secpreset_poison_xfwdcontext_v1']['models']['acl_header']['regex']) === 1
+		&& $chains['secpreset_poison_xfwdcontext_v1']['models']['acl_header']['val'] === '.*'
+		&& $chains['secpreset_poison_xscriptname_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xscriptname_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xscriptname_v1']['models']['acl_header']['header'] === 'X-Script-Name'
+		&& intval($chains['secpreset_poison_xscriptname_v1']['models']['acl_header']['regex']) === 1
+		&& $chains['secpreset_poison_xscriptname_v1']['models']['acl_header']['val'] === '.*');
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -2627,6 +2675,13 @@ preset_check('安全页文案说明 PURGE/BAN/X-Forwarded-Method/interest-cohort
 	&& strpos($tpl, 'backup.zip') !== false
 	&& strpos($tpl, 'unserialize') !== false
 	&& strpos($tpl, 'JtaTransactionManager') !== false);
+preset_check('安全页文案说明 CDN 边缘 SQL 扫描/X-Forwarded-Context/_ignition 与 fscan/Thymeleaf',
+	strpos($tpl, 'X-Forwarded-Context') !== false
+	&& strpos($tpl, 'X-Script-Name') !== false
+	&& strpos($tpl, '_ignition/execute-solution') !== false
+	&& strpos($tpl, 'fscan') !== false
+	&& strpos($tpl, 'Thymeleaf') !== false
+	&& strpos($tpl, 'CDN 边缘 SQL 注入') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

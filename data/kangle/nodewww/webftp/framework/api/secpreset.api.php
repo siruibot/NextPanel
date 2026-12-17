@@ -67,6 +67,8 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XENVOYORIG = 'secpreset_poison_xenvoyorig_v1';
 	const CHAIN_POISON_XORIGREQURI = 'secpreset_poison_xorigrequri_v1';
 	const CHAIN_POISON_XFWDMETHOD = 'secpreset_poison_xfwdmethod_v1';
+	const CHAIN_POISON_XFWDCONTEXT = 'secpreset_poison_xfwdcontext_v1';
+	const CHAIN_POISON_XSCRIPTNAME = 'secpreset_poison_xscriptname_v1';
 	const CHAIN_POISON_XFWDPATH = 'secpreset_poison_xfwdpath_v1';
 	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
@@ -143,7 +145,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider|fscan|afrog|goby|yakit|vulmap|rustscan',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
@@ -154,7 +156,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider|fscan|afrog|goby|yakit|vulmap|rustscan',
 			),
 		);
 	}
@@ -192,6 +194,10 @@ class SecpresetAPI extends API
 			'xp_cmdshell',
 			'waitfor[[:space:]]+delay',
 			'pg_sleep[[:space:]]*\(',
+			'floor[[:space:]]*\([[:space:]]*rand[[:space:]]*\(',
+			'exp[[:space:]]*\([[:space:]]*\x7e',
+			'gtid_subset[[:space:]]*\(',
+			'pg_terminate_backend[[:space:]]*\(',
 			'extractvalue[[:space:]]*\(',
 			'updatexml[[:space:]]*\(',
 			'(or|and)[[:space:]]+[0-9]+[[:space:]]*=[[:space:]]*[0-9]+',
@@ -367,7 +373,7 @@ class SecpresetAPI extends API
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
 			'(?:AnnotationInvocationHandler|TiedMapEntry|MethodClosure)',
 			'(?:ConvertedClosure|SerializableTypeWrapper)',
-			'(?:BadAttributeValueExpException|SignedObject|ToStringBean|EqualsBean|PoolBackedDataSource|WrapperConnectionPoolDataSource|JtaTransactionManager|UnicastRemoteObject|PropertysetItem)',
+			'(?:BadAttributeValueExpException|SignedObject|ToStringBean|EqualsBean|PoolBackedDataSource|WrapperConnectionPoolDataSource|JtaTransactionManager|UnicastRemoteObject|PropertysetItem|TypedValue|XThis)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
 			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
@@ -394,6 +400,11 @@ class SecpresetAPI extends API
 			'(?:base64_decode|gzinflate|gzuncompress|str_rot13)[[:space:]]*\([^)]{0,80}\$_(?:GET|POST|REQUEST|COOKIE)',
 			'(?:unserialize)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE)',
 			'(?:eval|assert)[[:space:]]*\([[:space:]]*(?:base64_decode|gzinflate|gzuncompress|str_rot13)[[:space:]]*\(',
+			'(?:file_put_contents|fwrite|fputs)[[:space:]]*\([^)]{0,100}\$_(?:GET|POST|REQUEST|COOKIE)',
+			'(?:lua|luajit)[[:space:]]+-e[[:space:]]+',
+			'__\$\{[^}]{0,160}\}',
+			'mb_ereg_replace[[:space:]]*\([^)]{0,120}\x2fe',
+			'\$\{[A-Za-z_][A-Za-z0-9_]*:[0-9]+:[0-9]+\}',
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
 			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
@@ -1424,7 +1435,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 
@@ -1964,6 +1975,8 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XENVOYORIG => 'X-Envoy-Original-Path',
 			self::CHAIN_POISON_XORIGREQURI => 'X-Original-Request-URI',
 			self::CHAIN_POISON_XFWDMETHOD => 'X-Forwarded-Method',
+			self::CHAIN_POISON_XFWDCONTEXT => 'X-Forwarded-Context',
+			self::CHAIN_POISON_XSCRIPTNAME => 'X-Script-Name',
 			self::CHAIN_POISON_XFWDUI => 'X-Forwarded-Uri',
 		);
 
