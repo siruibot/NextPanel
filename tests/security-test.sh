@@ -172,6 +172,10 @@ has lib/security.sh 'maxauthtries' \
   && ok "安全体检审计 SSH MaxAuthTries 风险" || bad "未审计 SSH MaxAuthTries"
 has lib/security.sh 'SSH MaxAuthTries' \
   && ok "MaxAuthTries 过大风险有明确告警" || bad "MaxAuthTries 风险告警缺失"
+has lib/security.sh 'kbdinteractiveauthentication' \
+  && ok "安全体检审计 SSH KbdInteractiveAuthentication 风险" || bad "未审计 SSH KbdInteractiveAuthentication"
+has lib/security.sh 'SSH 开启键盘交互认证' \
+  && ok "键盘交互认证风险有明确告警" || bad "键盘交互认证风险告警缺失"
 
 # ── status 只读 & JSON 结构 ───────────────────────────────
 out="$("$ROOT/security.sh" --check --json 2>/dev/null)"
@@ -185,7 +189,7 @@ if command -v python3 >/dev/null 2>&1; then
   if python3 - "$out" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding", "ssh_max_auth_tries"):
+for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding", "ssh_max_auth_tries", "ssh_kbd_interactive"):
     assert k in d, k
 assert isinstance(d["warnings"], list)
 assert isinstance(d["strict"], bool)

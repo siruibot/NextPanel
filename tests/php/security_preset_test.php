@@ -735,6 +735,14 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/proc/version') === 1
 		&& preg_match($exploitRe, '/sys/fs/cgroup') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 ssh_host 私钥/ssl private 与 ConvertedClosure/SerializableTypeWrapper',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/etc/ssh/ssh_host_rsa_key') === 1
+		&& preg_match($exploitRe, '/etc/ssh/ssh_host_ed25519_key') === 1
+		&& preg_match($exploitRe, '/etc/ssl/private/key.pem') === 1
+		&& preg_match($exploitRe, 'ConvertedClosure') === 1
+		&& preg_match($exploitRe, 'SerializableTypeWrapper') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -1800,6 +1808,14 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['regex']) === 1
 		&& intval($chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['nc']) === 1
 		&& $chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['val'] === '.*');
+	preset_check('X-Original-Domain 域名覆盖污染头被拒绝',
+		isset($chains['secpreset_poison_xorigdomain_v1'])
+		&& $chains['secpreset_poison_xorigdomain_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xorigdomain_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['header'] === 'X-Original-Domain'
+		&& intval($chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['regex']) === 1
+		&& intval($chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['nc']) === 1
+		&& $chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['val'] === '.*');
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -1930,6 +1946,15 @@ if (class_exists('SecpresetAPI')) {
 		&& $hardChain['models']['mark_add_header#download']['val'] === 'noopen'
 		&& intval($hardChain['models']['mark_add_header#oac']['force']) === 0
 		&& intval($hardChain['models']['mark_add_header#download']['force']) === 0);
+	preset_check('响应链剥离 X-Cache/X-Cache-Lookup/X-Proxy-Cache/X-FastCGI-Cache 缓存拓扑头',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_remove_header#xcache'], $hardChain['models']['mark_remove_header#xcachelookup'],
+			$hardChain['models']['mark_remove_header#proxycache'], $hardChain['models']['mark_remove_header#fastcgicache'])
+		&& $hardChain['models']['mark_remove_header#xcache']['attr'] === 'X-Cache'
+		&& $hardChain['models']['mark_remove_header#xcachelookup']['attr'] === 'X-Cache-Lookup'
+		&& $hardChain['models']['mark_remove_header#proxycache']['attr'] === 'X-Proxy-Cache'
+		&& $hardChain['models']['mark_remove_header#fastcgicache']['attr'] === 'X-FastCGI-Cache'
+		&& $hardChain['models']['mark_remove_header#xcache']['val'] === '.*');
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
@@ -2431,6 +2456,13 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false
 	&& strpos($tpl, 'X-Backend-Server') !== false
 	&& strpos($tpl, 'X-Forwarded-Uri') !== false);
+preset_check('安全页文案说明 ssh_host/ssl private/ConvertedClosure 与 X-Original-Domain/缓存拓扑头',
+	strpos($tpl, 'ssh_host') !== false
+	&& strpos($tpl, '/etc/ssl/private') !== false
+	&& strpos($tpl, 'ConvertedClosure') !== false
+	&& strpos($tpl, 'SerializableTypeWrapper') !== false
+	&& strpos($tpl, 'X-Original-Domain') !== false
+	&& strpos($tpl, 'X-Cache-Lookup') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -2478,6 +2510,9 @@ preset_check('宿主安全体检审计 SSH X11Forwarding 风险',
 preset_check('宿主安全体检审计 SSH MaxAuthTries 过高风险',
 	strpos($libSecurity, 'maxauthtries') !== false
 	&& strpos($libSecurity, 'SSH MaxAuthTries') !== false);
+preset_check('宿主安全体检审计 SSH KbdInteractiveAuthentication 风险',
+	strpos($libSecurity, 'kbdinteractiveauthentication') !== false
+	&& strpos($libSecurity, 'SSH 开启键盘交互认证') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);

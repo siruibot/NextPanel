@@ -607,6 +607,13 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& $cdnFwdUri['models']['acl_header']['header'] === 'X-Forwarded-Uri'
 		&& intval($cdnFwdUri['models']['acl_header']['regex']) === 1
 		&& $cdnFwdUri['models']['acl_header']['val'] === '.*');
+	$cdnOrigDomain = isset($edgeChains['secpreset_cdn_poison_xorigdomain_v1']) ? $edgeChains['secpreset_cdn_poison_xorigdomain_v1'] : null;
+	ext_check('CDN 边缘拒绝 X-Original-Domain 域名覆盖污染头',
+		is_array($cdnOrigDomain) && $cdnOrigDomain['table'] === '!sec_cdn_edge'
+		&& $cdnOrigDomain['arr']['action'] === 'deny'
+		&& $cdnOrigDomain['models']['acl_header']['header'] === 'X-Original-Domain'
+		&& intval($cdnOrigDomain['models']['acl_header']['regex']) === 1
+		&& $cdnOrigDomain['models']['acl_header']['val'] === '.*');
 	$cdnXhost = isset($edgeChains['secpreset_cdn_poison_xhost_v1']) ? $edgeChains['secpreset_cdn_poison_xhost_v1'] : null;
 	$cdnXhostRe = is_array($cdnXhost) && isset($cdnXhost['models']['acl_header#allow']['val'])
 		? '~' . $cdnXhost['models']['acl_header#allow']['val'] . '~i' : '';
@@ -1401,6 +1408,14 @@ ext_check('CDN 漏洞利用规则同步覆盖 resolv.conf/hostname/proc/version 
 	&& preg_match($cdnExploitRe, '/proc/version') === 1
 	&& preg_match($cdnExploitRe, '/sys/fs/cgroup') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 ssh_host 私钥/ssl private 与 ConvertedClosure/SerializableTypeWrapper',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '/etc/ssh/ssh_host_rsa_key') === 1
+	&& preg_match($cdnExploitRe, '/etc/ssh/ssh_host_ed25519_key') === 1
+	&& preg_match($cdnExploitRe, '/etc/ssl/private/key.pem') === 1
+	&& preg_match($cdnExploitRe, 'ConvertedClosure') === 1
+	&& preg_match($cdnExploitRe, 'SerializableTypeWrapper') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1513,6 +1528,14 @@ ext_check('CDN 全局响应链补充 Origin-Agent-Cluster 与 X-Download-Options
 	&& $edgeHardChain['models']['mark_add_header#download']['attr'] === 'X-Download-Options'
 	&& $edgeHardChain['models']['mark_add_header#download']['val'] === 'noopen'
 	&& intval($edgeHardChain['models']['mark_add_header#oac']['force']) === 0);
+ext_check('CDN 全局响应链剥离 X-Cache/X-Cache-Lookup/X-Proxy-Cache/X-FastCGI-Cache 缓存拓扑头',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_remove_header#xcache'], $edgeHardChain['models']['mark_remove_header#xcachelookup'],
+		$edgeHardChain['models']['mark_remove_header#proxycache'], $edgeHardChain['models']['mark_remove_header#fastcgicache'])
+	&& $edgeHardChain['models']['mark_remove_header#xcache']['attr'] === 'X-Cache'
+	&& $edgeHardChain['models']['mark_remove_header#xcachelookup']['attr'] === 'X-Cache-Lookup'
+	&& $edgeHardChain['models']['mark_remove_header#proxycache']['attr'] === 'X-Proxy-Cache'
+	&& $edgeHardChain['models']['mark_remove_header#fastcgicache']['attr'] === 'X-FastCGI-Cache');
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
 		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v1']));
 	$cdnFpMeta = method_exists($cdn, 'rulesMetaName') ? strval($cdn->rulesMetaName()) : '';
@@ -1764,6 +1787,13 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false
 	&& strpos($tpl, 'X-Backend-Server') !== false
 	&& strpos($tpl, 'X-Forwarded-Uri') !== false);
+ext_check('安全页文案说明 ssh_host/ssl private/ConvertedClosure 与 X-Original-Domain/缓存拓扑头',
+	strpos($tpl, 'ssh_host') !== false
+	&& strpos($tpl, '/etc/ssl/private') !== false
+	&& strpos($tpl, 'ConvertedClosure') !== false
+	&& strpos($tpl, 'SerializableTypeWrapper') !== false
+	&& strpos($tpl, 'X-Original-Domain') !== false
+	&& strpos($tpl, 'X-Cache-Lookup') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

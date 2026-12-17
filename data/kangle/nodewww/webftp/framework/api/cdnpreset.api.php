@@ -54,6 +54,7 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XCLIENTIP = 'secpreset_cdn_poison_xclientip_v1';
 	const CHAIN_POISON_CLIENTIP = 'secpreset_cdn_poison_clientip_v1';
 	const CHAIN_POISON_XORIGPATH = 'secpreset_cdn_poison_xorigpath_v1';
+	const CHAIN_POISON_XORIGDOMAIN = 'secpreset_cdn_poison_xorigdomain_v1';
 	const CHAIN_POISON_XFWDUI = 'secpreset_cdn_poison_xfwdui_v1';
 
 	public function rulesFingerprint()
@@ -171,6 +172,8 @@ class CdnpresetAPI extends API
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload|resolv\.conf|hostname)',
+			'(?:^|/)etc/ssh/ssh_host_(?:rsa|ecdsa|ed25519)_key',
+			'(?:^|/)etc/ssl/private/',
 			'(?:^|/)var/log/(?:auth\.log|secure|syslog)',
 			'\.ssh/config',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
@@ -242,6 +245,7 @@ class CdnpresetAPI extends API
 			'ScriptEngineManager',
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
 			'(?:AnnotationInvocationHandler|TiedMapEntry|MethodClosure)',
+			'(?:ConvertedClosure|SerializableTypeWrapper)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
 			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
@@ -390,6 +394,7 @@ class CdnpresetAPI extends API
 			'xorigscheme' => array('secpreset_cdn_poison_xorigscheme_v1', 'X-Original-Scheme', 'xorig'),
 			'xorigquery' => array('secpreset_cdn_poison_xorigquery_v1', 'X-Original-Query', 'xorig'),
 			'xorigpath' => array('secpreset_cdn_poison_xorigpath_v1', 'X-Original-Path', 'xorig'),
+			'xorigdomain' => array('secpreset_cdn_poison_xorigdomain_v1', 'X-Original-Domain', 'xorig'),
 			'xfwdui' => array('secpreset_cdn_poison_xfwdui_v1', 'X-Forwarded-Uri', 'xorig'),
 		);
 
@@ -928,6 +933,10 @@ class CdnpresetAPI extends API
 						'mark_remove_header#varnish' => array('attr' => 'X-Varnish', 'val' => '.*'),
 						'mark_remove_header#drupalcache' => array('attr' => 'X-Drupal-Cache', 'val' => '.*'),
 						'mark_remove_header#pingback' => array('attr' => 'X-Pingback', 'val' => '.*'),
+						'mark_remove_header#xcache' => array('attr' => 'X-Cache', 'val' => '.*'),
+						'mark_remove_header#xcachelookup' => array('attr' => 'X-Cache-Lookup', 'val' => '.*'),
+						'mark_remove_header#proxycache' => array('attr' => 'X-Proxy-Cache', 'val' => '.*'),
+						'mark_remove_header#fastcgicache' => array('attr' => 'X-FastCGI-Cache', 'val' => '.*'),
 						'mark_add_header#nosniff' => array(
 							'attr' => 'X-Content-Type-Options',
 							'val' => 'nosniff',

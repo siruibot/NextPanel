@@ -3844,6 +3844,9 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
 	header('Referrer-Policy: same-origin');
 	header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()');
 	header('Cross-Origin-Opener-Policy: same-origin-allow-popups');
+	header('X-DNS-Prefetch-Control: off');
+	header('Origin-Agent-Cluster: ?1');
+	header('X-Download-Options: noopen');
 	header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 	header('Pragma: no-cache');
 	header('X-Request-Id: ' . ep_request_id());

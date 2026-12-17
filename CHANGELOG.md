@@ -185,6 +185,21 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展私钥路径/Java 反序列化拦截，拒绝 X-Original-Domain 并剥离缓存拓扑头：
+  - Web/CDN `exploitPattern()` 新增 `/etc/ssh/ssh_host_{rsa,ecdsa,ed25519}_key`、`/etc/ssl/private/`
+    私钥与证书目录读取拦截，并补充 Java `ConvertedClosure`/`SerializableTypeWrapper`
+    反序列化载荷识别。
+  - Web 新增 `X-Original-Domain` 域名覆盖污染头拒绝链；CDN 边缘同步拒绝并聚合到已有
+    `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web/CDN 全局响应链新增剥离 `X-Cache`/`X-Cache-Lookup`/`X-Proxy-Cache`/`X-FastCGI-Cache`
+    缓存拓扑头，避免缓存命中状态与后端拓扑泄露。
+  - 宿主安全体检新增 `KbdInteractiveAuthentication` 审计与 `ssh_kbd_interactive` JSON 字段，
+    键盘交互认证开启时告警并按风险返回非零。
+  - 面板基础响应头补充 `X-DNS-Prefetch-Control: off`、`Origin-Agent-Cluster: ?1` 与
+    `X-Download-Options: noopen`；安全页文案同步更新。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 257 PASS、`security_preset_ext_test` 173 PASS、
+    `security-test.sh` 115 PASS。
 - 安全保护：扩展系统变量/容器路径拦截、.gitconfig/known_hosts 暴露与 OAC 响应头：
   - Web `sqlPattern()` 新增 `@@sql_mode`/`@@version_compile_os`/`@@tmpdir`/`@@port`
     系统变量探测拦截。
