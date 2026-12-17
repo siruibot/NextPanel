@@ -169,7 +169,7 @@ class CdnpresetAPI extends API
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
-			'(?:^|/)etc/(?:passwd|shadow|hosts|group)',
+			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab)',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
 			'(?:^|/)run/secrets/',
 			'\.(?:bash|zsh|mysql|psql|python)_history',
@@ -234,6 +234,7 @@ class CdnpresetAPI extends API
 			'AAEAAAD/////',
 			'(?:TemplatesImpl|JdbcRowSetImpl)',
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
+			'(?:AnnotationInvocationHandler|TiedMapEntry|MethodClosure)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
 			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
@@ -257,7 +258,7 @@ class CdnpresetAPI extends API
 			'socat[[:space:]][^;|]{0,120}(?:exec:|system:|tcp:)',
 			'mkfifo[[:space:]]+(?:/tmp|/dev/shm)/',
 			'(?:php|python|perl|ruby|node)[[:space:]]+-(?:r|c|e)[[:space:]]+',
-			'(?:mshta|rundll32|regsvr32|wscript|cscript)(?:\.exe)?[[:space:]]+',
+			'(?:mshta|rundll32|regsvr32|wscript|cscript|installutil|msiexec|forfiles)(?:\.exe)?[[:space:]]+',
 			'wmic[[:space:]]+process[[:space:]]+call[[:space:]]+create',
 			'%0[da](?:set-cookie|location|content-type|refresh):',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:c|command)[[:space:]]+',
@@ -945,6 +946,11 @@ class CdnpresetAPI extends API
 						'mark_add_header#coop' => array(
 							'attr' => 'Cross-Origin-Opener-Policy',
 							'val' => 'same-origin-allow-popups',
+							'force' => 0,
+						),
+						'mark_add_header#dnsprefetch' => array(
+							'attr' => 'X-DNS-Prefetch-Control',
+							'val' => 'off',
 							'force' => 0,
 						),
 						'mark_add_header#hsts' => array(

@@ -160,7 +160,7 @@ class SecpresetAPI extends API
 	 */
 	public function challengeHtml()
 	{
-		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
+		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nX-Permitted-Cross-Domain-Policies: none\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
 	}
 
 	/**
@@ -206,6 +206,7 @@ class SecpresetAPI extends API
 			'@@hostname',
 			'@@basedir',
 			'pg_catalog',
+			'sys\.dm_[a-z_]+',
 			'sqlite_master',
 			'pragma[[:space:]]+table_info',
 			'pg_read_file[[:space:]]*\(',
@@ -275,7 +276,7 @@ class SecpresetAPI extends API
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
-			'(?:^|/)etc/(?:passwd|shadow|hosts|group)',
+			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab)',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
 			'(?:^|/)run/secrets/',
 			'\.(?:bash|zsh|mysql|psql|python)_history',
@@ -340,6 +341,7 @@ class SecpresetAPI extends API
 			'AAEAAAD/////',
 			'(?:TemplatesImpl|JdbcRowSetImpl)',
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
+			'(?:AnnotationInvocationHandler|TiedMapEntry|MethodClosure)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
 			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
@@ -363,7 +365,7 @@ class SecpresetAPI extends API
 			'socat[[:space:]][^;|]{0,120}(?:exec:|system:|tcp:)',
 			'mkfifo[[:space:]]+(?:/tmp|/dev/shm)/',
 			'(?:php|python|perl|ruby|node)[[:space:]]+-(?:r|c|e)[[:space:]]+',
-			'(?:mshta|rundll32|regsvr32|wscript|cscript)(?:\.exe)?[[:space:]]+',
+			'(?:mshta|rundll32|regsvr32|wscript|cscript|installutil|msiexec|forfiles)(?:\.exe)?[[:space:]]+',
 			'wmic[[:space:]]+process[[:space:]]+call[[:space:]]+create',
 			'%0[da](?:set-cookie|location|content-type|refresh):',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:c|command)[[:space:]]+',
@@ -2788,6 +2790,11 @@ class SecpresetAPI extends API
 			'mark_add_header#coop' => array(
 				'attr' => 'Cross-Origin-Opener-Policy',
 				'val' => 'same-origin-allow-popups',
+				'force' => 0,
+			),
+			'mark_add_header#dnsprefetch' => array(
+				'attr' => 'X-DNS-Prefetch-Control',
+				'val' => 'off',
 				'force' => 0,
 			),
 		);

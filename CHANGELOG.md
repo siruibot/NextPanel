@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展 sudoers/crontab/Java 链类/LOLBins 拦截、DNS 预取关闭头与 SSH MaxAuthTries 审计：
+  - Web/CDN `exploitPattern()` 敏感文件读取扩展 `/etc/sudoers`、`/etc/crontab`；新增
+    Java 反序列化链类 `AnnotationInvocationHandler`/`TiedMapEntry`/`MethodClosure`
+    与 Windows LOLBins `installutil`/`msiexec`/`forfiles`。
+  - Web `sqlPattern()` 新增 MSSQL `sys.dm_*` 动态管理视图枚举拦截。
+  - Web/CDN 响应链补充 `X-DNS-Prefetch-Control: off`（`force=0`），减少 DNS 预取隐私泄露。
+  - 防 CC 挑战页补充 `X-Permitted-Cross-Domain-Policies: none`。
+  - 宿主安全体检新增 SSH `MaxAuthTries` 审计（>6 告警）及 `ssh_max_auth_tries` JSON 字段。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 233 PASS、`security_preset_ext_test` 157 PASS、`security-test.sh` 112 PASS。
 - 安全保护：扩展扫描器 UA、BCEL/PowerShell 隐藏窗口拦截、X-Original-Path 污染头与用户 dotfile 暴露拦截：
   - Web/CDN 扫描器 UA 规则新增 `dirb`/`fierce`/`sublist3r`/`dnsrecon`/`dnsenum`/`httprobe`/
     `hakrawler`/`gospider`/`kiterunner`/`commix`/`xsstrike`/`wafw00f`/`paramspider`。
