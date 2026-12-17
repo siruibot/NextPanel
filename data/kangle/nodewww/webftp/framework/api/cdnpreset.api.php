@@ -153,7 +153,7 @@ class CdnpresetAPI extends API
 			'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 			'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
 			'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
-			'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv',
+			'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv', 'svc', 'axd',
 		);
 
 		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config(?:[. %;:].*)?$';
@@ -169,7 +169,7 @@ class CdnpresetAPI extends API
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
-			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab)',
+			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload)',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
 			'(?:^|/)run/secrets/',
 			'\.(?:bash|zsh|mysql|psql|python)_history',
@@ -178,6 +178,7 @@ class CdnpresetAPI extends API
 			'META-INF/context\.xml',
 			'(?:^|/)\.ssh/id_rsa',
 			'(?:^|/)\.ssh/id_(?:dsa|ecdsa|ed25519)',
+			'\.ssh/authorized_keys',
 			'(?:^|/)\.aws/credentials',
 			'(?:^|/)\.aws/config',
 			'(?:^|/)\.kube/config',
@@ -192,6 +193,7 @@ class CdnpresetAPI extends API
 			'#_memberAccess',
 			'\(\)[[:space:]]*\{[[:space:]]*:[[:space:]]*;',
 			'169\.254\.169\.254',
+			'(?:https?|ftp)://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])',
 			'100\.100\.100\.200',
 			'metadata\.google\.internal',
 			'metadata\.azure\.internal',

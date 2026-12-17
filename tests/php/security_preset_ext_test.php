@@ -992,6 +992,8 @@ ext_check('CDN 边缘上传规则扩展拦截 pht/phps/jspf/war/shtml/cer 与 ph
 	&& preg_match($cdnUploadRe, 'shell.jspa') === 1
 	&& preg_match($cdnUploadRe, 'shell.jsw') === 1
 	&& preg_match($cdnUploadRe, 'shell.jsv') === 1
+	&& preg_match($cdnUploadRe, 'shell.svc') === 1
+	&& preg_match($cdnUploadRe, 'shell.axd') === 1
 	&& preg_match($cdnUploadRe, 'php.ini') === 1
 	&& preg_match($cdnUploadRe, '.vimrc') === 1
 	&& preg_match($cdnUploadRe, '.env') === 1
@@ -1323,6 +1325,16 @@ ext_check('CDN 漏洞利用规则同步覆盖 /etc/sudoers/crontab、Java 链类
 	&& preg_match($cdnExploitRe, 'msiexec /i http://evil/a.msi') === 1
 	&& preg_match($cdnExploitRe, 'installutil http://evil/a.exe') === 1
 	&& preg_match($cdnExploitRe, 'forfiles /p c:\\ /c calc') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖回环 SSRF、ld.so.preload 与 authorized_keys',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, 'http://127.0.0.1:8080/admin') === 1
+	&& preg_match($cdnExploitRe, 'http://localhost/') === 1
+	&& preg_match($cdnExploitRe, 'http://[::1]/') === 1
+	&& preg_match($cdnExploitRe, 'http://0.0.0.0/') === 1
+	&& preg_match($cdnExploitRe, 'http://example.com/') === 0
+	&& preg_match($cdnExploitRe, '/etc/ld.so.preload') === 1
+	&& preg_match($cdnExploitRe, '/root/.ssh/authorized_keys') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
@@ -1662,7 +1674,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'zsh_history') !== false
 	&& strpos($tpl, 'X-Original-Path') !== false
 	&& strpos($tpl, 'BCEL') !== false
-	&& strpos($tpl, 'sudoers') !== false);
+	&& strpos($tpl, 'sudoers') !== false
+	&& strpos($tpl, 'svc/axd') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

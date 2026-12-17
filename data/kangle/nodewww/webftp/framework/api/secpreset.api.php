@@ -132,7 +132,7 @@ class SecpresetAPI extends API
 					'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 					'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
 					'shtml', 'shtm', 'cgi', 'sh', 'bash', 'pl', 'py', 'exe', 'bat', 'cmd', 'ps1', 'war',
-					'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv',
+					'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv', 'svc', 'axd',
 				),
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
@@ -276,7 +276,7 @@ class SecpresetAPI extends API
 			'php://(?:filter|input|expect|fd)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
-			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab)',
+			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload)',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
 			'(?:^|/)run/secrets/',
 			'\.(?:bash|zsh|mysql|psql|python)_history',
@@ -285,6 +285,7 @@ class SecpresetAPI extends API
 			'META-INF/context\.xml',
 			'(?:^|/)\.ssh/id_rsa',
 			'(?:^|/)\.ssh/id_(?:dsa|ecdsa|ed25519)',
+			'\.ssh/authorized_keys',
 			'(?:^|/)\.aws/credentials',
 			'(?:^|/)\.aws/config',
 			'(?:^|/)\.kube/config',
@@ -299,6 +300,7 @@ class SecpresetAPI extends API
 			'#_memberAccess',
 			'\(\)[[:space:]]*\{[[:space:]]*:[[:space:]]*;',
 			'169\.254\.169\.254',
+			'(?:https?|ftp)://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])',
 			'100\.100\.100\.200',
 			'metadata\.google\.internal',
 			'metadata\.azure\.internal',
@@ -905,7 +907,7 @@ class SecpresetAPI extends API
 			'v' => self::STATIC_EXTS,
 		);
 		$ccPathModels['acl_reg_path'] = array(
-			'path' => '(?:\\.|%2e|%252e|%u002e|%uff0e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war|cfm|cfc|ashx|asmx|jspa|jsw|jsv)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
+			'path' => '(?:\\.|%2e|%252e|%u002e|%uff0e)(php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|asa|cer|cdx|shtml|shtm|cgi|pl|py|sh|bash|exe|bat|cmd|ps1|war|cfm|cfc|ashx|asmx|jspa|jsw|jsv|svc|axd)(?:/|%2f|%5c|%252f|%255c|;|%3b|%3f|%23|%2e|%00|\\.|\\\\|$)',
 			'nc' => 1,
 		);
 		$ccExists = $access->findChain(self::TABLE_CC, self::TABLE_CC);

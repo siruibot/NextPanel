@@ -685,6 +685,16 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'installutil http://evil/a.exe') === 1
 		&& preg_match($exploitRe, 'forfiles /p c:\\ /c calc') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖回环 SSRF、ld.so.preload 与 authorized_keys',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'http://127.0.0.1:8080/admin') === 1
+		&& preg_match($exploitRe, 'http://localhost/') === 1
+		&& preg_match($exploitRe, 'http://[::1]/') === 1
+		&& preg_match($exploitRe, 'http://0.0.0.0/') === 1
+		&& preg_match($exploitRe, 'http://example.com/') === 0
+		&& preg_match($exploitRe, '/etc/ld.so.preload') === 1
+		&& preg_match($exploitRe, '/root/.ssh/authorized_keys') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -832,6 +842,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($ccPathRe, '/index.jsw/app.css') === 1
 		&& preg_match($ccPathRe, '/index.jsv/app.css') === 1
 		&& preg_match($ccPathRe, '/static/app.css') === 0);
+	preset_check('防 CC PATH_INFO 补丁覆盖 svc/axd 动态后缀',
+		$ccPathRe !== ''
+		&& preg_match($ccPathRe, '/index.svc/app.css') === 1
+		&& preg_match($ccPathRe, '/index.axd/app.css') === 1
+		&& preg_match($ccPathRe, '/static/app.css') === 0);
 
 	$sqlChain = isset($chains['secpreset_sql_v1']) ? $chains['secpreset_sql_v1'] : null;
 	preset_check('SQL 链写入 mark_param（utf-8 GET+POST 拦截）',
@@ -918,6 +933,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($upPat, 'shell.jspa') === 1
 		&& preg_match($upPat, 'shell.jsw') === 1
 		&& preg_match($upPat, 'shell.jsv') === 1
+		&& preg_match($upPat, 'normal.jpg') === 0);
+	preset_check('上传规则拦截 WCF/ASP.NET .svc/.axd 脚本后缀',
+		$upPat !== ''
+		&& preg_match($upPat, 'shell.svc') === 1
+		&& preg_match($upPat, 'shell.axd') === 1
 		&& preg_match($upPat, 'normal.jpg') === 0);
 	preset_check('上传规则拒绝 .htaccess/.user.ini/web.config 等执行配置上传',
 		$upPat !== ''
@@ -2296,7 +2316,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'zsh_history') !== false
 	&& strpos($tpl, 'X-Original-Path') !== false
 	&& strpos($tpl, 'BCEL') !== false
-	&& strpos($tpl, 'sudoers') !== false);
+	&& strpos($tpl, 'sudoers') !== false
+	&& strpos($tpl, 'svc/axd') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

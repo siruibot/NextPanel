@@ -185,6 +185,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展 .svc/.axd 上传与 PATH_INFO 绕过拦截、回环 SSRF 与 ld.so.preload/authorized_keys：
+  - Web 严格上传列表、CDN 上传规则与 Web 防 CC PATH_INFO 补丁新增 WCF/ASP.NET
+    `.svc`、`.axd` 动态脚本后缀拦截。
+  - Web/CDN `exploitPattern()` 新增回环地址 SSRF（`http(s)/ftp://localhost`、
+    `127.0.0.1`、`0.0.0.0`、`[::1]`）、`/etc/ld.so.preload` 与 `.ssh/authorized_keys`
+    敏感文件读取拦截。
+  - 安全页文案同步说明 `.svc/.axd` 后缀。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 236 PASS、`security_preset_ext_test` 158 PASS、`security-test.sh` 112 PASS。
 - 安全保护：扩展 sudoers/crontab/Java 链类/LOLBins 拦截、DNS 预取关闭头与 SSH MaxAuthTries 审计：
   - Web/CDN `exploitPattern()` 敏感文件读取扩展 `/etc/sudoers`、`/etc/crontab`；新增
     Java 反序列化链类 `AnnotationInvocationHandler`/`TiedMapEntry`/`MethodClosure`
