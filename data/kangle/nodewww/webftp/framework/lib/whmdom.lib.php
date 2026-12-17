@@ -1,4 +1,9 @@
 <?php
+/* 与 whm.lib.php 同口径：未指定超时时默认 60 秒，防止远端失联永久占死 FPM worker。 */
+if (!defined('EP_WHM_DEFAULT_TIMEOUT')) {
+	define('EP_WHM_DEFAULT_TIMEOUT', 60);
+}
+
 class WhmdomCall
 {
 	private $callName = '';
@@ -103,10 +108,11 @@ class WhmdomClient
 			$opts['http']['content'] = $call->buildPostData();
 		}
 
-		if (0 < $tmo) {
-			$opts['http']['timeout'] = $tmo;
+		if (!is_numeric($tmo) || intval($tmo) <= 0) {
+			$tmo = EP_WHM_DEFAULT_TIMEOUT;
 		}
 
+		$opts['http']['timeout'] = intval($tmo);
 		$url = $this->whm_url . $call->buildUrl();
 
 		if (WHM_CALL_METHOD != 'POST') {

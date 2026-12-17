@@ -1,4 +1,11 @@
 <?php
+/* 兜底默认超时（秒）：部分调用方未传 $tmo，原实现不设置 http.timeout，
+ * 远端/本地 WHM 卡死时 file_get_contents() 会无限阻塞 FPM worker；
+ * 慢操作仍可显式传 120/300 覆盖。 */
+if (!defined('EP_WHM_DEFAULT_TIMEOUT')) {
+	define('EP_WHM_DEFAULT_TIMEOUT', 60);
+}
+
 class WhmCall
 {
 	public $multi_param = false;
@@ -215,10 +222,11 @@ class WhmClient
 			$opts['http']['content'] = $call->buildPostData();
 		}
 
-		if (0 < $tmo) {
-			$opts['http']['timeout'] = $tmo;
+		if (!is_numeric($tmo) || intval($tmo) <= 0) {
+			$tmo = EP_WHM_DEFAULT_TIMEOUT;
 		}
 
+		$opts['http']['timeout'] = intval($tmo);
 		$url = $this->whm_url . $call->buildEpanelUrl($this->auth);
 		return $this->callWhm($call, $url, $opts);
 	}
@@ -234,10 +242,11 @@ class WhmClient
 			$opts['http']['content'] = $call->buildPostData();
 		}
 
-		if (0 < $tmo) {
-			$opts['http']['timeout'] = $tmo;
+		if (!is_numeric($tmo) || intval($tmo) <= 0) {
+			$tmo = EP_WHM_DEFAULT_TIMEOUT;
 		}
 
+		$opts['http']['timeout'] = intval($tmo);
 		$url = $this->whm_url . $call->buildUrl();
 		return $this->callWhm($call, $url, $opts);
 	}

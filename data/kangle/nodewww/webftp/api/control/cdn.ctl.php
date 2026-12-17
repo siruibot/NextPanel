@@ -438,7 +438,16 @@ class CdnControl extends Control
 	{
 		global $db_cfg;
 		$dsn = $db_cfg['default']['dsn'];
-		return new PDO($dsn);
+		// 与 DAO 的 db_connectx() 同口径：写锁退避 + WAL，避免 CDN 同步与面板并发写
+		// vhs.db 时绕过统一连接配置直接返回 database is locked。
+		$pdo = new PDO($dsn, null, null, array(PDO::ATTR_TIMEOUT => 5));
+		try {
+			$pdo->exec('PRAGMA busy_timeout = 5000');
+			$pdo->exec('PRAGMA journal_mode = WAL');
+		}
+		catch (Throwable $e) {
+		}
+		return $pdo;
 	}
 
 	public function test()

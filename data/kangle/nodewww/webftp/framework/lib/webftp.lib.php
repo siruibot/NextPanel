@@ -102,6 +102,8 @@ class FileAccess
 			 * 查询会抛 PDOException 把文件管理器整页打成 500。显式改为静默模式，
 			 * 缺表/坏库时按无权限库降级。 */
 			$this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
+			// 文件管理器与站点同步会并发读写 access.xml.db，退避 5s 避免瞬时锁失败。
+			$this->pdo->exec('PRAGMA busy_timeout = 5000');
 		}
 		catch (Exception $e) {
 			$this->pdo = null;

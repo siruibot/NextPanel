@@ -20,6 +20,13 @@ class Flow
 			 * upgrade() 会先抛 PDOException，统计页/用户首页直接 500，false 分支
 			 * 永远走不到。显式静默，按「无流量数据」降级。 */
 			$this->pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_SILENT);
+			/* 并发/低负载：流量库由站点/后台页面并发读、CDN 同步与流量 cron 高频写。
+			 * busy_timeout 避免瞬时写锁直接返回 database is locked；WAL 让读写互不阻塞；
+			 * synchronous=NORMAL 在高频计数写入下显著减少 fsync，掉电最多丢最后几秒统计，
+			 * 不影响库完整性（流量统计可容忍）。 */
+			$this->pdo->exec('PRAGMA busy_timeout = 5000');
+			$this->pdo->exec('PRAGMA journal_mode = WAL');
+			$this->pdo->exec('PRAGMA synchronous = NORMAL');
 		}
 		catch (Exception $e) {
 			$GLOBALS['last_error'] = '流量数据库不可用：' . $e->getMessage();
@@ -160,9 +167,16 @@ class Flow
 	 */
 	public function getListflow($table, $t)
 	{
+		// 表名是 SQL 结构的一部分，必须白名单；t 统一取整，避免拼接注入。
+		static $tables = array('flow_hour' => true, 'flow_day' => true, 'flow_month' => true);
+		$table = (string) $table;
+
+		if (!isset($tables[$table])) {
+			return false;
+		}
+
+		$t = intval($t);
 		$sql = 'select flow/1024 as flow ,flow_cache/1024 as flow_cache,name as name from ' . $table . ' where t=' . $t;
-		/* 流量库打开失败（pdo=false）时 $result 从未赋值，下面 if ($result)
-		 * 在 PHP 8 会报未定义变量；先初始化为 false。 */
 		$result = false;
 
 		if (is_object($this->pdo)) {
@@ -204,22 +218,23 @@ class Flow
 			return false;
 		}
 
+		/* 并发安全：旧实现先 UPDATE，rowCount=0 再 INSERT；两个并发 cron 同时写入
+		 * 同一新 (name,t) 时会同时走 INSERT，一个命中主键冲突丢计数。改为先
+		 * INSERT OR IGNORE 保证行存在，再原子累加，两个并发写都能落到同一行。 */
+		$st = $this->pdo->prepare('INSERT OR IGNORE INTO ' . $table . ' (name,t,flow,flow_cache) VALUES (?,?,0,0)');
+		if ($st === false) {
+			return false;
+		}
+		if (!$st->execute(array((string) $name, (string) $t))) {
+			return false;
+		}
+
 		$st = $this->pdo->prepare('UPDATE ' . $table . ' SET flow=flow+?,flow_cache=flow_cache+? WHERE name=? AND t=?');
 		if ($st === false) {
 			return false;
 		}
-		$st->execute(array($flow, $flow_cache, (string) $name, (string) $t));
 
-		if ($st->rowCount() > 0) {
-			return true;
-		}
-
-		$st = $this->pdo->prepare('INSERT INTO ' . $table . ' (name,t,flow,flow_cache) VALUES (?,?,?,?)');
-		if ($st === false) {
-			return false;
-		}
-
-		return $st->execute(array((string) $name, (string) $t, $flow, $flow_cache));
+		return $st->execute(array($flow, $flow_cache, (string) $name, (string) $t));
 	}
 
 	private function init()
@@ -339,10 +354,48 @@ class Flow
 		$month = substr($t, 0, 6);
 		$day = substr($t, 0, 8);
 		$hour = $t;
-		$clean_sql = array('BEGIN', 'DELETE FROM flow_hour WHERE t<\'' . $hour . '\'', 'DELETE FROM flow_day  WHERE t<\'' . $day . '\'', 'DELETE FROM flow_month WHERE t<\'' . $month . '\'', 'COMMIT');
+		$deletes = array(
+			'DELETE FROM flow_hour WHERE t<\'' . $hour . '\'',
+			'DELETE FROM flow_day  WHERE t<\'' . $day . '\'',
+			'DELETE FROM flow_month WHERE t<\'' . $month . '\'',
+		);
 
-		foreach ($clean_sql as $sql) {
-			$this->pdo->exec($sql);
+		/* 显式事务 + 任一步失败即回滚，避免中途失败留下未提交事务继续占写锁。 */
+		try {
+			if ($this->pdo->beginTransaction() === false) {
+				return false;
+			}
+		}
+		catch (Throwable $e) {
+			return false;
+		}
+
+		foreach ($deletes as $sql) {
+			if ($this->pdo->exec($sql) === false) {
+				try {
+					$this->pdo->rollBack();
+				}
+				catch (Throwable $e) {
+				}
+
+				return false;
+			}
+		}
+
+		try {
+			if ($this->pdo->commit() === false) {
+				$this->pdo->rollBack();
+				return false;
+			}
+		}
+		catch (Throwable $e) {
+			try {
+				$this->pdo->rollBack();
+			}
+			catch (Throwable $ignored) {
+			}
+
+			return false;
 		}
 
 		return true;

@@ -68,6 +68,13 @@ flow_ver_check('新建流量库写入结构版本 user_version=2', $info_new['ve
 foreach (array('idx_flow_hour_t', 'idx_flow_day_t', 'idx_flow_month_t') as $index_name) {
 	flow_ver_check('新建流量库存在索引 ' . $index_name, in_array($index_name, $info_new['idx'], true));
 }
+$flow_new_pdo = $flow_new->getPdo();
+flow_ver_check('新建流量库启用 WAL 并发模式',
+	strtolower(strval($flow_new_pdo->query('PRAGMA journal_mode')->fetchColumn())) === 'wal');
+flow_ver_check('新建流量库 busy_timeout=5000（并发写锁退避）',
+	intval($flow_new_pdo->query('PRAGMA busy_timeout')->fetchColumn()) === 5000);
+flow_ver_check('新建流量库 synchronous=NORMAL（降低高频写入 fsync 负担）',
+	intval($flow_new_pdo->query('PRAGMA synchronous')->fetchColumn()) === 1);
 
 // 2. 旧库（无 flow_cache、user_version=0）：仍能补列并升级版本
 $old_file = $tmp . '/old_flow.db';
@@ -92,11 +99,30 @@ flow_ver_check('已迁移旧库数据仍可读',
 $flow_again = new Flow('new_flow.db');
 flow_ver_check('已迁移新库重复构造成功（pdo 有效）', is_object($flow_again->getPdo()));
 
-// 4. 新库写入流量仍正常
+// 4. 新库写入流量仍正常（首次写入 + 重复累加）
 flow_ver_check('新库 addFlow 正常', $flow_again->addFlow('flow_day', 'site1', '20261216', 2048, 0));
 $rows2 = $flow_again->getFlow('flow_day', 'site1', '20261216');
 flow_ver_check('新库 getFlow 读回数值',
 	is_array($rows2) && isset($rows2[0]['flow']) && intval($rows2[0]['flow']) === 2048);
+flow_ver_check('重复 addFlow 累加而非覆盖',
+	$flow_again->addFlow('flow_day', 'site1', '20261216', 1024, 4)
+	&& ($rows3 = $flow_again->getFlow('flow_day', 'site1', '20261216')) !== false
+	&& intval($rows3[0]['flow']) === 3072
+	&& intval($rows3[0]['flow_cache']) === 4);
+
+// 5. getListflow 表白名单与 t 强转（防注入）
+flow_ver_check('getListflow 拒绝非法表名',
+	$flow_again->getListflow('flow_day; DROP TABLE flow_day', '20261216') === false);
+$list = $flow_again->getListflow('flow_day', '20261216');
+flow_ver_check('getListflow 正常读取',
+	is_array($list) && count($list) === 1 && $list[0]['name'] === 'site1' && intval($list[0]['flow']) === 3);
+
+// 6. clean 事务回滚/提交闭环
+flow_ver_check('写入过期流量用于清理', $flow_again->addFlow('flow_day', 'old_site', '20000101', 10, 0));
+flow_ver_check('clean 清理成功', $flow_again->clean() === true);
+$old_rows = $flow_again->getFlow('flow_day', 'old_site', '20000101');
+flow_ver_check('clean 删除过期数据且事务已结束',
+	(!is_array($old_rows) || count($old_rows) === 0) && !$flow_again->getPdo()->inTransaction());
 
 unset($flow_new, $flow_old, $flow_again);
 foreach ((array) @glob($tmp . '/*') as $file) {

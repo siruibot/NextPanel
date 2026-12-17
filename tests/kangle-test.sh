@@ -326,6 +326,13 @@ grep -Fq 'if (!$result_node)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/wh
   && ok "whmdom 缺 result 节点先判空" || bad "whmdom 缺 result 节点会致命"
 grep -Fq 'isset($this->result[$name]) ? $this->result[$name] : array()' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
   && ok "whmdom 结果读取判空" || bad "whmdom 结果读取未判空"
+# WHM 未传超时时默认 60s，避免节点失联永久阻塞 FPM worker。
+grep -Fq "define('EP_WHM_DEFAULT_TIMEOUT', 60)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+  && grep -Fq "define('EP_WHM_DEFAULT_TIMEOUT', 60)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
+  && grep -Fq '$opts['"'"'http'"'"']['"'"'timeout'"'"'] = intval($tmo);' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+  && grep -Fq '$opts['"'"'http'"'"']['"'"'timeout'"'"'] = intval($tmo);' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
+  && ok "WHM 远程调用默认 60s 超时（无超时调用不再永久阻塞）" \
+  || bad "WHM 远程调用仍可能无超时永久阻塞"
 # WHM 回 200 但缺 <table_info>（节点版本差异 / 半截响应）时，access.lib 直接
 # `false->children()` 是致命错误，会让 SSL、防盗链、地区封禁等页面整体 500。
 if grep -Fq "return \$result->get('table_info')->children();" "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php"; then
@@ -3809,6 +3816,10 @@ grep -Fq '|| true; echo "$RENEW_SSL_CRON"' "$ROOT/kangle/entrypoint.sh" \
 for pat in 'proc_running' '3311' 'http port 80' 'config.xml is not well-formed'; do
   has kangle/healthcheck.sh "$pat" && ok "healthcheck 覆盖: $pat" || bad "healthcheck 缺: $pat"
 done
+grep -Fq 'exit(2)' "$ROOT/kangle/healthcheck.sh" \
+  && grep -Fq 'php_check_rc' "$ROOT/kangle/healthcheck.sh" \
+  && ok "healthcheck 单进程完成 simplexml 探测与 XML 校验（减少 fork）" \
+  || bad "healthcheck 仍每 20s 起两次 PHP 进程"
 
 # ── compose 接线 ────────────────────────────────────────
 for f in docker-compose.yml docker-compose.cdn.yml; do
@@ -8941,6 +8952,29 @@ if [ "$(grep -c 'if (!is_object(\$this->pdo)) {' "$WEBROOT/framework/lib/flow.li
 else
   bad "Flow 写入/清理仍会在 pdo=false 时解引用导致 500"
 fi
+# Flow 高并发/低负载：WAL + busy_timeout + synchronous=NORMAL，原子 UPSERT，
+# getListflow 表名白名单，clean 事务失败回滚。
+grep -Fq 'PRAGMA busy_timeout = 5000' "$WEBROOT/framework/lib/flow.lib.php" \
+  && grep -Fq 'PRAGMA journal_mode = WAL' "$WEBROOT/framework/lib/flow.lib.php" \
+  && grep -Fq 'PRAGMA synchronous = NORMAL' "$WEBROOT/framework/lib/flow.lib.php" \
+  && ok "流量库启用 WAL/busy_timeout/NORMAL（并发写不互相阻塞）" \
+  || bad "流量库缺少并发 PRAGMA 调优"
+grep -Fq 'INSERT OR IGNORE INTO' "$WEBROOT/framework/lib/flow.lib.php" \
+  && ok "Flow::addFlow 原子 UPSERT（并发首次写入不丢计数）" \
+  || bad "Flow::addFlow 并发首次写入仍可能主键冲突"
+grep -Fq "static \$tables = array('flow_hour' => true, 'flow_day' => true, 'flow_month' => true);" "$WEBROOT/framework/lib/flow.lib.php" \
+  && ok "Flow::getListflow 表名白名单" \
+  || bad "Flow::getListflow 表名未白名单化"
+grep -Fq 'PRAGMA busy_timeout = 5000' "$WEBROOT/framework/lib/webftp.lib.php" \
+  && ok "文件权限库增加 busy_timeout 退避" \
+  || bad "文件权限库仍直接锁失败"
+grep -Fq 'PRAGMA busy_timeout = 5000' "$WEBROOT/framework/api/utils.api.php" \
+  && grep -Fq 'PDO::ATTR_TIMEOUT => 5' "$WEBROOT/framework/api/utils.api.php" \
+  && ok "createDnsDb 增加 SQLite 锁等待" \
+  || bad "DNS 库初始化仍可能 database is locked"
+grep -Fq 'PRAGMA busy_timeout = 5000' "$WEBROOT/api/control/cdn.ctl.php" \
+  && ok "CDN 同步直连 SQLite 增加 busy_timeout/WAL" \
+  || bad "CDN 同步直连 SQLite 仍绕过并发配置"
 # php_version_available()：<server> 的 host/port 两种属性顺序对应相反的正则捕获组。
 # 原实现用 `A || B` 后统一按 [1]=host/[2]=port 取值，port 写在前面时会把端口当主机名、
 # intval(主机名)=0 直接判定该 PHP 版本不可用。两个分支必须各自取对应捕获组。

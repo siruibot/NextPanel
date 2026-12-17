@@ -12,7 +12,9 @@ class UtilsAPI extends API
 		// safe_dir 不可写或未启用 sqlite 扩展时 new PDO 抛异常；
 		// 该函数在登录/初始化流程里调用，不能让它把整个请求打成 500。
 		try {
-			$pdo = new PDO('sqlite:' . $dns_file);
+			// 登录/升级并发初始化 dns.db 时给写锁 5s 退避，避免瞬时 database is locked。
+			$pdo = new PDO('sqlite:' . $dns_file, null, null, array(PDO::ATTR_TIMEOUT => 5));
+			$pdo->exec('PRAGMA busy_timeout = 5000');
 		}
 		catch (Exception $e) {
 			setLastError('创建 DNS 数据库失败：' . $e->getMessage());

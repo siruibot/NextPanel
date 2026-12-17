@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓可靠性/可用性/流畅性与低负载高并发专项审计：
+  - 流量库 `Flow`（[flow.lib.php](data/kangle/nodewww/webftp/framework/lib/flow.lib.php)）：
+    SQLite 启用 `busy_timeout=5000`、`journal_mode=WAL`、`synchronous=NORMAL`，
+    解决面板并发读与 CDN/流量 cron 高频写互相阻塞；`addFlow()` 由
+    `UPDATE` 后 `INSERT` 改为 `INSERT OR IGNORE` + 原子累加，并发首次写入
+    不再因主键冲突丢计数；`getListflow()` 表名白名单 + `t` 强制取整；
+    `clean()` 改为显式事务，任一步失败回滚，避免残留未提交事务占写锁。
+  - 其余 SQLite 直连补齐锁等待：文件权限库（`webftp.lib.php`）`busy_timeout=5000`；
+    `utils.api.php::createDnsDb()` 与 `api/control/cdn.ctl.php::getDbLink()`
+    增加 `PDO::ATTR_TIMEOUT => 5` / `busy_timeout` / WAL，避免并发初始化 DNS 库、
+    CDN 同步写 `vhs.db` 时直接返回 `database is locked`。
+  - WHM 远程调用默认超时（`whm.lib.php` / `whmdom.lib.php`）：未显式传 `$tmo`
+    或传入非正数时默认 60 秒（`EP_WHM_DEFAULT_TIMEOUT`），节点失联或本地 Kangle
+    卡死时不再永久阻塞 FPM worker；慢操作仍可显式传 120/300 覆盖。
+  - 健康检查低负载：`kangle/healthcheck.sh` 将 simplexml 扩展探测与 config.xml
+    良构校验合并为单个 PHP 进程（原每 20s 起两次 PHP），保留缺扩展跳过与 XML
+    损坏告警语义，减少低配主机周期性 fork 开销。
+  - 回归：`flow_schema_version_test.php` 21 PASS、`kangle-test.sh` 1389 PASS、
+    `make php-test` 1662 PASS、`platform-test.sh` 313 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`smoke.sh --static` 35 PASS。
 - PHP 官方 2026-12-17 安全基线审计与默认自动同步（15 个 CVE，含 5 critical）：
   - 新增 `tools/php-security-sync.sh`：内置官方最低修复基线
     `8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1`（同时覆盖 2026-11-19 的
