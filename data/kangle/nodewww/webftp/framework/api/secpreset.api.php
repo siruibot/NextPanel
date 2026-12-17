@@ -61,6 +61,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XORIGMETHOD = 'secpreset_poison_xorigmethod_v1';
 	const CHAIN_POISON_XORIGSCHEME = 'secpreset_poison_xorigscheme_v1';
 	const CHAIN_POISON_XORIGQUERY = 'secpreset_poison_xorigquery_v1';
+	const CHAIN_POISON_XORIGPATH = 'secpreset_poison_xorigpath_v1';
 	const CHAIN_POISON_XFWDPATH = 'secpreset_poison_xfwdpath_v1';
 	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
@@ -137,7 +138,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
@@ -148,7 +149,7 @@ class SecpresetAPI extends API
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE'),
-				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit',
+				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider',
 			),
 		);
 	}
@@ -190,6 +191,7 @@ class SecpresetAPI extends API
 			'updatexml[[:space:]]*\(',
 			'(or|and)[[:space:]]+[0-9]+[[:space:]]*=[[:space:]]*[0-9]+',
 			'(or|and)[[:space:]]+[\x27\x22]?[0-9]+[\x27\x22]?[[:space:]]*=[[:space:]]*[\x27\x22]?[0-9]+',
+			'(or|and)[[:space:]]+[\x27\x22][^\x27\x22]{1,20}[\x27\x22][[:space:]]*=[[:space:]]*[\x27\x22]',
 			'order[[:space:]]+by[[:space:]]+[0-9]+',
 			'group[[:space:]]+by[[:space:]]+[0-9]+',
 			'into[[:space:]]+dumpfile',
@@ -291,6 +293,7 @@ class SecpresetAPI extends API
 			'H4sIA',
 			'class\.module\.classLoader',
 			'\$\{pageContext\.',
+			'\$\$BCEL\$\$',
 			'%\{#',
 			'#_memberAccess',
 			'\(\)[[:space:]]*\{[[:space:]]*:[[:space:]]*;',
@@ -364,6 +367,7 @@ class SecpresetAPI extends API
 			'wmic[[:space:]]+process[[:space:]]+call[[:space:]]+create',
 			'%0[da](?:set-cookie|location|content-type|refresh):',
 			'(?:powershell|pwsh)(?:[[:space:]]+[a-z0-9-]{1,32}){0,8}[[:space:]]+-(?:c|command)[[:space:]]+',
+			'(?:powershell|pwsh)[^|;]{0,120}-w(?:indowstyle)?[[:space:]]+hidden',
 			'\{\{[^}]{0,80}__class__',
 			'file:///(?:etc|proc|var|home|root|www)',
 			'file://localhost/(?:etc|proc|var|home|root|www)',
@@ -1321,7 +1325,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $pathErrors)) {
 			$passModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|%f0%80%80%ae|%f0%80%80%af',
+				'path' => '(^|/)(?:\.|%2e){2}(/|$)|(?:\.|%2e){2}%2f|(?:\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|%f0%80%80%ae|%f0%80%80%af|%f0%80%80%2e|%f0%80%80%2f',
 				'nc' => 1,
 			));
 
@@ -1376,7 +1380,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php|configuration\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php|configuration\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 
@@ -1909,6 +1913,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XORIGMETHOD => 'X-Original-Method',
 			self::CHAIN_POISON_XORIGSCHEME => 'X-Original-Scheme',
 			self::CHAIN_POISON_XORIGQUERY => 'X-Original-Query',
+			self::CHAIN_POISON_XORIGPATH => 'X-Original-Path',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

@@ -185,6 +185,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展扫描器 UA、BCEL/PowerShell 隐藏窗口拦截、X-Original-Path 污染头与用户 dotfile 暴露拦截：
+  - Web/CDN 扫描器 UA 规则新增 `dirb`/`fierce`/`sublist3r`/`dnsrecon`/`dnsenum`/`httprobe`/
+    `hakrawler`/`gospider`/`kiterunner`/`commix`/`xsstrike`/`wafw00f`/`paramspider`。
+  - Web `sqlPattern()` 新增引号字母恒真式（`1 or 'a'='a'`、`"abc"="abc"`）拦截。
+  - Web/CDN `exploitPattern()` 新增 Java `$$BCEL$$` ClassLoader 与 PowerShell/Pwsh
+    `-w hidden`/`-windowstyle hidden` 隐藏窗口参数拦截。
+  - Web/CDN 新增 `X-Original-Path` 路径覆盖污染头拒绝；CDN 聚合到已有 `xorig` 特性，
+    保持 16 项边缘特性计数不变。
+  - Web/CDN 路径污染规则新增四字节 Overlong ASCII 点/斜杠 `%f0%80%80%2e`/`%f0%80%80%2f`。
+  - Web/CDN 暴露与路径规则新增 `.bashrc`/`.zshrc`/`.profile`/`.vimrc` 用户配置暴露拦截。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 229 PASS、`security_preset_ext_test` 155 PASS、`security-test.sh` 110 PASS。
 - 安全保护：新增 X-Client-IP/Client-IP 校验、Kubernetes 凭据/run/secrets/历史文件拦截与挑战页 noindex：
   - Web 与 CDN 新增 `X-Client-IP`、`Client-IP` 客户端地址头校验（允许合法 IPv4/IPv6、
     1-65535 端口、代理逗号列表与 `unknown`，缺头放行），防止伪造来源 IP 污染日志、

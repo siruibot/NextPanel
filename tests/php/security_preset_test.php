@@ -233,6 +233,17 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($presets['balanced']['scanners'], 'katana') !== false
 		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; httpx/1.0)') === 1
 		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; katana/1.0)') === 1);
+	preset_check('扫描器 UA 规则扩展覆盖 dirb/kiterunner/commix/hakrawler/wafw00f 等',
+		strpos($presets['strict']['scanners'], 'dirb') !== false
+		&& strpos($presets['strict']['scanners'], 'kiterunner') !== false
+		&& strpos($presets['strict']['scanners'], 'commix') !== false
+		&& strpos($presets['strict']['scanners'], 'hakrawler') !== false
+		&& strpos($presets['strict']['scanners'], 'wafw00f') !== false
+		&& strpos($presets['strict']['scanners'], 'xsstrike') !== false
+		&& strpos($presets['strict']['scanners'], 'paramspider') !== false
+		&& strpos($presets['balanced']['scanners'], 'kiterunner') !== false
+		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; kiterunner/1.0)') === 1
+		&& preg_match('~' . $presets['strict']['scanners'] . '~i', 'Mozilla/5.0 (compatible; dirb/2.0)') === 1);
 
 	$sql = $api->sqlPattern();
 	preset_check('SQL 注入正则覆盖 union/select/outfile/information_schema',
@@ -348,6 +359,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'mysql.user') === 1
 		&& preg_match($sqlRe, 'pg_shadow') === 1
 		&& preg_match($sqlRe, 'pg_authid') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖引号字母恒真式',
+		is_string($sql)
+		&& preg_match($sqlRe, "1 or 'a'='a'") === 1
+		&& preg_match($sqlRe, '1 and "abc"="abc"') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
@@ -646,6 +662,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/root/.bash_history') === 1
 		&& preg_match($exploitRe, '/home/u/.zsh_history') === 1
 		&& preg_match($exploitRe, '/home/u/.mysql_history') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 BCEL ClassLoader 与 PowerShell 隐藏窗口参数',
+		is_string($exploit)
+		&& preg_match($exploitRe, '$$BCEL$$$l$8b$I$A$A$A$A') === 1
+		&& preg_match($exploitRe, 'powershell -w hidden -nop') === 1
+		&& preg_match($exploitRe, 'pwsh -windowstyle hidden -nop') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1047,6 +1069,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($pathGuardRe, '/%f0%80%80%ae%f0%80%80%ae/') === 1
 		&& preg_match($pathGuardRe, '/%f0%80%80%af') === 1
 		&& preg_match($pathGuardRe, '/normal/path') === 0);
+	preset_check('路径污染规则拦截四字节 Overlong ASCII 点/斜杠',
+		$pathGuardRe !== ''
+		&& strpos($pathGuardPath, '%f0%80%80%2e') !== false
+		&& strpos($pathGuardPath, '%f0%80%80%2f') !== false
+		&& preg_match($pathGuardRe, '/%f0%80%80%2e%f0%80%80%2e/') === 1
+		&& preg_match($pathGuardRe, '/%f0%80%80%2f') === 1
+		&& preg_match($pathGuardRe, '/normal/path') === 0);
 	$exposeGuard = isset($chains['secpreset_expose_guard_v1']) ? $chains['secpreset_expose_guard_v1'] : null;
 	$exposePath = is_array($exposeGuard) && isset($exposeGuard['models']['acl_reg_path']['path'])
 		? strval($exposeGuard['models']['acl_reg_path']['path']) : '';
@@ -1147,6 +1176,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/.mysql_history') === 1
 		&& preg_match($exposeRe, '/.psql_history') === 1
 		&& preg_match($exposeRe, '/normal/file.txt') === 0);
+	preset_check('暴露拦截扩展 .bashrc/.zshrc/.profile/.vimrc 等用户配置',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/.bashrc') === 1
+		&& preg_match($exposeRe, '/.zshrc') === 1
+		&& preg_match($exposeRe, '/.profile') === 1
+		&& preg_match($exposeRe, '/.vimrc') === 1
+		&& preg_match($exposeRe, '/normal/profile.txt') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -1356,6 +1392,14 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('方法覆盖头与 Host 覆盖头污染请求被拒绝', $poisonExtraOk);
+	preset_check('X-Original-Path 路径覆盖污染头被拒绝',
+		isset($chains['secpreset_poison_xorigpath_v1'])
+		&& $chains['secpreset_poison_xorigpath_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xorigpath_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['header'] === 'X-Original-Path'
+		&& intval($chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['regex']) === 1
+		&& intval($chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['nc']) === 1
+		&& $chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['val'] === '.*');
 	$xfwdHost = isset($chains['secpreset_poison_xfwdhost_v1']) ? $chains['secpreset_poison_xfwdhost_v1'] : null;
 	preset_check('X-Forwarded-Host 伪造污染按绑定域名白名单拒绝（缺头放行）',
 		is_array($xfwdHost) && $xfwdHost['table'] === '!sec_preset_deny'
@@ -2226,7 +2270,9 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'dynamic-proxy') !== false
 	&& strpos($tpl, 'Host 语法') !== false
 	&& strpos($tpl, 'X-Client-IP') !== false
-	&& strpos($tpl, 'zsh_history') !== false);
+	&& strpos($tpl, 'zsh_history') !== false
+	&& strpos($tpl, 'X-Original-Path') !== false
+	&& strpos($tpl, 'BCEL') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

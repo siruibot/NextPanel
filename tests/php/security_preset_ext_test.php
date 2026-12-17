@@ -457,6 +457,14 @@ ext_check('CDN 边缘防护拒绝 WebDAV 方法 PROPFIND/PROPPATCH/MKCOL/LOCK/UN
 		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'waybackurls') !== false
 		&& preg_match('~' . $edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'] . '~i', 'Mozilla/5.0 (compatible; httpx/1.0)') === 1
 		&& preg_match('~' . $edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'] . '~i', 'Mozilla/5.0 (compatible; katana/1.0)') === 1);
+	ext_check('CDN 扫描器 UA 规则同步扩展 dirb/kiterunner/commix/hakrawler/wafw00f 等',
+		isset($edgeChains['secpreset_cdn_scanner_v1'])
+		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'dirb') !== false
+		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'kiterunner') !== false
+		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'commix') !== false
+		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'hakrawler') !== false
+		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'wafw00f') !== false
+		&& preg_match('~' . $edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'] . '~i', 'Mozilla/5.0 (compatible; kiterunner/1.0)') === 1);
 	ext_check('CDN 边缘防护拒绝污染型重写头 X-Original-URL / X-Rewrite-URL',
 		isset($edgeChains['secpreset_cdn_poison_xorig_v1'], $edgeChains['secpreset_cdn_poison_xrewrite_v1'])
 		&& $edgeChains['secpreset_cdn_poison_xorig_v1']['models']['acl_header']['header'] === 'X-Original-URL'
@@ -579,6 +587,13 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& $cdnOrigQuery['models']['acl_header']['header'] === 'X-Original-Query'
 		&& intval($cdnOrigQuery['models']['acl_header']['regex']) === 1
 		&& $cdnOrigQuery['models']['acl_header']['val'] === '.*');
+	$cdnOrigPath = isset($edgeChains['secpreset_cdn_poison_xorigpath_v1']) ? $edgeChains['secpreset_cdn_poison_xorigpath_v1'] : null;
+	ext_check('CDN 边缘拒绝 X-Original-Path 路径覆盖污染头',
+		is_array($cdnOrigPath) && $cdnOrigPath['table'] === '!sec_cdn_edge'
+		&& $cdnOrigPath['arr']['action'] === 'deny'
+		&& $cdnOrigPath['models']['acl_header']['header'] === 'X-Original-Path'
+		&& intval($cdnOrigPath['models']['acl_header']['regex']) === 1
+		&& $cdnOrigPath['models']['acl_header']['val'] === '.*');
 	$cdnXhost = isset($edgeChains['secpreset_cdn_poison_xhost_v1']) ? $edgeChains['secpreset_cdn_poison_xhost_v1'] : null;
 	$cdnXhostRe = is_array($cdnXhost) && isset($cdnXhost['models']['acl_header#allow']['val'])
 		? '~' . $cdnXhost['models']['acl_header#allow']['val'] . '~i' : '';
@@ -937,6 +952,17 @@ ext_check('CDN 边缘路径拦截多类 shell/数据库历史文件',
 	&& preg_match($cdnPathsRe, '/.mysql_history') === 1
 	&& preg_match($cdnPathsRe, '/.psql_history') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
+ext_check('CDN 边缘路径拦截 .bashrc/.zshrc/.profile/.vimrc 与四字节 Overlong ASCII 点/斜杠',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/.bashrc') === 1
+	&& preg_match($cdnPathsRe, '/.zshrc') === 1
+	&& preg_match($cdnPathsRe, '/.profile') === 1
+	&& preg_match($cdnPathsRe, '/.vimrc') === 1
+	&& strpos($cdnPaths, '%f0%80%80%2e') !== false
+	&& strpos($cdnPaths, '%f0%80%80%2f') !== false
+	&& preg_match($cdnPathsRe, '/%f0%80%80%2e%f0%80%80%2e/') === 1
+	&& preg_match($cdnPathsRe, '/%f0%80%80%2f') === 1
+	&& preg_match($cdnPathsRe, '/normal/profile.txt') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -1281,6 +1307,12 @@ ext_check('CDN 漏洞利用规则同步覆盖 Kubernetes 管理凭据/run/secret
 	&& preg_match($cdnExploitRe, '/home/u/.zsh_history') === 1
 	&& preg_match($cdnExploitRe, '/home/u/.mysql_history') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 BCEL ClassLoader 与 PowerShell 隐藏窗口参数',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '$$BCEL$$$l$8b$I$A$A$A$A') === 1
+	&& preg_match($cdnExploitRe, 'powershell -w hidden -nop') === 1
+	&& preg_match($cdnExploitRe, 'pwsh -windowstyle hidden -nop') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1610,7 +1642,9 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'dynamic-proxy') !== false
 	&& strpos($tpl, 'Host 语法') !== false
 	&& strpos($tpl, 'X-Client-IP') !== false
-	&& strpos($tpl, 'zsh_history') !== false);
+	&& strpos($tpl, 'zsh_history') !== false
+	&& strpos($tpl, 'X-Original-Path') !== false
+	&& strpos($tpl, 'BCEL') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false
