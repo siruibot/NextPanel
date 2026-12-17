@@ -544,6 +544,9 @@ if grep -Fq 'function ep_archive_list_safe(' "$ARC_RT" \
 else
   bad "恢复解压直接信任归档路径（zip-slip 可写出目标目录）"
 fi
+grep -Fq 'EP_ARCHIVE_TIMEOUT' "$ARC_RT" \
+  && ok "7z 归档清单读取带超时兜底（避免拖死 FPM worker）" \
+  || bad "7z 归档清单读取无超时，异常归档可永久占用 worker"
 
 _arc_tmp="$(mktemp -d 2>/dev/null || true)"
 RT7Z="$ROOT/data/kangle/bin/7z"
@@ -6041,6 +6044,9 @@ grep -Fq '站点进程可能读取其中的口令/私钥' "$ROOT/kangle/entrypoi
 grep -Fq '权限位异常时回落到 0644' "$ROOT/lib/panel.sh" \
   && ok "panel_inject_secret 权限位异常时回落 0644" \
   || bad "fileperms 失败会 chmod 0000，kangle 重启后读不到配置"
+grep -Fq '$w !== strlen($new)' "$ROOT/lib/panel.sh" \
+  && ok "panel_inject_secret 校验写入字节数（短写不 rename）" \
+  || bad "panel_inject_secret 短写仍 rename，磁盘满时配置被截断"
 grep -Fq 'skip reinitialization to protect existing data' "$ROOT/kangle/entrypoint.sh" \
   && ok "vhs.db 备份失败时跳过重建，避免丢站点数据" \
   || bad "vhs.db 备份失败仍 DROP TABLE，站点/证书可能永久丢失"
@@ -6071,6 +6077,20 @@ grep -Fq 'backup dir is not readable' "$ROOT/data/kangle/nodewww/webftp/framewor
 grep -Fq '原实现随后 count($v) 会因未定义变量' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
   && ok "全站忽略备份时 vhs 计数有初始化兜底" \
   || bad "全站忽略备份时仍可能未定义变量"
+grep -Fq 'ep_backup.lock' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  && grep -Fq 'LOCK_EX | LOCK_NB' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  && grep -Fq 'acquireLock' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
+  && ok "恢复与备份共用互斥锁（防止并发恢复/备份互相覆盖）" \
+  || bad "恢复无并发锁，可与备份/另一路恢复同时写站点与数据库"
+if grep -Rq 'cat "$f"' "$ROOT/kangle/healthcheck.sh" "$ROOT/kangle/entrypoint.sh" "$ROOT/lib/panel.sh"; then
+  bad "进程看护仍逐 PID fork cat（高频健康检查产生大量子进程）"
+else
+  grep -Fq 'read -r comm' "$ROOT/kangle/healthcheck.sh" \
+    && grep -Fq 'read -r comm' "$ROOT/kangle/entrypoint.sh" \
+    && grep -Fq 'read -r comm' "$ROOT/lib/panel.sh" \
+    && ok "进程看护改用 shell 内建 read（低负载无 fork）" \
+    || bad "进程看护未全部切换内建 read"
+fi
 
 # 证书续期部署：私钥必须与面板侧一致保持 0600；且必须先写临时文件再 rename，
 # 避免旧实现「先 unlink 再写」在写入失败时把站点证书/私钥直接删掉导致 HTTPS 中断。

@@ -82,6 +82,8 @@ class IndexControl extends Control
 
 	public function getSysInfo()
 	{
+		// 只读会话的高频 AJAX：先释放文件会话锁，避免阻塞同浏览器其它请求。
+		ep_session_release_lock();
 		load_lib('pub:sysinfo');
 		$sysinfo = sys_info();
 		$sysinfo['os'] = is_win() ? 'windows' : 'linux';
@@ -90,6 +92,8 @@ class IndexControl extends Control
 
 	public function checkBind()
 	{
+		// 绑定状态探测可能等待 BIND/WHM 返回，只读会话先释放锁。
+		ep_session_release_lock();
 		$json['code'] = 201;
 		$bind_dir = apicall('bind', 'getBindDir', array());
 		if (!file_exists($bind_dir) || is_win()) {

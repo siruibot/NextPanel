@@ -2320,7 +2320,15 @@ function ep_archive_list_safe($seven_zip, $archive, $base_dir = null)
 
 	$lines = array();
 	$status = 1;
-	@exec(escapeshellarg($seven_zip) . ' l -slt -- ' . escapeshellarg($archive) . ' 2>&1', $lines, $status);
+	$cmd = escapeshellarg($seven_zip) . ' l -slt -- ' . escapeshellarg($archive) . ' 2>&1';
+
+	/* 异常归档/损坏分卷可能让 7z 长时间阻塞并占死一个 FPM worker；用 OS 级
+	 * 超时兜底（超时退出码 124 按不安全处理）。测试/受限环境无 helper 时保持原命令。 */
+	if (function_exists('ep_cmd_timeout')) {
+		$cmd = ep_cmd_timeout($cmd, 300, 'EP_ARCHIVE_TIMEOUT');
+	}
+
+	@exec($cmd, $lines, $status);
 
 	if ($status !== 0) {
 		return false;

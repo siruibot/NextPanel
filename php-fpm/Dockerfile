@@ -73,11 +73,13 @@ RUN { \
     echo 'listen = 9000'; \
     echo 'catch_workers_output = yes'; \
     echo 'pm = dynamic'; \
-    echo 'pm.max_children = 5'; \
+    echo 'pm.max_children = 8'; \
     echo 'pm.start_servers = 2'; \
     echo 'pm.min_spare_servers = 1'; \
     echo 'pm.max_spare_servers = 3'; \
     echo 'pm.max_requests = 500'; \
+    echo 'listen.backlog = 4096'; \
+    echo 'request_terminate_timeout = 300s'; \
 } > /usr/local/etc/php-fpm.d/zz-nextpanel.conf
 
 # ── 性能与安全基线（容器级，不覆盖站点自定义 ini）─────────────────────────
@@ -107,6 +109,8 @@ RUN { \
     echo 'session.cookie_httponly = 1'; \
     echo 'session.cookie_samesite = Lax'; \
     echo 'session.upload_progress.enabled = Off'; \
+    echo 'realpath_cache_size = 4096k'; \
+    echo 'realpath_cache_ttl = 120'; \
   } > /usr/local/etc/php/conf.d/zz-nextpanel-perf.ini
 
 # ── 可选站点隔离（默认开启，见 README「额外 PHP 站点隔离」）──────────────────

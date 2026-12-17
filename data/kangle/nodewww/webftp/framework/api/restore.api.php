@@ -31,6 +31,7 @@ class RestoreAPI extends API
 	private $z7outtmpdirname = 'tmp';
 	private $error;
 	private $process;
+	private $lockfp = null;
 	/* 构造时的进程工作目录，析构时恢复，避免 chdir 泄漏到后续请求/任务 */
 	private $orig_cwd = null;
 
@@ -75,6 +76,14 @@ class RestoreAPI extends API
 
 	public function __destruct()
 	{
+		/* 释放恢复/备份共用的互斥锁：正常退出时进程退出会释放，但显式解锁
+		 * 可避免常驻进程/对象复用场景下锁句柄悬挂。 */
+		if ($this->lockfp) {
+			@flock($this->lockfp, LOCK_UN);
+			@fclose($this->lockfp);
+			$this->lockfp = null;
+		}
+
 		/* mysqlEnv() 把数据库口令写进进程环境变量（避免出现在 exec/ps 的 argv）。
 		 * PHP-FPM 工作进程的 environ 会在请求之间复用，不清理就会让口令残留在
 		 * 后续请求里；请求结束（对象析构）时立即清除。 */
@@ -91,6 +100,14 @@ class RestoreAPI extends API
 
 	public function restore($dir, $vhname = null)
 	{
+		/* 与 BackupAPI 共用 ep_backup.lock：恢复会覆盖站点文件 / 解压 etc / 回放
+		 * MySQL binlog，若与另一路恢复或正在进行的备份并发，会互相踩踏造成数据
+		 * 损坏。非阻塞抢锁失败（或 flock 不可用）一律 fail-closed 跳过本轮。 */
+		if ($this->os == 'lin' && !$this->acquireLock()) {
+			$this->showMsg("restore lock unavailable or backup/restore already running, skip this round\n");
+			return false;
+		}
+
 		$this->dir = $dir;
 
 		if (!$this->dir) {
@@ -989,6 +1006,31 @@ class RestoreAPI extends API
 	 * 因为需要恢复最新的数据，所以只恢复最后的一次
 	 * Enter description here ...
 	 */
+	/**
+	 * 非阻塞获取恢复/备份互斥锁（fail-closed：无法确认互斥就拒绝开跑）。
+	 * 锁文件与 BackupAPI 一致（tmp/ep_backup.lock），保证备份与恢复串行。
+	 */
+	private function acquireLock()
+	{
+		if (!function_exists('flock')) {
+			return false;
+		}
+		$dir = $this->kangle_dir . '/tmp/';
+		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+			return false;
+		}
+		$fp = @fopen($dir . 'ep_backup.lock', 'c');
+		if (!$fp) {
+			return false;
+		}
+		if (!@flock($fp, LOCK_EX | LOCK_NB)) {
+			@fclose($fp);
+			return false;
+		}
+		$this->lockfp = $fp;
+		return true;
+	}
+
 	private function restoreEtc()
 	{
 		close_all_db();

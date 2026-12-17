@@ -31,13 +31,17 @@ $(function () {
     valueFormatter: function (v) { return rate_format(v); }
   });
 
+  var pollBusy = false;
   function getInfo() {
-    if (document.hidden) { return; }
+    if (document.hidden || pollBusy) { return; }
+    pollBusy = true;
     $.post('?c=capability&a=capabilityGet', {random: Math.random()}, function (data) {
       if (!data || data.error) { return; }
       connChart.addPoint(Number(data.connect) || 0);
       rateChart.addPoint(Number(data.speed) || 0);
-    }, 'json');
+    }, 'json').always(function () {
+      pollBusy = false;
+    });
   }
   var pollTimer = null;
   function startPolling() {

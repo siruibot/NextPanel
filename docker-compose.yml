@@ -64,6 +64,8 @@ services:
     # 集成步（远端 3.5G 内存机）：限内存防 OOM。实测基线 kangle RSS ~66MiB、
     # MySQL ~425MiB，留足面板并发 php-cgi 与 mysqld 增长余量。
     mem_limit: 1073741824
+    # 禁用 swap 抖动：与内存上限保持一致，避免低内存主机换页拖慢面板/站点
+    memswap_limit: 1073741824
     # 防 fork 炸弹 / PID 耗尽：常规面板与站点并发远低于该值
     pids_limit: 4096
     depends_on:
@@ -140,8 +142,18 @@ services:
     # innodb-buffer-pool-size 压到 256M：3.5G 主机上给面板/内核留内存，实测足够面板负载。
     command: ["mysqld", "--innodb-buffer-pool-size=256M"]
     mem_limit: 1073741824
+    # 禁用 swap 抖动：与内存上限保持一致
+    memswap_limit: 1073741824
     # MySQL 连接线程 + 后台线程，1024 足够且可防异常进程耗尽宿主 PID
     pids_limit: 1024
+    # 高并发连接需要更多文件句柄（表文件/连接 socket/binlog）
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    # 禁止提权：mysqld 无需 setuid 二进制
+    security_opt:
+      - no-new-privileges:true
     ports:
       # H1 / SEC-20：只监听回环地址。改为 0.0.0.0 会把 MySQL 直接暴露到公网，
       # 配合弱口令或 MySQL 8.4 的认证插件差异，等于把整个面板数据库敞开。

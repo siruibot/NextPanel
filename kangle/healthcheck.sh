@@ -17,7 +17,7 @@ proc_running()
 {
     local f comm
     for f in /proc/[0-9]*/comm; do
-        comm="$(cat "$f" 2>/dev/null)" || continue
+        IFS= read -r comm 2>/dev/null < "$f" || continue
         [ "$comm" = "kangle" ] && return 0
     done
     return 1

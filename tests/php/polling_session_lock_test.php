@@ -136,6 +136,8 @@ $cases = array(
 	array('admin/control/docker.ctl.php', 'pageList', "apicall('docker', 'listContainers'"),
 	array('admin/control/host.ctl.php', 'index', "apicall('host', 'getSshPort'"),
 	array('admin/control/index.ctl.php', 'main', "apicall('nodes', 'getKangleInfo'"),
+	array('admin/control/index.ctl.php', 'getSysInfo', '$sysinfo = sys_info()'),
+	array('admin/control/index.ctl.php', 'checkBind', "apicall('bind', 'checkBind'"),
 	array('admin/control/access.ctl.php', 'readFile', '$this->filterr()'),
 	array('admin/control/certdeploy.ctl.php', 'retry', "apicall('certtask', 'manualRetry'"),
 	array('admin/control/notify.ctl.php', 'testSend', "apicall('notify', 'testSend'"),

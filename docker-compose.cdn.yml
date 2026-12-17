@@ -65,6 +65,8 @@ services:
       # 集成步验收测试站：与 docker-compose.yml 保持一致
       - "ep-test.local:127.0.0.1"
     mem_limit: 1073741824
+    # 禁用 swap 抖动：与内存上限保持一致，避免高并发 CDN 场景换页拖慢转发
+    memswap_limit: 1073741824
     # 防 fork 炸弹 / PID 耗尽：常规面板与站点并发远低于该值
     pids_limit: 4096
     ports:

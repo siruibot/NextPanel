@@ -2195,6 +2195,10 @@ for f in admin/view/default/common/head.html vhost/view/default/common/head.html
     && grep -Fq "prefers-color-scheme: dark" "$WEB/$f" \
     && ok "$f 主题切换同步浏览器 theme-color" || bad "$f 未同步 theme-color"
 done
+has vhost/view/default/capability/capabilityfrom.html 'pollBusy' \
+  && has vhost/view/default/capability/capabilityfrom.html '.always(' \
+  && ok "性能页轮询防重入（慢响应不叠加并发请求）" \
+  || bad "性能页轮询可重入，慢响应会堆积并发请求"
 has vhost/view/default/capability/capabilityfrom.html 'visibilitychange' \
   && has vhost/view/default/capability/capabilityfrom.html 'clearInterval' \
   && not_has vhost/view/default/capability/capabilityfrom.html 'setInterval(getInfo, 5000)' \

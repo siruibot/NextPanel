@@ -174,6 +174,7 @@ EOF
         APT_MIRROR: "$APT_MIRROR"
     container_name: $CONTAINER_PREFIX$key
     restart: unless-stopped
+    stop_grace_period: 30s
     # 就绪判定：9000 端口可建立连接（仅检查端口，不触发业务请求）
     healthcheck:
       test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\\"127.0.0.1\\",9000)?0:1);'"]
@@ -186,8 +187,21 @@ EOF
       - no-new-privileges:true
     # 集成步（3.5G 主机防 OOM）：每个 fpm 容器限内存 768M
     mem_limit: 805306368
+    # 禁用 swap 抖动：与内存上限保持一致
+    memswap_limit: 805306368
     # 防 fork 炸弹 / PID 耗尽：正常 FPM 工作进程远低于该值
     pids_limit: 4096
+    # 高并发文件句柄上限
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    # 日志轮转：避免长期运行撑爆宿主磁盘
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "3"
     # 标记基础设施容器，宿主容器管理功能自动隐藏，避免误操作
     labels:
       - "com.nextpanel.role=infra"

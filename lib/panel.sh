@@ -170,7 +170,8 @@ panel_inject_secret() {
     }
     if ($new === null || $count < 1) { exit(2); }
     $tmp = $file . ".tmp." . getmypid();
-    if (@file_put_contents($tmp, $new, LOCK_EX) === false) { exit(3); }
+    $w = @file_put_contents($tmp, $new, LOCK_EX);
+    if ($w === false || $w !== strlen($new)) { @unlink($tmp); exit(3); }
     // fileperms 失败会返回 false，false & 0777 等于 0：chmod 0000 后 kangle 读不到
     // 配置，面板直接起不来。权限位异常时回落到 0644（entrypoint 启动时会再收紧到 0600）。
     $perms = @fileperms($file);
@@ -217,7 +218,8 @@ panel_persist_credentials() {
   local kpid=""
   kpid="$(docker exec "$container" sh -c '
     for f in /proc/[0-9]*/comm; do
-      [ "$(cat "$f" 2>/dev/null)" = kangle ] && { p=${f#/proc/}; echo "${p%/comm}"; break; }
+      IFS= read -r comm 2>/dev/null < "$f" || continue
+      [ "$comm" = kangle ] && { p=${f#/proc/}; echo "${p%/comm}"; break; }
     done' 2>/dev/null || true)"
   if [[ -n "$kpid" ]] && docker exec "$container" kill -HUP "$kpid" 2>/dev/null; then
     sleep 2

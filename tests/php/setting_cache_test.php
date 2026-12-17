@@ -47,6 +47,34 @@ class CountingSettingDAO extends SettingDAO
 			return $this->rows;
 		}
 
+		if (stripos($sql, 'insert or ignore into') === 0) {
+			if (preg_match("/values \\('([^']*)',\\s*0\\)/i", $sql, $m)) {
+				$exists = false;
+				foreach ($this->rows as $row) {
+					if ($row['name'] === $m[1]) {
+						$exists = true;
+						break;
+					}
+				}
+				if (!$exists) {
+					$this->rows[] = array('name' => $m[1], 'value' => '0');
+				}
+			}
+			return true;
+		}
+
+		if (stripos($sql, 'update ') === 0) {
+			if (preg_match("/set `value`=`value`\\+(\\d+) where name='([^']*)'/i", $sql, $m)) {
+				foreach ($this->rows as $i => $row) {
+					if ($row['name'] === $m[2]) {
+						$this->rows[$i]['value'] = strval(intval($row['value']) + intval($m[1]));
+						break;
+					}
+				}
+			}
+			return true;
+		}
+
 		return true;
 	}
 
@@ -111,10 +139,19 @@ setting_check('add 写入仍返回成功', $dao->add('c', '3'), true);
 setting_check('add 清空缓存，下一次 get 重新读取', $dao->get('c'), '3');
 setting_check('写后读产生第 2 次 SELECT（而非沿用旧缓存）', $dao->selectCount(), 2);
 
-$dao->rows[0] = array('name' => 'a', 'value' => '2');
+$dao->rows[0] = array('name' => 'a', 'value' => '1');
+$q_before = count($dao->queries);
 setting_check('_setStackValue 正常执行', $dao->_setStackValue('a', 1), true);
+$stack_queries = array_slice($dao->queries, $q_before);
+setting_check('_setStackValue 使用 INSERT OR IGNORE + UPDATE 原子自增（无 SELECT 读改写竞态）',
+	count($stack_queries) === 2
+	&& stripos($stack_queries[0], 'insert or ignore into') === 0
+	&& stripos($stack_queries[1], 'update ') === 0
+	&& strpos($stack_queries[1], '`value`=`value`+1') !== false);
 setting_check('_setStackValue 同样清空缓存', $dao->get('a'), '2');
-setting_check('_setStackValue 后重新查询', $dao->selectCount(), 4);
+setting_check('_setStackValue 后重新查询', $dao->selectCount(), 3);
+setting_check('_setStackValue 对新键自动建行并累加', $dao->_setStackValue('new_counter', 3), true);
+setting_check('新键累加结果正确', $dao->get('new_counter'), '3');
 
 printf("\nPHP setting_cache_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

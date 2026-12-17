@@ -106,16 +106,17 @@ class SettingDAO extends DAO
 		$value = intval($value);
 		self::$all_cache = null;
 		$name_sql = '\'' . $this->daddslashes((string) $name) . '\'';
-		$sql = 'select name as name ,value as value from ' . $this->_TABLE . ' where name=' . $name_sql;
-		$result = $this->executex($sql, 'row');
-
-		if (!$result) {
-			$sql = 'insert into ' . $this->_TABLE . ' (`name`,`value`) values (' . $name_sql . ',' . $value . ')';
-			return $this->executex($sql);
+		/* 高并发原子自增：先 INSERT OR IGNORE 确保行存在，再执行 value=value+N。
+		 * 旧实现先 SELECT 再决定 INSERT/UPDATE，两个并发请求同时看到“行不存在”会
+		 * 同时 INSERT，触发唯一约束失败并丢失一次累加。SQLite 下两条语句均为原子
+		 * 写操作，UPDATE 自身累加不依赖读出的旧值，天然避免丢更新。 */
+		$sql = 'insert or ignore into ' . $this->_TABLE . ' (`name`,`value`) values (' . $name_sql . ',0)';
+		if ($this->executex($sql) === false) {
+			return false;
 		}
 
 		$sql = 'update ' . $this->_TABLE . ' set `value`=`value`+' . $value . ' where name=' . $name_sql;
-		return $this->executex($sql);
+		return $this->executex($sql) !== false;
 	}
 
 	public function getAll()

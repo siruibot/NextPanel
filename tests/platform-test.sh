@@ -407,6 +407,31 @@ done
 has php-fpm/Dockerfile 'pm.max_requests = 500' && ok "PHP-FPM 工作进程定期回收" || bad "PHP-FPM 缺 max_requests"
 has php-fpm/Dockerfile 'emergency_restart_threshold' && ok "PHP-FPM 连续崩溃自愈" || bad "PHP-FPM 缺崩溃自愈"
 has php-fpm/Dockerfile 'process_control_timeout' && ok "PHP-FPM 平滑重载" || bad "PHP-FPM 缺平滑重载配置"
+has php-fpm/Dockerfile 'pm.max_children = 8' && ok "PHP-FPM 并发工作进程按 768M 配额调优至 8" || bad "PHP-FPM 并发工作进程仍过少"
+has php-fpm/Dockerfile 'listen.backlog = 4096' && ok "PHP-FPM 监听队列 backlog 4096（抗瞬时突发）" || bad "PHP-FPM 缺 listen.backlog"
+has php-fpm/Dockerfile 'request_terminate_timeout = 300s' && ok "PHP-FPM 卡死请求超时回收（避免 worker 永久占满）" || bad "PHP-FPM 无 request_terminate_timeout"
+has php-fpm/Dockerfile 'realpath_cache_size = 4096k' && ok "PHP-FPM realpath 缓存调优" || bad "PHP-FPM 缺 realpath_cache_size"
+has php-fpm/Dockerfile 'realpath_cache_ttl = 120' && ok "PHP-FPM realpath 缓存 TTL 调优" || bad "PHP-FPM 缺 realpath_cache_ttl"
+has add_php.sh 'max-size: "100m"' && ok "额外 PHP-FPM 容器启用日志轮转" || bad "额外 PHP-FPM 容器日志无轮转"
+has add_php.sh 'memswap_limit: 805306368' && ok "额外 PHP-FPM 容器禁用 swap 抖动" || bad "额外 PHP-FPM 容器 memswap 未限制"
+has add_php.sh 'ulimits:' && ok "额外 PHP-FPM 容器提升 nofile/ulimit" || bad "额外 PHP-FPM 容器缺 ulimits"
+has add_php.sh 'stop_grace_period: 30s' && ok "额外 PHP-FPM 容器优雅停止窗口" || bad "额外 PHP-FPM 容器缺 stop_grace_period"
+has kangle/Dockerfile '99-nextpanel-perf.ini' \
+  && has kangle/Dockerfile 'realpath_cache_size = 4096k' \
+  && has kangle/Dockerfile 'expose_php = Off' \
+  && ok "主镜像 PHP 写入 realpath 缓存与 expose_php 关闭配置" \
+  || bad "主镜像 PHP 缺低负载/安全基线配置"
+[ "$(grep -c 'memswap_limit: 1073741824' "$ROOT/docker-compose.yml")" -ge 2 ] \
+  && has docker-compose.cdn.yml 'memswap_limit: 1073741824' \
+  && has docker-compose.socket-proxy.yml 'memswap_limit: 268435456' \
+  && ok "容器 memswap 上限与内存一致（防 swap 抖动）" \
+  || bad "容器未限制 memswap，低内存主机可能 swap 抖动"
+[ "$(grep -c 'no-new-privileges:true' "$ROOT/docker-compose.yml")" -ge 2 ] \
+  && ok "MySQL 容器同样禁止提权" \
+  || bad "MySQL 容器缺 no-new-privileges"
+[ "$(grep -c 'nofile:' "$ROOT/docker-compose.yml")" -ge 2 ] \
+  && ok "MySQL 容器提升文件句柄上限（高并发连接）" \
+  || bad "MySQL 容器缺 nofile 限制"
 has_fixed php-fpm/Dockerfile 'np-isolate.php' && ok "PHP-FPM 镜像内置可选站点隔离脚本" || bad "PHP-FPM 缺站点隔离脚本"
 has_fixed php-fpm/Dockerfile 'np-entrypoint.sh' && ok "PHP-FPM 使用显式入口执行加固生成器" || bad "PHP-FPM 未接显式入口（加固不会执行）"
 # 官方 php:*-fpm 不遍历 /docker-entrypoint.d；再往该目录放脚本等于没接。
@@ -553,6 +578,8 @@ has "$PHP_INI" '^session.use_strict_mode = 1' && ok "PHP 开启会话严格模�
 has "$PHP_INI" '^session.cookie_httponly = 1' && ok "PHP 会话 Cookie HttpOnly" || bad "PHP 会话 Cookie 缺 HttpOnly"
 has "$PHP_INI" '^session.upload_progress.enabled = Off' && ok "PHP 关闭 upload_progress" || bad "PHP 仍启用 upload_progress"
 has "$PHP_INI" '^session.cookie_samesite = Lax' && ok "PHP 会话 Cookie SameSite" || bad "PHP 会话 Cookie 缺 SameSite"
+has "$PHP_INI" '^realpath_cache_size = 4096k' && ok "站点 PHP realpath 缓存调优" || bad "站点 PHP 缺 realpath_cache_size"
+has "$PHP_INI" '^realpath_cache_ttl = 120' && ok "站点 PHP realpath 缓存 TTL 调优" || bad "站点 PHP 缺 realpath_cache_ttl"
 has data/kangle/nodewww/webftp/framework/runtime.php 'Cache-Control: no-store' \
   && ok "面板页面禁止缓存" || bad "面板页面可被缓存"
 

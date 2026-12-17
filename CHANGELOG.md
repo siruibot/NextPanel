@@ -185,6 +185,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓审计与低负载/高并发优化：修复设置自增竞态、恢复并发锁与配置短写，调优运行时资源：
+  - 可靠性/高并发：`SettingDAO::_setStackValue()` 由「SELECT 后再 INSERT/UPDATE」改为
+    `INSERT OR IGNORE` + `UPDATE value=value+N`，消除并发首次自增时的唯一约束失败与丢更新。
+  - 可靠性：`RestoreAPI` 接入与 `BackupAPI` 共用的 `ep_backup.lock` 非阻塞 `flock`（fail-closed），
+    防止恢复与备份/另一路恢复并发写站点文件、解压 etc 或回放 binlog 造成数据损坏。
+  - 可靠性：`lib/panel.sh` 凭据注入校验 `file_put_contents` 写入字节数，短写时清理临时文件并
+    拒绝 rename，避免磁盘满时截断 `config.xml` / `node.cfg.php`；7z 归档清单读取加 300s
+    OS 级超时（`EP_ARCHIVE_TIMEOUT`），异常归档不再永久占死 FPM worker。
+  - 高并发：仪表盘 `index::getSysInfo` / `index::checkBind` 两个高频只读 AJAX 提前释放文件
+    会话锁，避免阻塞同浏览器其它请求；`polling_session_lock_test` 覆盖到 434 项。
+  - 低负载：`kangle/healthcheck.sh`、`kangle/entrypoint.sh`、`lib/panel.sh` 的 `/proc/*/comm`
+    进程看护由逐 PID fork `cat` 改为 shell 内建 `read`，消除高频健康检查/看护的子进程开销。
+  - PHP-FPM/运行时调优：`pm.max_children` 调至 8、`listen.backlog = 4096`、
+    `request_terminate_timeout = 300s`；PHP-FPM、主镜像 PHP 与站点 PHP 模板新增
+    `realpath_cache_size = 4096k` / `realpath_cache_ttl = 120`，主镜像补 `expose_php = Off`。
+  - 容器资源与日志治理：`docker-compose.yml`/CDN 编排/`add_php.sh` 生成的 fpm 服务补充
+    `memswap_limit`（禁用 swap 抖动）、MySQL 增加 `no-new-privileges` 与 `nofile 65535`、
+    额外 PHP-FPM 容器补日志轮转/`ulimits`/`stop_grace_period`。
+  - 流畅性：性能分析页 5s 轮询增加 `pollBusy` 防重入计数，慢响应不叠加并发 AJAX；
+    失败回调通过 `.always()` 释放状态。
+  - 回归：`make php-test` 1653 PASS（`setting_cache_test` 15、`polling_session_lock_test` 434）、
+    `kangle-test.sh` 1376 PASS、`ui-test.sh` 507 PASS、`platform-test.sh` 302 PASS、
+    `security-test.sh` 131 PASS。
 - 安全保护：CDN 边缘新增 SQL 注入扫描，扩展注入/利用载荷、污染头与调试端点拦截：
   - CDN 边缘 `!sec_cdn_edge` 新增 7 条 SQL 注入扫描链（参数值/参数名/URL 路径/Cookie/
     Referer/User-Agent/X-Forwarded-For），均聚合到已有 `exploit` 特性，保持 16 项边缘

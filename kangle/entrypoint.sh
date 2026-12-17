@@ -721,9 +721,10 @@ migrate_open_basedir
 # 与 proc_running 同口径改用 /proc 扫描，避免停止 / 清理时只能依赖外部工具。
 kill_comm()
 {
-    local name="$1" sig="${2:-TERM}" f pid
+    local name="$1" sig="${2:-TERM}" f pid comm
     for f in /proc/[0-9]*/comm; do
-        [ "$(cat "$f" 2>/dev/null)" = "$name" ] || continue
+        IFS= read -r comm 2>/dev/null < "$f" || continue
+        [ "$comm" = "$name" ] || continue
         pid="${f#/proc/}"
         pid="${pid%/comm}"
         kill -"$sig" "$pid" 2>/dev/null || true
@@ -888,7 +889,7 @@ proc_running()
 {
     local name="$1" f comm
     for f in /proc/[0-9]*/comm; do
-        comm="$(cat "$f" 2>/dev/null)" || continue
+        IFS= read -r comm 2>/dev/null < "$f" || continue
         [ "$comm" = "$name" ] && return 0
     done
     return 1
