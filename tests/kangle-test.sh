@@ -7844,6 +7844,10 @@ grep -Fq 'X-DNS-Prefetch-Control: off' "$RT" \
   && grep -Fq 'X-Download-Options: noopen' "$RT" \
   && ok "面板下发 X-DNS-Prefetch-Control/Origin-Agent-Cluster/X-Download-Options" || bad "面板缺少 DNS 预取/OAC/下载隔离响应头"
 
+# ── 面板响应头：跨源资源策略防 Spectre 类跨源读取 ──
+grep -Fq 'Cross-Origin-Resource-Policy: same-origin' "$RT" \
+  && ok "面板下发 Cross-Origin-Resource-Policy: same-origin" || bad "面板缺少 Cross-Origin-Resource-Policy"
+
 # ── 3313 端口注释与实际组件一致（phpMyAdmin 仍在 full 模式运行）────
 # 取证：config.xml 监听 3313、dbadmin/mysql 内置 PMA、admin 链接 :3313、
 # install.sh 在 full 模式提示、security.sh 对非 cdn 放行——故端口/提示/防火墙均正确，

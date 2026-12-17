@@ -111,6 +111,9 @@ for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.se
               "vm.unprivileged_userfaultfd = 0" \
               "net.ipv4.conf.default.accept_local = 0" \
               "net.ipv4.conf.default.log_martians = 1" \
+              "net.ipv4.conf.all.shared_media = 0" "net.ipv4.conf.default.shared_media = 0" \
+              "net.ipv4.conf.all.arp_accept = 0" "net.ipv4.conf.default.arp_accept = 0" \
+              "net.ipv6.conf.all.log_martians = 1" "net.ipv6.conf.default.log_martians = 1" \
               "kernel.sysrq = 0" "kernel.kexec_load_disabled = 1" \
               "kernel.io_uring_disabled = 1" "kernel.core_pattern = /dev/null"; do
   [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
@@ -176,6 +179,18 @@ has lib/security.sh 'kbdinteractiveauthentication' \
   && ok "安全体检审计 SSH KbdInteractiveAuthentication 风险" || bad "未审计 SSH KbdInteractiveAuthentication"
 has lib/security.sh 'SSH 开启键盘交互认证' \
   && ok "键盘交互认证风险有明确告警" || bad "键盘交互认证风险告警缺失"
+has lib/security.sh 'allowagentforwarding' \
+  && ok "安全体检审计 SSH AllowAgentForwarding 风险" || bad "未审计 SSH AllowAgentForwarding"
+has lib/security.sh 'SSH 开启 Agent 转发' \
+  && ok "Agent 转发风险有明确告警" || bad "Agent 转发风险告警缺失"
+has lib/security.sh 'hostbasedauthentication' \
+  && ok "安全体检审计 SSH HostbasedAuthentication 风险" || bad "未审计 SSH HostbasedAuthentication"
+has lib/security.sh 'SSH 开启 HostbasedAuthentication' \
+  && ok "HostbasedAuthentication 风险有明确告警" || bad "HostbasedAuthentication 风险告警缺失"
+has lib/security.sh 'ignorerhosts' \
+  && ok "安全体检审计 SSH IgnoreRhosts 风险" || bad "未审计 SSH IgnoreRhosts"
+has lib/security.sh 'SSH IgnoreRhosts 已关闭' \
+  && ok "IgnoreRhosts 关闭风险有明确告警" || bad "IgnoreRhosts 风险告警缺失"
 
 # ── status 只读 & JSON 结构 ───────────────────────────────
 out="$("$ROOT/security.sh" --check --json 2>/dev/null)"
@@ -189,7 +204,7 @@ if command -v python3 >/dev/null 2>&1; then
   if python3 - "$out" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding", "ssh_max_auth_tries", "ssh_kbd_interactive"):
+for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding", "ssh_max_auth_tries", "ssh_kbd_interactive", "ssh_agent_forwarding", "ssh_hostbased_auth", "ssh_ignore_rhosts"):
     assert k in d, k
 assert isinstance(d["warnings"], list)
 assert isinstance(d["strict"], bool)

@@ -743,6 +743,35 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'ConvertedClosure') === 1
 		&& preg_match($exploitRe, 'SerializableTypeWrapper') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 SSH/DB/Web 服务器配置、proc/net 与 Windows SAM 敏感文件',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/etc/ssh/sshd_config') === 1
+		&& preg_match($exploitRe, '/etc/mysql/debian.cnf') === 1
+		&& preg_match($exploitRe, '/etc/redis/redis.conf') === 1
+		&& preg_match($exploitRe, '/etc/nginx/nginx.conf') === 1
+		&& preg_match($exploitRe, '/etc/postgresql/15/main/pg_hba.conf') === 1
+		&& preg_match($exploitRe, '/proc/net/arp') === 1
+		&& preg_match($exploitRe, '/proc/net/route') === 1
+		&& preg_match($exploitRe, 'C:/Windows/System32/config/SAM') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖动态 include/call_user_func/base64_decode 与反序列化 gadget',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'include($_GET[x])') === 1
+		&& preg_match($exploitRe, 'require_once($_POST[x])') === 1
+		&& preg_match($exploitRe, 'call_user_func($_REQUEST[cmd])') === 1
+		&& preg_match($exploitRe, 'base64_decode($_COOKIE[x])') === 1
+		&& preg_match($exploitRe, 'BadAttributeValueExpException') === 1
+		&& preg_match($exploitRe, 'SignedObject') === 1
+		&& preg_match($exploitRe, 'ToStringBean') === 1
+		&& preg_match($exploitRe, 'PoolBackedDataSource') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 tftp/jar/netdoc/telnet SSRF 协议',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'tftp://evil.example/x') === 1
+		&& preg_match($exploitRe, 'jar:http://evil.example/x!/') === 1
+		&& preg_match($exploitRe, 'netdoc://fileserver/share') === 1
+		&& preg_match($exploitRe, 'telnet://evil.example/') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -760,6 +789,13 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($api->challengeHtml(), 'X-Permitted-Cross-Domain-Policies: none') !== false);
 	preset_check('防 CC 挑战页禁止搜索引擎索引',
 		strpos($api->challengeHtml(), 'X-Robots-Tag: noindex, nofollow') !== false);
+	preset_check('防 CC 挑战页补充 DNS 预取/源隔离/下载隔离与 CSP 表单/插件/框架限制',
+		strpos($api->challengeHtml(), 'X-DNS-Prefetch-Control: off') !== false
+		&& strpos($api->challengeHtml(), 'Origin-Agent-Cluster: ?1') !== false
+		&& strpos($api->challengeHtml(), 'X-Download-Options: noopen') !== false
+		&& strpos($api->challengeHtml(), "object-src 'none'") !== false
+		&& strpos($api->challengeHtml(), "frame-src 'none'") !== false
+		&& strpos($api->challengeHtml(), "form-action 'none'") !== false);
 	preset_check('动态静态资源白名单覆盖现代媒体字体',
 		strpos(SecpresetAPI::STATIC_EXTS, 'avif') !== false
 		&& strpos(SecpresetAPI::STATIC_EXTS, 'bmp') !== false
@@ -1252,6 +1288,20 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/dump.sql') === 1
 		&& preg_match($exposeRe, '/normal/file.db.txt') === 0
 		&& preg_match($exposeRe, '/index.php') === 0);
+	preset_check('暴露拦截扩展 DB/SSH/Web 服务器配置与 PHPUnit/Actuator 高危路径',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/my.cnf') === 1
+		&& preg_match($exposeRe, '/redis.conf') === 1
+		&& preg_match($exposeRe, '/sshd_config') === 1
+		&& preg_match($exposeRe, '/apache2.conf') === 1
+		&& preg_match($exposeRe, '/pg_hba.conf') === 1
+		&& preg_match($exposeRe, '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php') === 1
+		&& preg_match($exposeRe, '/actuator/gateway/routes') === 1
+		&& preg_match($exposeRe, '/actuator/shutdown') === 1
+		&& preg_match($exposeRe, '/actuator/logfile') === 1
+		&& preg_match($exposeRe, '/nginx_status') === 1
+		&& preg_match($exposeRe, '/fpm-status') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	preset_check('暴露拦截扩展 .config 目录（GitHub/容器等工具凭据）',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/.config/gh/hosts.yml') === 1
@@ -1485,6 +1535,15 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($hostSyntaxRe, 'example.com;x') === 0
 		&& preg_match($hostSyntaxRe, 'example.com:99999') === 0
 		&& preg_match($hostSyntaxRe, '//evil.com') === 0);
+	preset_check('Host 语法兜底校验拒绝空标签/连字符边界/下划线并放行合法单标签与 punycode',
+		$hostSyntaxRe !== ''
+		&& preg_match($hostSyntaxRe, 'localhost') === 1
+		&& preg_match($hostSyntaxRe, '127.0.0.1') === 1
+		&& preg_match($hostSyntaxRe, 'xn--bcher-kva.example') === 1
+		&& preg_match($hostSyntaxRe, 'evil..example.com') === 0
+		&& preg_match($hostSyntaxRe, '-evil.example.com') === 0
+		&& preg_match($hostSyntaxRe, 'evil-.example.com') === 0
+		&& preg_match($hostSyntaxRe, 'evil_example.com') === 0);
 	preset_check('污染型重写头 X-Original-URL / X-Rewrite-URL 被拒绝',
 		isset($chains['secpreset_poison_xorig_v1'], $chains['secpreset_poison_xrewrite_v1'])
 		&& $chains['secpreset_poison_xorig_v1']['arr']['action'] === 'deny'
@@ -1816,6 +1875,20 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['regex']) === 1
 		&& intval($chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['nc']) === 1
 		&& $chains['secpreset_poison_xorigdomain_v1']['models']['acl_header']['val'] === '.*');
+	preset_check('X-Envoy-Original-Path 与 X-Original-Request-URI 覆盖污染头被拒绝',
+		isset($chains['secpreset_poison_xenvoyorig_v1'], $chains['secpreset_poison_xorigrequri_v1'])
+		&& $chains['secpreset_poison_xenvoyorig_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xenvoyorig_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xenvoyorig_v1']['models']['acl_header']['header'] === 'X-Envoy-Original-Path'
+		&& intval($chains['secpreset_poison_xenvoyorig_v1']['models']['acl_header']['regex']) === 1
+		&& intval($chains['secpreset_poison_xenvoyorig_v1']['models']['acl_header']['nc']) === 1
+		&& $chains['secpreset_poison_xenvoyorig_v1']['models']['acl_header']['val'] === '.*'
+		&& $chains['secpreset_poison_xorigrequri_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xorigrequri_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['header'] === 'X-Original-Request-URI'
+		&& intval($chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['regex']) === 1
+		&& intval($chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['nc']) === 1
+		&& $chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['val'] === '.*');
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -1955,6 +2028,17 @@ if (class_exists('SecpresetAPI')) {
 		&& $hardChain['models']['mark_remove_header#proxycache']['attr'] === 'X-Proxy-Cache'
 		&& $hardChain['models']['mark_remove_header#fastcgicache']['attr'] === 'X-FastCGI-Cache'
 		&& $hardChain['models']['mark_remove_header#xcache']['val'] === '.*');
+	preset_check('响应链剥离 X-Cache-Status/X-Cache-Key/X-Cache-Hits/X-Upstream/X-Upstream-Addr 拓扑头',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_remove_header#xcachestatus'], $hardChain['models']['mark_remove_header#xcachekey'],
+			$hardChain['models']['mark_remove_header#xcachehits'], $hardChain['models']['mark_remove_header#xupstream'],
+			$hardChain['models']['mark_remove_header#xupstreamaddr'])
+		&& $hardChain['models']['mark_remove_header#xcachestatus']['attr'] === 'X-Cache-Status'
+		&& $hardChain['models']['mark_remove_header#xcachekey']['attr'] === 'X-Cache-Key'
+		&& $hardChain['models']['mark_remove_header#xcachehits']['attr'] === 'X-Cache-Hits'
+		&& $hardChain['models']['mark_remove_header#xupstream']['attr'] === 'X-Upstream'
+		&& $hardChain['models']['mark_remove_header#xupstreamaddr']['attr'] === 'X-Upstream-Addr'
+		&& $hardChain['models']['mark_remove_header#xcachestatus']['val'] === '.*');
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
@@ -2463,6 +2547,15 @@ preset_check('安全页文案说明 ssh_host/ssl private/ConvertedClosure 与 X-
 	&& strpos($tpl, 'SerializableTypeWrapper') !== false
 	&& strpos($tpl, 'X-Original-Domain') !== false
 	&& strpos($tpl, 'X-Cache-Lookup') !== false);
+preset_check('安全页文案说明 X-Envoy-Original-Path/X-Original-Request-URI/缓存拓扑头与新增暴露项',
+	strpos($tpl, 'X-Envoy-Original-Path') !== false
+	&& strpos($tpl, 'X-Original-Request-URI') !== false
+	&& strpos($tpl, 'X-Cache-Status') !== false
+	&& strpos($tpl, 'X-Upstream-Addr') !== false
+	&& strpos($tpl, 'sshd_config') !== false
+	&& strpos($tpl, 'actuator/gateway') !== false
+	&& strpos($tpl, 'BadAttributeValueExpException') !== false
+	&& strpos($tpl, 'tftp://') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -2513,6 +2606,20 @@ preset_check('宿主安全体检审计 SSH MaxAuthTries 过高风险',
 preset_check('宿主安全体检审计 SSH KbdInteractiveAuthentication 风险',
 	strpos($libSecurity, 'kbdinteractiveauthentication') !== false
 	&& strpos($libSecurity, 'SSH 开启键盘交互认证') !== false);
+preset_check('宿主安全体检审计 SSH Agent/HostbasedAuthentication/IgnoreRhosts 风险',
+	strpos($libSecurity, 'allowagentforwarding') !== false
+	&& strpos($libSecurity, 'hostbasedauthentication') !== false
+	&& strpos($libSecurity, 'ignorerhosts') !== false
+	&& strpos($libSecurity, 'SSH 开启 Agent 转发') !== false
+	&& strpos($libSecurity, 'SSH 开启 HostbasedAuthentication') !== false
+	&& strpos($libSecurity, 'SSH IgnoreRhosts 已关闭') !== false);
+preset_check('宿主严格基线补充共享介质重定向/免费 ARP 接受与 IPv6 火星包记录',
+	strpos($libSecurity, 'net.ipv4.conf.all.shared_media = 0') !== false
+	&& strpos($libSecurity, 'net.ipv4.conf.default.shared_media = 0') !== false
+	&& strpos($libSecurity, 'net.ipv4.conf.all.arp_accept = 0') !== false
+	&& strpos($libSecurity, 'net.ipv4.conf.default.arp_accept = 0') !== false
+	&& strpos($libSecurity, 'net.ipv6.conf.all.log_martians = 1') !== false
+	&& strpos($libSecurity, 'net.ipv6.conf.default.log_martians = 1') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);

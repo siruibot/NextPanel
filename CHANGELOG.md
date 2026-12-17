@@ -185,6 +185,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展配置/容器敏感路径与动态 Webshell 拦截，加固 Host 语法/缓存拓扑头/CDN 漏洞扫描：
+  - Web/CDN `exploitPattern()` 新增 `/etc/ssh/sshd_config`、`/etc/nginx/nginx.conf`、
+    `/etc/apache2/apache2.conf`、`/etc/mysql/debian.cnf`、`/etc/redis/redis.conf`、
+    PostgreSQL `pg_hba.conf`、`/proc/net/arp|route|tcp|udp` 与 Windows SAM 敏感路径拦截；
+    新增 `tftp://`/`netdoc://`/`telnet://`/`jar:http(s)|file:` SSRF 协议，以及动态
+    `include/require`、`call_user_func`、`base64_decode/gzinflate/gzuncompress/str_rot13`
+    与 `BadAttributeValueExpException`/`SignedObject`/`ToStringBean`/`PoolBackedDataSource`
+    等 webshell/反序列化载荷识别。
+  - CDN 边缘漏洞利用扫描新增参数名 `acl_reg_param` 与 `X-Forwarded-For` 头扫描链，
+    均聚合到已有 `exploit` 特性，保持 16 项边缘特性计数不变。
+  - Web 暴露拦截与 CDN 边缘路径规则扩展 `my.cnf`/`redis.conf`/`sshd_config`/`apache2.conf`/
+    `pg_hba.conf`、PHPUnit `eval-stdin.php`、Spring Actuator `gateway/refresh/restart/
+    shutdown/logfile/metrics` 与 `nginx_status`/`fpm-status` 高危路径。
+  - Web/CDN 拒绝 `X-Envoy-Original-Path` 与 `X-Original-Request-URI` 覆盖污染头；Web Host
+    语法兜底收紧为逐标签校验，拒绝空标签、连字符边界与下划线畸形 Host。
+  - Web/CDN 全局响应链新增剥离 `X-Cache-Status`/`X-Cache-Key`/`X-Cache-Hits`/`X-Upstream`/
+    `X-Upstream-Addr`；挑战页补充 DNS 预取/源隔离/下载隔离与 CSP `object-src`/`frame-src`/
+    `form-action` 限制；面板响应头补充 `Cross-Origin-Resource-Policy: same-origin`。
+  - 宿主安全体检新增 `AllowAgentForwarding`/`HostbasedAuthentication`/`IgnoreRhosts` 审计与
+    JSON 字段；严格基线新增 `shared_media=0`、`arp_accept=0` 与 IPv6 `log_martians=1`。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 268 PASS、`security_preset_ext_test` 181 PASS、
+    `security-test.sh` 127 PASS。
 - 安全保护：扩展私钥路径/Java 反序列化拦截，拒绝 X-Original-Domain 并剥离缓存拓扑头：
   - Web/CDN `exploitPattern()` 新增 `/etc/ssh/ssh_host_{rsa,ecdsa,ed25519}_key`、`/etc/ssl/private/`
     私钥与证书目录读取拦截，并补充 Java `ConvertedClosure`/`SerializableTypeWrapper`

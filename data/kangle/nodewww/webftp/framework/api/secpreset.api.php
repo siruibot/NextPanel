@@ -64,6 +64,8 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XORIGPATH = 'secpreset_poison_xorigpath_v1';
 	const CHAIN_POISON_XORIGDOMAIN = 'secpreset_poison_xorigdomain_v1';
 	const CHAIN_POISON_XFWDUI = 'secpreset_poison_xfwdui_v1';
+	const CHAIN_POISON_XENVOYORIG = 'secpreset_poison_xenvoyorig_v1';
+	const CHAIN_POISON_XORIGREQURI = 'secpreset_poison_xorigrequri_v1';
 	const CHAIN_POISON_XFWDPATH = 'secpreset_poison_xfwdpath_v1';
 	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
@@ -162,7 +164,7 @@ class SecpresetAPI extends API
 	 */
 	public function challengeHtml()
 	{
-		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nX-Permitted-Cross-Domain-Policies: none\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
+		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nX-Permitted-Cross-Domain-Policies: none\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nX-DNS-Prefetch-Control: off\r\nOrigin-Agent-Cluster: ?1\r\nX-Download-Options: noopen\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
 	}
 
 	/**
@@ -282,6 +284,8 @@ class SecpresetAPI extends API
 			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload|resolv\.conf|hostname)',
 			'(?:^|/)etc/ssh/ssh_host_(?:rsa|ecdsa|ed25519)_key',
 			'(?:^|/)etc/ssl/private/',
+			'(?:^|/)etc/ssh/sshd_config',
+			'(?:^|/)etc/(?:nginx/nginx\.conf|apache2/apache2\.conf|httpd/conf/httpd\.conf|mysql/debian\.cnf|redis/redis\.conf|postgresql/(?:[^/]{1,32}/){0,3}pg_hba\.conf)',
 			'(?:^|/)var/log/(?:auth\.log|secure|syslog)',
 			'\.ssh/config',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
@@ -338,6 +342,8 @@ class SecpresetAPI extends API
 			'proc/sysrq-trigger',
 			'@java\.lang\.[A-Za-z]+@',
 			'(?:gopher|dict)://',
+			'(?:tftp|netdoc|telnet)://',
+			'jar:(?:https?|file):',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
 			'(?:ldap|ldaps|rmi|iiop|dns|nis)://',
 			'corbaname:',
@@ -354,6 +360,7 @@ class SecpresetAPI extends API
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
 			'(?:AnnotationInvocationHandler|TiedMapEntry|MethodClosure)',
 			'(?:ConvertedClosure|SerializableTypeWrapper)',
+			'(?:BadAttributeValueExpException|SignedObject|ToStringBean|EqualsBean|PoolBackedDataSource|WrapperConnectionPoolDataSource)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
 			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
@@ -362,6 +369,8 @@ class SecpresetAPI extends API
 			'proc/1/(?:environ|cmdline|root|fd)',
 			'proc/self/(?:mountinfo|cgroup)',
 			'proc/self/cwd',
+			'proc/net/(?:arp|route|tcp|udp|if_inet6)',
+			'windows/system32/config/(?:sam|system|security)',
 			'proc/version',
 			'sys/fs/cgroup',
 			'docker\.sock',
@@ -371,6 +380,9 @@ class SecpresetAPI extends API
 			'cmd(?:\.exe)?[[:space:]]+/[ck][[:space:]]',
 			'(?:eval|assert|system|passthru|shell_exec|popen|proc_open)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'create_function[[:space:]]*\(',
+			'(?:include|include_once|require|require_once)[[:space:]]*\(?[[:space:]]*\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
+			'(?:call_user_func|call_user_func_array)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
+			'(?:base64_decode|gzinflate|gzuncompress|str_rot13)[[:space:]]*\([^)]{0,80}\$_(?:GET|POST|REQUEST|COOKIE)',
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
 			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
@@ -1401,7 +1413,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.gitconfig|known_hosts|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 
@@ -1861,7 +1873,9 @@ class SecpresetAPI extends API
 
 		if (empty($hostErrors) && $this->ensureTable($access, $tableMap, self::TABLE_DENY, $hostErrors)) {
 			$hostSyntaxPort = '(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])';
-			$hostSyntaxItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::' . $hostSyntaxPort . ')?|\[[0-9A-Fa-f:]+\](?::' . $hostSyntaxPort . ')?)';
+			$hostSyntaxLabel = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
+			$hostSyntaxName = '(?:' . $hostSyntaxLabel . '[.]){0,126}' . $hostSyntaxLabel;
+			$hostSyntaxItem = '(?:' . $hostSyntaxName . '(?::' . $hostSyntaxPort . ')?|\[[0-9A-Fa-f:]+\](?::' . $hostSyntaxPort . ')?)';
 			$hostSyntaxArr = array('action' => 'deny', 'name' => self::CHAIN_HOST_SYNTAX);
 			$hostSyntaxModels = array(
 				'acl_header#present' => array(
@@ -1936,6 +1950,8 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XORIGQUERY => 'X-Original-Query',
 			self::CHAIN_POISON_XORIGPATH => 'X-Original-Path',
 			self::CHAIN_POISON_XORIGDOMAIN => 'X-Original-Domain',
+			self::CHAIN_POISON_XENVOYORIG => 'X-Envoy-Original-Path',
+			self::CHAIN_POISON_XORIGREQURI => 'X-Original-Request-URI',
 			self::CHAIN_POISON_XFWDUI => 'X-Forwarded-Uri',
 		);
 
@@ -2782,6 +2798,11 @@ class SecpresetAPI extends API
 			'mark_remove_header#xcachelookup' => array('attr' => 'X-Cache-Lookup', 'val' => '.*'),
 			'mark_remove_header#proxycache' => array('attr' => 'X-Proxy-Cache', 'val' => '.*'),
 			'mark_remove_header#fastcgicache' => array('attr' => 'X-FastCGI-Cache', 'val' => '.*'),
+			'mark_remove_header#xcachestatus' => array('attr' => 'X-Cache-Status', 'val' => '.*'),
+			'mark_remove_header#xcachekey' => array('attr' => 'X-Cache-Key', 'val' => '.*'),
+			'mark_remove_header#xcachehits' => array('attr' => 'X-Cache-Hits', 'val' => '.*'),
+			'mark_remove_header#xupstream' => array('attr' => 'X-Upstream', 'val' => '.*'),
+			'mark_remove_header#xupstreamaddr' => array('attr' => 'X-Upstream-Addr', 'val' => '.*'),
 			'mark_add_header#nosniff' => array(
 				'attr' => 'X-Content-Type-Options',
 				'val' => 'nosniff',
