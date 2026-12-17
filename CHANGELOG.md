@@ -185,6 +185,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：响应指纹剥离扩展后端主机/缓存/WordPress/Drupal 拓扑头：
+  - Web 与 CDN 全局响应链新增移除 `X-Backend-Server`、`X-Served-By`、`X-Varnish`、
+    `X-Drupal-Cache`、`X-Pingback`，减少后端主机名、缓存拓扑与 CMS 指纹泄露，
+    降低定向扫描与按指纹封禁风险。
+  - 安全页文案同步说明新增剥离响应头。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 243 PASS、`security_preset_ext_test` 162 PASS、`security-test.sh` 113 PASS。
 - 安全保护：补充 WebDAV/DAV 方法 REPORT/SEARCH/ACL 拦截与宿主 core dump 禁用：
   - Web 与 CDN 危险方法拦截追加 `REPORT`/`SEARCH`/`ACL`，补齐 WebDAV/CalDAV 与
     ACL 方法面；CDN 聚合到已有 `trace` 特性，保持 16 项边缘特性计数不变。

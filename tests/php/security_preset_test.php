@@ -1859,6 +1859,18 @@ if (class_exists('SecpresetAPI')) {
 		&& $hardChain['models']['mark_add_header#dnsprefetch']['attr'] === 'X-DNS-Prefetch-Control'
 		&& $hardChain['models']['mark_add_header#dnsprefetch']['val'] === 'off'
 		&& intval($hardChain['models']['mark_add_header#dnsprefetch']['force']) === 0);
+	preset_check('响应链剥离后端主机/缓存/WordPress/Drupal 指纹头',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_remove_header#backendserver'], $hardChain['models']['mark_remove_header#servedby'],
+			$hardChain['models']['mark_remove_header#varnish'], $hardChain['models']['mark_remove_header#drupalcache'],
+			$hardChain['models']['mark_remove_header#pingback'])
+		&& $hardChain['models']['mark_remove_header#backendserver']['attr'] === 'X-Backend-Server'
+		&& $hardChain['models']['mark_remove_header#servedby']['attr'] === 'X-Served-By'
+		&& $hardChain['models']['mark_remove_header#varnish']['attr'] === 'X-Varnish'
+		&& $hardChain['models']['mark_remove_header#drupalcache']['attr'] === 'X-Drupal-Cache'
+		&& $hardChain['models']['mark_remove_header#pingback']['attr'] === 'X-Pingback'
+		&& $hardChain['models']['mark_remove_header#backendserver']['val'] === '.*'
+		&& $hardChain['models']['mark_remove_header#pingback']['val'] === '.*');
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
@@ -2357,7 +2369,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'sudoers') !== false
 	&& strpos($tpl, 'svc/axd') !== false
 	&& strpos($tpl, 'sftp.json') !== false
-	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false);
+	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false
+	&& strpos($tpl, 'X-Backend-Server') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

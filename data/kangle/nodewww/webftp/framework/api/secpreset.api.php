@@ -2759,6 +2759,11 @@ class SecpresetAPI extends API
 			'mark_remove_header#runtime' => array('attr' => 'X-Runtime', 'val' => '.*'),
 			'mark_remove_header#xdebugtoken' => array('attr' => 'X-Debug-Token', 'val' => '.*'),
 			'mark_remove_header#xdebugtokenlink' => array('attr' => 'X-Debug-Token-Link', 'val' => '.*'),
+			'mark_remove_header#backendserver' => array('attr' => 'X-Backend-Server', 'val' => '.*'),
+			'mark_remove_header#servedby' => array('attr' => 'X-Served-By', 'val' => '.*'),
+			'mark_remove_header#varnish' => array('attr' => 'X-Varnish', 'val' => '.*'),
+			'mark_remove_header#drupalcache' => array('attr' => 'X-Drupal-Cache', 'val' => '.*'),
+			'mark_remove_header#pingback' => array('attr' => 'X-Pingback', 'val' => '.*'),
 			'mark_add_header#nosniff' => array(
 				'attr' => 'X-Content-Type-Options',
 				'val' => 'nosniff',

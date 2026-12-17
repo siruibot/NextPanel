@@ -1458,6 +1458,16 @@ ext_check('CDN 全局响应链补充 X-DNS-Prefetch-Control: off 降低 DNS 预�
 	&& $edgeHardChain['models']['mark_add_header#dnsprefetch']['attr'] === 'X-DNS-Prefetch-Control'
 	&& $edgeHardChain['models']['mark_add_header#dnsprefetch']['val'] === 'off'
 	&& intval($edgeHardChain['models']['mark_add_header#dnsprefetch']['force']) === 0);
+ext_check('CDN 全局响应链剥离后端主机/缓存/WordPress/Drupal 指纹头',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_remove_header#backendserver'], $edgeHardChain['models']['mark_remove_header#servedby'],
+		$edgeHardChain['models']['mark_remove_header#varnish'], $edgeHardChain['models']['mark_remove_header#drupalcache'],
+		$edgeHardChain['models']['mark_remove_header#pingback'])
+	&& $edgeHardChain['models']['mark_remove_header#backendserver']['attr'] === 'X-Backend-Server'
+	&& $edgeHardChain['models']['mark_remove_header#servedby']['attr'] === 'X-Served-By'
+	&& $edgeHardChain['models']['mark_remove_header#varnish']['attr'] === 'X-Varnish'
+	&& $edgeHardChain['models']['mark_remove_header#drupalcache']['attr'] === 'X-Drupal-Cache'
+	&& $edgeHardChain['models']['mark_remove_header#pingback']['attr'] === 'X-Pingback');
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
 		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v1']));
 	$cdnFpMeta = method_exists($cdn, 'rulesMetaName') ? strval($cdn->rulesMetaName()) : '';
@@ -1706,7 +1716,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'sudoers') !== false
 	&& strpos($tpl, 'svc/axd') !== false
 	&& strpos($tpl, 'sftp.json') !== false
-	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false);
+	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false
+	&& strpos($tpl, 'X-Backend-Server') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false
