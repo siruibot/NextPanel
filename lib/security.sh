@@ -66,6 +66,8 @@ kernel.sysrq = 0
 kernel.kexec_load_disabled = 1
 # 禁止非特权进程使用 io_uring，收敛异步 I/O 内核攻击面（旧内核忽略该键）
 kernel.io_uring_disabled = 1
+# 禁止将进程 core dump 写入磁盘，降低崩溃现场凭据/密钥泄露与磁盘耗尽风险
+kernel.core_pattern = /dev/null
 
 # ── 进程调试 / 性能事件 / 空指针映射防提权与内存窃取 ──────────
 # 限制非特权进程 ptrace 仅可追踪子进程、禁止非特权 perf 事件采集、

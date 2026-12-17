@@ -438,6 +438,12 @@ ext_check('CDN 边缘防护拒绝 WebDAV 方法 PROPFIND/PROPPATCH/MKCOL/LOCK/UN
 		&& $edgeChains['secpreset_cdn_method_mkactivity_v1']['models']['acl_meth']['meth'] === 'MKACTIVITY'
 		&& $edgeChains['secpreset_cdn_method_checkout_v1']['models']['acl_meth']['meth'] === 'CHECKOUT'
 		&& $edgeChains['secpreset_cdn_method_merge_v1']['models']['acl_meth']['meth'] === 'MERGE');
+	ext_check('CDN 边缘拒绝 WebDAV/DAV 扩展方法 REPORT/SEARCH/ACL',
+		isset($edgeChains['secpreset_cdn_method_report_v1'], $edgeChains['secpreset_cdn_method_search_v1'], $edgeChains['secpreset_cdn_method_acl_v1'])
+		&& $edgeChains['secpreset_cdn_method_report_v1']['arr']['action'] === 'deny'
+		&& $edgeChains['secpreset_cdn_method_report_v1']['models']['acl_meth']['meth'] === 'REPORT'
+		&& $edgeChains['secpreset_cdn_method_search_v1']['models']['acl_meth']['meth'] === 'SEARCH'
+		&& $edgeChains['secpreset_cdn_method_acl_v1']['models']['acl_meth']['meth'] === 'ACL');
 	ext_check('CDN 边缘防护拒绝扫描器 UA、敏感路径与编码路径穿越污染',
 		isset($edgeChains['secpreset_cdn_scanner_v1'], $edgeChains['secpreset_cdn_paths_v1'])
 		&& strpos($edgeChains['secpreset_cdn_scanner_v1']['models']['acl_header']['val'], 'sqlmap') !== false
@@ -1699,7 +1705,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'BCEL') !== false
 	&& strpos($tpl, 'sudoers') !== false
 	&& strpos($tpl, 'svc/axd') !== false
-	&& strpos($tpl, 'sftp.json') !== false);
+	&& strpos($tpl, 'sftp.json') !== false
+	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

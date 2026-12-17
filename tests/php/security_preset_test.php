@@ -1357,6 +1357,12 @@ if (class_exists('SecpresetAPI')) {
 		&& $chains['secpreset_method_mkactivity_v1']['models']['acl_meth']['meth'] === 'MKACTIVITY'
 		&& $chains['secpreset_method_checkout_v1']['models']['acl_meth']['meth'] === 'CHECKOUT'
 		&& $chains['secpreset_method_merge_v1']['models']['acl_meth']['meth'] === 'MERGE');
+	preset_check('WebDAV/DAV 扩展方法 REPORT/SEARCH/ACL 同样写入 deny 链',
+		isset($chains['secpreset_method_report_v1'], $chains['secpreset_method_search_v1'], $chains['secpreset_method_acl_v1'])
+		&& $chains['secpreset_method_report_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_method_report_v1']['models']['acl_meth']['meth'] === 'REPORT'
+		&& $chains['secpreset_method_search_v1']['models']['acl_meth']['meth'] === 'SEARCH'
+		&& $chains['secpreset_method_acl_v1']['models']['acl_meth']['meth'] === 'ACL');
 
 	/* 新增：扫描器 User-Agent 拒绝 */
 	$scanChain = isset($chains['secpreset_scanner_v1']) ? $chains['secpreset_scanner_v1'] : null;
@@ -2350,7 +2356,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'BCEL') !== false
 	&& strpos($tpl, 'sudoers') !== false
 	&& strpos($tpl, 'svc/axd') !== false
-	&& strpos($tpl, 'sftp.json') !== false);
+	&& strpos($tpl, 'sftp.json') !== false
+	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -2382,6 +2389,8 @@ preset_check('宿主严格基线限制 ptrace/perf/空指针映射降低提权�
 	&& strpos($libSecurity, 'vm.mmap_min_addr = 65536') !== false);
 preset_check('宿主严格基线禁用非特权 io_uring 降低内核攻击面',
 	strpos($libSecurity, 'kernel.io_uring_disabled = 1') !== false);
+preset_check('宿主严格基线将 core dump 指向 /dev/null 防凭据泄露与磁盘耗尽',
+	strpos($libSecurity, 'kernel.core_pattern = /dev/null') !== false);
 preset_check('宿主安全体检审计 SSH PermitUserEnvironment 风险',
 	strpos($libSecurity, 'permituserenvironment') !== false
 	&& strpos($libSecurity, 'SSH 允许用户环境配置') !== false);

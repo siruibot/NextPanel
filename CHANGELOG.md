@@ -185,6 +185,14 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：补充 WebDAV/DAV 方法 REPORT/SEARCH/ACL 拦截与宿主 core dump 禁用：
+  - Web 与 CDN 危险方法拦截追加 `REPORT`/`SEARCH`/`ACL`，补齐 WebDAV/CalDAV 与
+    ACL 方法面；CDN 聚合到已有 `trace` 特性，保持 16 项边缘特性计数不变。
+  - 宿主严格基线新增 `kernel.core_pattern = /dev/null`，禁止进程崩溃时写 core dump，
+    降低凭据/密钥随核心转储落盘泄露与磁盘耗尽风险。
+  - 安全页文案同步说明 REPORT/SEARCH/ACL 方法拦截。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 242 PASS、`security_preset_ext_test` 161 PASS、`security-test.sh` 113 PASS。
 - 安全保护：扩展 Unicode 斜杠/点路径变体、JRMP/ScriptEngineManager 与 /proc/self/cwd 拦截：
   - Web/CDN 路径污染规则新增 `%u2216`（setminus）、`%u29f8`/`%u29f9`（大斜杠）、
     `%e2%81%84`（分数字符）等 Unicode 分隔符变体拦截。
