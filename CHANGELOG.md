@@ -185,6 +185,15 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：拒绝 X-Forwarded-Uri，拦截 Python/Node 命令执行与 Django 配置暴露：
+  - Web 与 CDN 新增 `X-Forwarded-Uri` 路径覆盖污染头拒绝；CDN 聚合到已有 `xorig`
+    特性，保持 16 项边缘特性计数不变。
+  - Web/CDN `exploitPattern()` 新增 Python `os.system(`/`subprocess.Popen/call/run/check_output(`、
+    Node `child_process.exec/execSync/spawn/fork` 与 `require(...child_process` 命令执行拦截。
+  - Web/CDN 暴露与路径规则新增 Django `settings.py`/`local_settings.py` 配置泄露拦截。
+  - 安全页文案同步说明 X-Forwarded-Uri 污染头拒绝。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 248 PASS、`security_preset_ext_test` 166 PASS、`security-test.sh` 113 PASS。
 - 安全保护：均衡档上传拦截补齐高风险脚本后缀并扩展配置备份文件暴露防护：
   - Web 均衡预设上传列表新增 `cgi`/`sh`/`cfm`/`ashx`/`asmx`，与严格档保持一致的高危
     可执行脚本拦截面。

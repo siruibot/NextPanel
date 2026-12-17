@@ -62,6 +62,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XORIGSCHEME = 'secpreset_poison_xorigscheme_v1';
 	const CHAIN_POISON_XORIGQUERY = 'secpreset_poison_xorigquery_v1';
 	const CHAIN_POISON_XORIGPATH = 'secpreset_poison_xorigpath_v1';
+	const CHAIN_POISON_XFWDUI = 'secpreset_poison_xfwdui_v1';
 	const CHAIN_POISON_XFWDPATH = 'secpreset_poison_xfwdpath_v1';
 	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
@@ -372,6 +373,10 @@ class SecpresetAPI extends API
 			'socat[[:space:]][^;|]{0,120}(?:exec:|system:|tcp:)',
 			'mkfifo[[:space:]]+(?:/tmp|/dev/shm)/',
 			'(?:php|python|perl|ruby|node)[[:space:]]+-(?:r|c|e)[[:space:]]+',
+			'os\.system[[:space:]]*\(',
+			'subprocess\.(?:Popen|call|run|check_output)[[:space:]]*\(',
+			'child_process\.(?:exec|execSync|spawn|fork)',
+			'require[^a-z0-9]{0,4}child_process',
 			'(?:mshta|rundll32|regsvr32|wscript|cscript|installutil|msiexec|forfiles)(?:\.exe)?[[:space:]]+',
 			'wmic[[:space:]]+process[[:space:]]+call[[:space:]]+create',
 			'%0[da](?:set-cookie|location|content-type|refresh):',
@@ -1389,7 +1394,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 
@@ -1923,6 +1928,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XORIGSCHEME => 'X-Original-Scheme',
 			self::CHAIN_POISON_XORIGQUERY => 'X-Original-Query',
 			self::CHAIN_POISON_XORIGPATH => 'X-Original-Path',
+			self::CHAIN_POISON_XFWDUI => 'X-Forwarded-Uri',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

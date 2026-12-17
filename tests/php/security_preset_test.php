@@ -715,6 +715,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'javax.script.ScriptEngineManager') === 1
 		&& preg_match($exploitRe, '/proc/self/cwd') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 Python/Node 命令执行调用',
+		is_string($exploit)
+		&& preg_match($exploitRe, "os.system('id')") === 1
+		&& preg_match($exploitRe, "subprocess.Popen(['id'])") === 1
+		&& preg_match($exploitRe, "require('child_process').exec('id')") === 1
+		&& preg_match($exploitRe, "child_process.execSync('id')") === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -1263,6 +1270,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/composer.json.bak') === 1
 		&& preg_match($exposeRe, '/wp-config.php.bak') === 1
 		&& preg_match($exposeRe, '/normal/file.txt') === 0);
+	preset_check('暴露拦截扩展 Django settings.py/local_settings.py',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/settings.py') === 1
+		&& preg_match($exposeRe, '/local_settings.py') === 1
+		&& preg_match($exposeRe, '/normal/settings.json') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -1762,6 +1774,14 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('X-Client-IP 与 Client-IP 非法地址列表污染请求被拒绝（缺头放行）', $clientIpOk);
+	preset_check('X-Forwarded-Uri 路径覆盖污染头被拒绝',
+		isset($chains['secpreset_poison_xfwdui_v1'])
+		&& $chains['secpreset_poison_xfwdui_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xfwdui_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['header'] === 'X-Forwarded-Uri'
+		&& intval($chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['regex']) === 1
+		&& intval($chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['nc']) === 1
+		&& $chains['secpreset_poison_xfwdui_v1']['models']['acl_header']['val'] === '.*');
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -2382,7 +2402,8 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'svc/axd') !== false
 	&& strpos($tpl, 'sftp.json') !== false
 	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false
-	&& strpos($tpl, 'X-Backend-Server') !== false);
+	&& strpos($tpl, 'X-Backend-Server') !== false
+	&& strpos($tpl, 'X-Forwarded-Uri') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

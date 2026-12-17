@@ -600,6 +600,13 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& $cdnOrigPath['models']['acl_header']['header'] === 'X-Original-Path'
 		&& intval($cdnOrigPath['models']['acl_header']['regex']) === 1
 		&& $cdnOrigPath['models']['acl_header']['val'] === '.*');
+	$cdnFwdUri = isset($edgeChains['secpreset_cdn_poison_xfwdui_v1']) ? $edgeChains['secpreset_cdn_poison_xfwdui_v1'] : null;
+	ext_check('CDN 边缘拒绝 X-Forwarded-Uri 路径覆盖污染头',
+		is_array($cdnFwdUri) && $cdnFwdUri['table'] === '!sec_cdn_edge'
+		&& $cdnFwdUri['arr']['action'] === 'deny'
+		&& $cdnFwdUri['models']['acl_header']['header'] === 'X-Forwarded-Uri'
+		&& intval($cdnFwdUri['models']['acl_header']['regex']) === 1
+		&& $cdnFwdUri['models']['acl_header']['val'] === '.*');
 	$cdnXhost = isset($edgeChains['secpreset_cdn_poison_xhost_v1']) ? $edgeChains['secpreset_cdn_poison_xhost_v1'] : null;
 	$cdnXhostRe = is_array($cdnXhost) && isset($cdnXhost['models']['acl_header#allow']['val'])
 		? '~' . $cdnXhost['models']['acl_header#allow']['val'] . '~i' : '';
@@ -972,6 +979,11 @@ ext_check('CDN 边缘路径拦截 web.config/composer/wp-config 配置备份文�
 	&& preg_match($cdnPathsRe, '/composer.json.bak') === 1
 	&& preg_match($cdnPathsRe, '/wp-config.php.bak') === 1
 	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
+ext_check('CDN 边缘路径拦截 Django settings.py/local_settings.py',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/settings.py') === 1
+	&& preg_match($cdnPathsRe, '/local_settings.py') === 1
+	&& preg_match($cdnPathsRe, '/normal/settings.json') === 0);
 ext_check('CDN 边缘路径拦截 .bashrc/.zshrc/.profile/.vimrc 与四字节 Overlong ASCII 点/斜杠',
 	$cdnPathsRe !== ''
 	&& preg_match($cdnPathsRe, '/.bashrc') === 1
@@ -1370,6 +1382,13 @@ ext_check('CDN 漏洞利用规则同步覆盖 JRMP 反序列化监听/客户端�
 	&& preg_match($cdnExploitRe, 'javax.script.ScriptEngineManager') === 1
 	&& preg_match($cdnExploitRe, '/proc/self/cwd') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 Python/Node 命令执行调用',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, "os.system('id')") === 1
+	&& preg_match($cdnExploitRe, "subprocess.Popen(['id'])") === 1
+	&& preg_match($cdnExploitRe, "require('child_process').exec('id')") === 1
+	&& preg_match($cdnExploitRe, "child_process.execSync('id')") === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1723,7 +1742,8 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'svc/axd') !== false
 	&& strpos($tpl, 'sftp.json') !== false
 	&& strpos($tpl, 'REPORT/SEARCH/ACL') !== false
-	&& strpos($tpl, 'X-Backend-Server') !== false);
+	&& strpos($tpl, 'X-Backend-Server') !== false
+	&& strpos($tpl, 'X-Forwarded-Uri') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false
