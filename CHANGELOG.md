@@ -185,6 +185,34 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- PHP 官方 2026-12-17 安全基线审计与默认自动同步（15 个 CVE，含 5 critical）：
+  - 新增 `tools/php-security-sync.sh`：内置官方最低修复基线
+    `8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1`（同时覆盖 2026-11-19 的
+    CVE-2026-129289 FPM 请求走私等与 2026-10-21 的 CVE-2026-109618/109619
+    PHP2Shell）；`--check` 审计运行中的 `nextpanel` 与 `phpfpm-phpXX` 容器，
+    `--apply` 对低于基线的受支持分支执行 `docker compose build --pull` +
+    `up -d --no-deps` 自动重建，`--policy`/`--selftest` 供策略展示与离线自检。
+  - 默认全自动同步：`np-auto-update.sh` 每次运行（包括仓库代码已最新）默认调用
+    `tools/php-security-sync.sh --apply`，`PHP_SECURITY_SYNC=1` 为默认值，
+    `PHP_SECURITY_SYNC=0` 可关闭；重建失败只告警不阻断仓库更新，旧容器保持服务。
+    主容器内置 PHP 7.4.33 已 EOL，无法获得官方修复，工具会持续标记 EOL 并提示
+    迁移受支持 PHP 8.x。
+  - `php-fpm/Dockerfile` 增加构建期 fail-closed 安全版本门禁：低于基线或 EOL 分支
+    直接构建失败（仅离线兼容时显式 `--build-arg NP_ALLOW_EOL_PHP=1` 放行），
+    避免 Docker 缓存旧基础镜像把高危 PHP 打进业务容器。
+  - CVE-2026-128988（遗留多字节字符集 shell 转义绕过）：php-fpm/主容器 Dockerfile
+    与两个入口脚本强制 `LANG=C LC_ALL=C`，站点 PHP 模板显式 `zend.multibyte = Off`，
+    保证 PHP 与 `/bin/sh` 字节解释一致（内置 PHP 7.4 无官方补丁的缓解措施）。
+  - CVE-2026-151070（mysqlnd gb18030 转义绕过 SQLi）：`utils.api.php` 的
+    `syncVhost`/`fixPriv`、`mysqlDbProduct.lib.php`、`restore.api.php`、
+    `backup.api.php`、`backup.ctl.php` 全部 PDO/mysqli 连接固定 `utf8mb4`，
+    `fixPriv` 在转义前强制 `mysqli_set_charset('utf8mb4')` 且失败 fail-closed。
+  - 会话/FPM 加固：主镜像 PHP 配置补 `session.upload_progress.enabled = Off`、
+    `session.use_strict_mode = 1`、`zend.multibyte = Off`；确认 FPM 未启用
+    `pm.status_path`（无 CVE-2026-129292 状态页 XSS 暴露面）。
+  - 回归：`platform-test.sh` 313 PASS、`kangle-test.sh` 1381 PASS、
+    `make php-test` 1653 PASS、`security-test.sh` 131 PASS、`ui-test.sh` 507 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓审计与低负载/高并发优化：修复设置自增竞态、恢复并发锁与配置短写，调优运行时资源：
   - 可靠性/高并发：`SettingDAO::_setStackValue()` 由「SELECT 后再 INSERT/UPDATE」改为
     `INSERT OR IGNORE` + `UPDATE value=value+N`，消除并发首次自增时的唯一约束失败与丢更新。

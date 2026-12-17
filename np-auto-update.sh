@@ -22,6 +22,8 @@
 #   AUTO_UPDATE=1            # 1 开启 / 0 关闭（默认 0）
 #   AUTO_UPDATE_TIME=04:30   # 每日检查时间（安装定时任务时读取）
 #   AUTO_UPDATE_LOG=/var/log/nextpanel-auto-update.log
+#   PHP_SECURITY_SYNC=1      # 每次自动同步同时更新官方 PHP-FPM 安全补丁（默认 1）
+#   PHP_SECURITY_SYNC_TIMEOUT=900  # 单次 PHP-FPM 安全重建超时秒数
 #
 set -euo pipefail
 
@@ -144,6 +146,51 @@ setup_log() {
   fi
   echo "────────────────────────────────────────"
   echo "[$(date '+%Y-%m-%d %H:%M:%S')] auto-update start"
+}
+
+# PHP 官方安全补丁自动同步（默认开启）：即使仓库代码已是最新，也检查运行中的
+# PHP-FPM 容器是否低于官方安全基线（如 2026-12-17 发布的 8.2.37/8.3.38/8.4.29/
+# 8.5.14/8.6.1），过期则自动 build --pull 并重建。失败只告警不阻断仓库更新，
+# 旧容器继续提供服务；设置 PHP_SECURITY_SYNC=0 可关闭。
+sync_php_security() {
+  local flag script rc=0 out line tmo
+  flag="$(env_get PHP_SECURITY_SYNC 1)"
+  if declare -F env_truthy >/dev/null 2>&1; then
+    if ! env_truthy "$flag"; then
+      log "PHP 安全补丁自动同步已关闭（PHP_SECURITY_SYNC=$flag）。"
+      return 0
+    fi
+  else
+    case "$flag" in
+      1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]) : ;;
+      *) log "PHP 安全补丁自动同步已关闭（PHP_SECURITY_SYNC=$flag）。"; return 0 ;;
+    esac
+  fi
+  script="$PROJECT_DIR/tools/php-security-sync.sh"
+  if [[ ! -x "$script" ]]; then
+    warn "未找到可执行的 tools/php-security-sync.sh，跳过 PHP 安全补丁同步。"
+    return 0
+  fi
+  tmo="${PHP_SECURITY_SYNC_TIMEOUT:-900}"
+  [[ "$tmo" =~ ^[0-9]+$ ]] || tmo=900
+  if command -v timeout >/dev/null 2>&1; then
+    out="$(timeout "$tmo" "$script" --apply --quiet 2>&1)" || rc=$?
+  else
+    out="$("$script" --apply --quiet 2>&1)" || rc=$?
+  fi
+  if [[ -n "$out" ]]; then
+    while IFS= read -r line; do
+      if [[ -n "$line" ]]; then
+        log "php-security: $line"
+      fi
+    done <<< "$out"
+  fi
+  if [[ "$rc" -eq 0 ]]; then
+    ok "PHP 运行时安全版本已同步（官方最新修复基线）。"
+  else
+    warn "PHP 运行时安全同步未完全成功（exit=$rc）；请运行: $script --check 查看详情。"
+  fi
+  return 0
 }
 
 # 官网发布：代码已最新时也执行一次，用于修复上一次发布失败后的自愈。
@@ -392,6 +439,7 @@ run_update() {
       ok "已是最新版本（$(git rev-parse --short HEAD)），无需更新。"
       write_status "up-to-date" "$(git rev-parse --short HEAD)" "already latest"
       sync_site
+      sync_php_security
       return 0 ;;
     11)
       # 分叉需要人工介入（rebase / 合并），返回非 0 让 systemd/cron 的失败状态可见；
@@ -458,6 +506,7 @@ run_update() {
     write_status "success" "$(git rev-parse --short HEAD)" "updated from $(git rev-parse --short "$LOCAL_HEAD")"
     # 仓库更新后同步发布官网静态页（未配置 SITE_SYNC_TARGET 时自动跳过）
     sync_site
+    sync_php_security
     return 0
   else
     local code="$up_rc"

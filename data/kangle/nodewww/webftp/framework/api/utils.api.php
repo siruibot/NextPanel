@@ -273,8 +273,11 @@ class UtilsAPI extends API
 		// 目标库不可达 / 账号错误 / 缺少驱动时 PDO 会抛异常，原实现没有捕获，
 		// 首次安装的导入页直接 500，用户看不到任何可操作的错误信息。
 		try {
-			$dsn = 'mysql:host=' . $db_host . ';port=' . $db_port . ';dbname=' . $db_name;
-			$pdo = new PDO($dsn, $db_user, $db_passwd, array(PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8'));
+			// PHP 2026-12-17 安全修复背景（CVE-2026-151070）：mysqlnd 在 gb18030
+			// 等连接字符集下转义可被多字节尾字节绕过；连接显式固定 utf8mb4，避免
+			// 继承服务器默认字符集后在后续转义/拼接路径产生 SQL 注入。
+			$dsn = 'mysql:host=' . $db_host . ';port=' . $db_port . ';dbname=' . $db_name . ';charset=utf8mb4';
+			$pdo = new PDO($dsn, $db_user, $db_passwd, array(PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4'));
 		}
 		catch (PDOException $e) {
 			echo '<font color=red>同步失败：无法连接目标数据库（' . htmlspecialchars($e->getMessage()) . '）</font><br>';
@@ -336,6 +339,15 @@ class UtilsAPI extends API
 				if (!$connect) {
 					return false;
 				}
+			}
+
+			// 强制 utf8mb4 连接字符集：PHP 官方 2026-12-17 修复的 CVE-2026-151070
+			// 显示 mysqlnd 在 gb18030 连接下 mysqli_real_escape_string 可被多字节
+			// 尾字节绕过（SQL 注入）；设置失败一律 fail-closed 返回 false，绝不
+			// 在字符集不确定的状态下继续转义/拼接 SQL（主容器 PHP 7.4 无官方补丁）。
+			if (!mysqli_set_charset($connect, 'utf8mb4')) {
+				mysqli_close($connect);
+				return false;
 			}
 
 			// db_user / db_passwd 来自节点编辑表单，直接拼进 SQL 会被单引号闭合注入。

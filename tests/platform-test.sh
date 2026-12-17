@@ -479,6 +479,55 @@ fi
 rm -rf "$opttmp"
 # 默认基线不能停在 EOL 分支：PHP 8.2 安全支持截止 2026-12-31。
 has_fixed php-fpm/Dockerfile 'ARG PHP_VERSION=8.4' && ok "额外 PHP-FPM 默认基线为受支持的 8.4" || bad "额外 PHP-FPM 默认版本落后（应为 8.4）"
+
+# ── PHP 官方 2026-12-17 安全基线（15 个 CVE，最低修复版本 8.2.37/8.3.38/8.4.29/8.5.14/8.6.1）──
+has php-fpm/Dockerfile '8.2.37' && has php-fpm/Dockerfile '8.3.38' \
+  && has php-fpm/Dockerfile '8.4.29' && has php-fpm/Dockerfile '8.5.14' \
+  && has php-fpm/Dockerfile '8.6.1' \
+  && ok "PHP-FPM 构建期内置官方 2026-12 安全修复基线" \
+  || bad "PHP-FPM 缺官方安全修复版本下限，旧缓存镜像仍可构建"
+has php-fpm/Dockerfile 'NP_ALLOW_EOL_PHP' \
+  && ok "PHP-FPM 构建期 EOL/旧补丁默认 fail-closed（显式逃生口）" \
+  || bad "PHP-FPM 构建期未阻断 EOL/旧补丁运行时"
+has php-fpm/Dockerfile 'ENV LANG=C LC_ALL=C' \
+  && ok "PHP-FPM 固定 C locale（缓解 CVE-2026-128988 shell 转义绕过）" \
+  || bad "PHP-FPM 未固定安全 locale（遗留字符集 shell 转义绕过风险）"
+has kangle/Dockerfile 'ENV LANG=C LC_ALL=C' \
+  && has kangle/entrypoint.sh 'export LANG=C' \
+  && has php-fpm/np-entrypoint.sh 'export LANG=C' \
+  && ok "主容器/入口脚本强制 C locale" \
+  || bad "主容器/入口未强制 C locale"
+has kangle/Dockerfile 'session.upload_progress.enabled = Off' \
+  && has kangle/Dockerfile 'zend.multibyte = Off' \
+  && ok "主镜像 PHP 关闭 upload_progress 与 multibyte（缓解 PHP2Shell/会话序列化链）" \
+  || bad "主镜像 PHP 未关闭 upload_progress/multibyte"
+has data/kangle/ext/tpl_php74/php-templete.ini '^zend.multibyte = Off' \
+  && ok "站点 PHP 模板显式关闭 zend.multibyte" \
+  || bad "站点 PHP 模板 zend.multibyte 未显式关闭"
+if grep -q 'pm.status_path' "$ROOT/php-fpm/Dockerfile"; then
+  bad "PHP-FPM 启用了 status_path（CVE-2026-129292 状态页 XSS 暴露面）"
+else
+  ok "PHP-FPM 未启用 pm.status_path（无状态页 XSS 暴露面）"
+fi
+has tools/php-security-sync.sh '8.2.37' && has tools/php-security-sync.sh '8.6.1' \
+  && has tools/php-security-sync.sh '--apply' && has tools/php-security-sync.sh 'up -d --no-deps' \
+  && ok "PHP 官方安全版本审计/自动同步工具存在" \
+  || bad "缺 PHP 官方安全版本审计/自动同步工具"
+if [[ -x "$ROOT/tools/php-security-sync.sh" ]]; then
+  "$ROOT/tools/php-security-sync.sh" --selftest >/dev/null 2>&1 \
+    && ok "PHP 安全版本比较与基线表自检通过" \
+    || bad "PHP 安全版本比较/基线表自检失败"
+  "$ROOT/tools/php-security-sync.sh" --policy 2>/dev/null | grep -q '8.4.29' \
+    && ok "PHP 安全基线策略表可读取" \
+    || bad "PHP 安全基线策略表输出异常"
+else
+  bad "tools/php-security-sync.sh 不可执行"
+fi
+has np-auto-update.sh 'sync_php_security' \
+  && has np-auto-update.sh 'PHP_SECURITY_SYNC' \
+  && has .env.example 'PHP_SECURITY_SYNC=1' \
+  && ok "自动更新默认自动同步 PHP 官方安全补丁（PHP_SECURITY_SYNC=1）" \
+  || bad "自动更新未接入 PHP 官方安全补丁默认自动同步"
 # GitHub Actions 运行时：checkout@v4 / gh-release@v2 使用 node20，
 # 2026 年已逐步退出 hosted runner；v7 / v3 使用 node24。
 for wf in ci integration release; do

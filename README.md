@@ -225,6 +225,8 @@ cd /opt/nextpanel
 
 默认**不**安装自动更新，避免服务器在夜间被静默升级/重建后难以定位问题。显式开启（安装时加 `--auto-update`，或 `.env` 设 `AUTO_UPDATE=1`）后，才会注册每日定时任务（systemd timer；无 systemd 时用 cron），默认每天 **04:30**（±10 分钟随机延迟，关机错过会在开机后补跑）检查 `origin` 当前分支：
 
+> **PHP 官方安全补丁自动同步**：自动更新每次运行（含仓库已最新）默认执行 `tools/php-security-sync.sh --apply`，按 PHP 官方安全基线（2026-12-17：`8.2.37/8.3.38/8.4.29/8.5.14/8.6.1`）检查 `phpfpm-phpXX` 容器，过旧时自动 `build --pull` 并重建；`PHP_SECURITY_SYNC=0` 可关闭。主容器内置 PHP 7.4 已 EOL，脚本会持续告警提示迁移受支持 PHP 8.x；`php-fpm/Dockerfile` 构建期亦默认拒绝低于安全基线的运行时。
+
 - 只做 fast-forward。本地与远端分叉、工作区有未提交改动、远端不可达时一律跳过，不会破坏现有代码。
   运行期由容器改写的 `data/kangle/etc/config.xml`（管理员口令）与 `geo-ipdata.txt` 不计入「未提交改动」，
   升级时由 `upgrade.sh` 自动 stash 并在完成后恢复，避免自动更新在每次安装后被永久跳过。
@@ -239,6 +241,7 @@ cd /opt/nextpanel
 ```bash
 AUTO_UPDATE=1            # 1 开启 / 0 关闭
 AUTO_UPDATE_TIME=04:30   # 每日检查时间，修改后执行一次 make auto-update-schedule
+PHP_SECURITY_SYNC=1      # 自动更新时同步 PHP-FPM 官方安全补丁（默认 1）
 BACKUP_KEEP=5            # 升级前备份保留份数（0=不自动清理）
 GIT_FETCH_TIMEOUT=180    # git fetch 超时秒数
 ```

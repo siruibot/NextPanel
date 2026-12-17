@@ -8,6 +8,40 @@
 ARG PHP_VERSION=8.4
 FROM php:${PHP_VERSION}-fpm
 
+# PHP 官方 2026-12-17 安全修复基线（同时也覆盖 2026-11-19 与 2026-10-21 修复）：
+#   8.2.37 / 8.3.38 / 8.4.29 / 8.5.14 / 8.6.1
+# 构建期 fail-closed：即使 Docker 本地缓存了旧的基础镜像，也不会把带高危漏洞的
+# PHP 打进业务容器。需要离线兼容旧分支时显式传 --build-arg NP_ALLOW_EOL_PHP=1。
+ARG NP_ALLOW_EOL_PHP=0
+RUN set -eu; \
+    v="$(php -r 'echo PHP_VERSION;')"; \
+    branch="${v%.*}"; \
+    case "$branch" in \
+      8.2) min="8.2.37" ;; \
+      8.3) min="8.3.38" ;; \
+      8.4) min="8.4.29" ;; \
+      8.5) min="8.5.14" ;; \
+      8.6) min="8.6.1" ;; \
+      *) min="" ;; \
+    esac; \
+    if [ "$NP_ALLOW_EOL_PHP" = "1" ]; then \
+      echo "[warn] NP_ALLOW_EOL_PHP=1：跳过 PHP 安全基线检查（当前 PHP $v）"; \
+    elif [ -z "$min" ]; then \
+      echo "[error] PHP $v 已 EOL/不受支持：官方不再提供安全修复（基线 8.2.37/8.3.38/8.4.29/8.5.14/8.6.1）；请改用受支持版本，或显式传 NP_ALLOW_EOL_PHP=1 仅用于离线兼容构建" >&2; \
+      exit 1; \
+    elif ! MIN="$min" php -r 'exit(version_compare(PHP_VERSION, getenv("MIN"), ">=") ? 0 : 1);'; then \
+      echo "[error] PHP $v 低于官方安全基线 $min（2026-12-17 安全发布修复 15 个 CVE）；请先 docker pull php:${PHP_VERSION}-fpm 或使用更新镜像后重建" >&2; \
+      exit 1; \
+    else \
+      echo "[php] 安全基线检查通过：PHP $v >= $min"; \
+    fi
+
+# 固定 C locale：缓解 CVE-2026-128988（PHP 与 shell 使用遗留多字节字符集时
+# escapeshellcmd/escapeshellarg 可被多字节尾字节绕过）。PHP 默认 C locale，
+# /bin/sh 继承 LANG/LC_ALL=C 后与 PHP 字节解释一致；选 C 而非 C.UTF-8 是为兼容
+# CentOS 7 等未内置 C.UTF-8 的基础镜像（避免 locale 缺失告警并回退）。
+ENV LANG=C LC_ALL=C
+
 # 站点常用扩展；pdo_mysql / mysqli 满足“额外 PHP 需可访问 mysql”的要求。
 # 基线扩展含 exif：docker-php-ext-install 产物带 /usr/local/etc/php/conf.d/
 # docker-php-ext-exif.ini，属镜像级常驻启用——面板删除自己的 zz-panel ini 并

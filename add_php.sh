@@ -8,8 +8,10 @@
 #   NextPanel 后台“默认PHP版本”下拉即可选择该版本。
 #
 # 用法：
-#   ./add_php.sh 8.4        # 接入 PHP 8.4
-#   ./add_php.sh 8.1        # 接入 PHP 8.1
+#   ./add_php.sh 8.4        # 接入 PHP 8.4（受支持的安全修复分支）
+#   ./add_php.sh 8.5        # 接入 PHP 8.5
+# 注意：PHP 官方已停止为 8.1 及更早分支提供安全修复，php-fpm/Dockerfile 构建期
+# 默认拒绝低于 2026-12-17 安全基线的运行时（仅离线兼容时可显式 NP_ALLOW_EOL_PHP=1）。
 #
 # 说明：
 #   - 主容器已内置 php7.4，故 7.4 被排除。

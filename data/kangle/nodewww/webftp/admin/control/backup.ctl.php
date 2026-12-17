@@ -322,7 +322,8 @@ class BackupControl extends control
 
 		// 数据库探测可能等待连接，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$dsn = 'mysql:host=localhost;port=' . $port;
+		// CVE-2026-151070：固定 utf8mb4 连接字符集，规避 gb18030 下 mysqlnd 转义绕过。
+		$dsn = 'mysql:host=localhost;port=' . $port . ';charset=utf8mb4';
 		// MySQL 未启动 / 口令错误时 new PDO 会抛异常，原实现直接 500，
 		// 备份页的 bin-log 检测连「未开启」提示都显示不出来。
 		try {

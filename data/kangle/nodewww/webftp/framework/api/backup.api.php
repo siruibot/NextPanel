@@ -499,6 +499,9 @@ class BackupAPI extends API
 		if ($db_port > 0) {
 			$dsn .= ';port=' . $db_port;
 		}
+		/* CVE-2026-151070：连接固定 utf8mb4，避免 gb18030 等连接字符集下
+		 * mysqlnd 字符串转义可被多字节尾字节绕过。 */
+		$dsn .= ';charset=utf8mb4';
 
 		try {
 			/* 本类所有 mysql 操作按 query()/exec() 返回 false 判错（如 flush logs、
@@ -1903,6 +1906,13 @@ class BackupAPI extends API
 
 		if (!$conn) {
 			$this->showMsg('不能连接数据库: ' . mysqli_connect_error());
+			return false;
+		}
+		/* 与 PDO 路径一致固定 utf8mb4，避免服务器默认 gb18030 等字符集触发
+		 * CVE-2026-151070 的 mysqlnd 转义/编码边界问题。 */
+		if (!mysqli_set_charset($conn, 'utf8mb4')) {
+			$this->showMsg('mysql: set charset utf8mb4 failed');
+			mysqli_close($conn);
 			return false;
 		}
 

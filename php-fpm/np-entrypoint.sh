@@ -10,6 +10,11 @@
 # 误以为隔离已开启比容器起不来更危险。
 set -e
 
+# 强制安全 locale：缓解 CVE-2026-128988 多字节 shell 转义绕过（与 PHP 官方修复
+# 前的遗留字符集利用链对应），并保证 PHP 与 /bin/sh 字节解释一致。
+export LANG=C
+export LC_ALL=C
+
 # shellcheck source=90-np-opt.sh
 . /usr/local/bin/np-opt.sh
 

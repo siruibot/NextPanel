@@ -15,6 +15,11 @@ class MysqlDbProduct extends DbProduct
 			$dsn .= ';port=' . $node['db_port'];
 		}
 
+		/* PHP 2026-12-17 安全修复（CVE-2026-151070）：mysqlnd 在 gb18030 连接字符集
+		 * 下字符串转义可被多字节尾字节绕过；连接显式固定 utf8mb4，避免继承服务器
+		 * 默认字符集后在 PDO::quote()/拼接 SQL 路径产生注入。 */
+		$dsn .= ';charset=utf8mb4';
+
 		try {
 			/* 本类 create()/remove()/password()/used()/dumpOutPassword() 全部按
 			 * exec()/query() 返回 false 判错。PHP 8 的 PDO 默认 ERRMODE_EXCEPTION，

@@ -9,6 +9,13 @@
 set -e
 set -o pipefail
 
+# 强制 C locale：内置 PHP 7.4 已 EOL，无法获得 CVE-2026-128988（遗留多字节
+# 字符集下 escapeshellcmd/escapeshellarg 转义绕过）修复；同时避免宿主管辖环境
+# 传入 zh_CN.GBK/Big5/SJIS 等 locale 后让 shell 与 PHP 对字节解释不一致。
+# 使用 C 而非 C.UTF-8：CentOS 7 最小镜像不保证内置 C.UTF-8，C 一定存在。
+export LANG=C
+export LC_ALL=C
+
 # 统一日志前缀，便于 docker logs / journald 里按时间线排查
 log()  { printf '%s [entrypoint] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 warn() { printf '%s [entrypoint] WARN: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >&2; }

@@ -55,6 +55,11 @@ RUN sed -i \
 # 将来 registry 标签策略变化带来的不可复现构建。
 FROM centos:7.9.2009
 
+# 固定 C locale：主容器内置 PHP 7.4 已 EOL，无法获得 CVE-2026-128988
+# （遗留多字节字符集 shell 转义绕过）官方修复；PHP 默认 C locale，/bin/sh 继承
+# LANG/LC_ALL=C 后双方字节解释一致，可消除该绕过前提（且 CentOS 7 必有 C）。
+ENV LANG=C LC_ALL=C
+
 # ── 架构硬约束（fail-closed）─────────────────────────────────────
 # kangle 引擎核心二进制是 x86_64 专用（ldd 校验过 NEEDED 库全为 x86_64 ELF），
 # 且 centos:7.9.2009 镜像本身也只有 amd64 变体。ARM/aarch64 上构建
@@ -216,6 +221,9 @@ RUN { \
         echo 'expose_php = Off'; \
         echo 'realpath_cache_size = 4096k'; \
         echo 'realpath_cache_ttl = 120'; \
+        echo 'session.upload_progress.enabled = Off'; \
+        echo 'session.use_strict_mode = 1'; \
+        echo 'zend.multibyte = Off'; \
     } > /etc/opt/remi/php74/php.d/99-nextpanel-perf.ini \
     && grep -q '^expose_php = Off' /etc/opt/remi/php74/php.d/99-nextpanel-perf.ini \
     && grep -q '^realpath_cache_size = 4096k' /etc/opt/remi/php74/php.d/99-nextpanel-perf.ini

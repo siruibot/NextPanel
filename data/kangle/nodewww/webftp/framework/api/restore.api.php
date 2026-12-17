@@ -313,6 +313,8 @@ class RestoreAPI extends API
 		if ($db_port > 0) {
 			$dsn .= ';port=' . $db_port;
 		}
+		/* CVE-2026-151070：连接固定 utf8mb4，规避 gb18030 等字符集下 mysqlnd 转义绕过。 */
+		$dsn .= ';charset=utf8mb4';
 
 		// 原实现忽略 db_host 且未捕获连接异常：PHP 8 下 PDO 构造失败直接抛
 		// PDOException，cron 恢复进程致命中断，后面的「done」提示都不会出现。

@@ -5726,6 +5726,16 @@ grep -Fq 'AUTO_UPDATE_ON=0' "$ROOT/install.sh" \
   && grep -Fq 'env_truthy()' "$ROOT/lib/common.sh" \
   && ok "自动更新默认关闭（--auto-update 开启，install/upgrade/reconcile 口径一致）" \
   || bad "自动更新默认关闭未收敛"
+grep -Fq 'sync_php_security' "$ROOT/np-auto-update.sh" \
+  && grep -Fq 'PHP_SECURITY_SYNC' "$ROOT/np-auto-update.sh" \
+  && grep -Fq 'tools/php-security-sync.sh' "$ROOT/np-auto-update.sh" \
+  && grep -Fq 'PHP_SECURITY_SYNC=1' "$ROOT/.env.example" \
+  && ok "自动更新默认自动同步 PHP 官方安全补丁（无需手工重建 PHP-FPM）" \
+  || bad "自动更新未默认接入 PHP 官方安全补丁同步"
+grep -Fq 'PHP 7.4' "$ROOT/tools/php-security-sync.sh" \
+  && grep -Fq 'CVE-2026-151070' "$ROOT/tools/php-security-sync.sh" \
+  && ok "PHP 安全同步工具显式标注内置 7.4 EOL 与新 CVE 基线" \
+  || bad "PHP 安全同步工具缺少 7.4 EOL/最新 CVE 说明"
 # --auto 应真正全自动：自动启用安全基线与 BBR（可用 --no-* 关闭）
 grep -Fq '全自动安装：自动加固' "$ROOT/install.sh" \
   && ok "install --auto 自动启用安全基线/BBR" || bad "install --auto 仍需手工开启加固"
@@ -7486,6 +7496,23 @@ grep -Fq 'check_ssl 在 kangle 不可达时返回 null' "$ROOT/data/kangle/nodew
 grep -Fq '统一转义，后续所有拼接点只复用转义后的值' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
   && ok "fixPriv 的 db_user/db_passwd 已转义防注入" \
   || bad "fixPriv 直接拼接用户密码存在 SQL 注入"
+grep -Fq "mysqli_set_charset(\$connect, 'utf8mb4')" "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && ok "fixPriv 转义前强制 utf8mb4 连接字符集（缓解 CVE-2026-151070 gb18030 转义绕过）" \
+  || bad "fixPriv 未固定 utf8mb4，gb18030 连接下转义可被绕过"
+grep -Fq 'charset=utf8mb4' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && grep -Fq 'SET NAMES utf8mb4' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && ok "syncVhost PDO 连接固定 utf8mb4（避免连接字符集漂移）" \
+  || bad "syncVhost 仍使用 utf8/未声明连接字符集"
+mysql_charset_ok=1
+for f in data/kangle/nodewww/webftp/framework/lib/mysqlDbProduct.lib.php \
+         data/kangle/nodewww/webftp/framework/api/restore.api.php \
+         data/kangle/nodewww/webftp/framework/api/backup.api.php \
+         data/kangle/nodewww/webftp/admin/control/backup.ctl.php; do
+  grep -Fq 'charset=utf8mb4' "$ROOT/$f" || mysql_charset_ok=0
+done
+[ "$mysql_charset_ok" -eq 1 ] \
+  && ok "全仓 MySQL PDO/mysqli 连接统一固定 utf8mb4（覆盖备份/恢复/建站）" \
+  || bad "仍有 MySQL 连接未固定 utf8mb4（gb18030 转义绕过风险）"
 
 grep -Fq '避免任何字段中的引号闭合 SQL' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
   && ok "syncVhost 用 PDO quote 包裹字符串字段" \
