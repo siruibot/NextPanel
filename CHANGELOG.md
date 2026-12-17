@@ -185,6 +185,18 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：新增 X-Client-IP/Client-IP 校验、Kubernetes 凭据/run/secrets/历史文件拦截与挑战页 noindex：
+  - Web 与 CDN 新增 `X-Client-IP`、`Client-IP` 客户端地址头校验（允许合法 IPv4/IPv6、
+    1-65535 端口、代理逗号列表与 `unknown`，缺头放行），防止伪造来源 IP 污染日志、
+    IP 白名单与限速键；CDN 聚合到已有 `xorig` 特性，保持 16 项边缘特性计数不变。
+  - Web/CDN `exploitPattern()` 新增 `/etc/kubernetes/(admin.conf|kubelet.conf|pki)`、
+    `/run/secrets/` 与 `.bash/.zsh/.mysql/.psql/.python_history` 敏感文件读取拦截。
+  - Web/CDN 暴露与路径规则新增 `.zsh_history`/`.python_history`/`.mysql_history`/
+    `.psql_history` 拦截，补齐多类 shell 与数据库客户端历史记录泄露面。
+  - 防 CC 挑战页新增 `X-Robots-Tag: noindex, nofollow`，避免验证页被搜索引擎收录。
+  - 安全页文案同步说明 X-Client-IP/Client-IP 校验与历史文件拦截。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 223 PASS、`security_preset_ext_test` 151 PASS、`security-test.sh` 110 PASS。
 - 安全保护：新增 Web Host 语法兜底校验、JSP EL/file 协议变体拦截与 mysql.user/pg_shadow/pg_authid 系统表拦截：
   - Web 预设在 `!sec_preset_deny` 新增 `secpreset_host_syntax_v1`：即使站点使用泛域名或
     未绑定域名而跳过 Host 白名单，仍校验 Host 语法（缺头放行），拒绝带路径、空白、

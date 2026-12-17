@@ -733,6 +733,34 @@ ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有�
 		&& preg_match($cdnHostRe, 'example.com evil') === 0
 		&& preg_match($cdnHostRe, 'example.com;x') === 0
 		&& preg_match($cdnHostRe, '//evil.com') === 0);
+	$cdnClientIpRules = array(
+		'secpreset_cdn_poison_xclientip_v1' => 'X-Client-IP',
+		'secpreset_cdn_poison_clientip_v1' => 'Client-IP',
+	);
+	$cdnClientIpOk = true;
+	foreach ($cdnClientIpRules as $chainName => $headerName) {
+		$chain = isset($edgeChains[$chainName]) ? $edgeChains[$chainName] : null;
+		$re = is_array($chain) && isset($chain['models']['acl_header#allow']['val'])
+			? '~' . $chain['models']['acl_header#allow']['val'] . '~i' : '';
+		if (!is_array($chain) || $chain['table'] !== '!sec_cdn_edge'
+			|| $chain['arr']['action'] !== 'deny'
+			|| !isset($chain['models']['acl_header#present'], $chain['models']['acl_header#allow'])
+			|| $chain['models']['acl_header#present']['header'] !== $headerName
+			|| intval($chain['models']['acl_header#present']['regex']) !== 1
+			|| $chain['models']['acl_header#present']['val'] !== '.*'
+			|| $chain['models']['acl_header#allow']['header'] !== $headerName
+			|| intval($chain['models']['acl_header#allow']['revers']) !== 1
+			|| $re === ''
+			|| preg_match($re, '203.0.113.10') !== 1
+			|| preg_match($re, '2001:db8::1') !== 1
+			|| preg_match($re, '203.0.113.10, 198.51.100.7') !== 1
+			|| preg_match($re, 'evil') !== 0
+			|| preg_match($re, '203.0.113.10;x') !== 0
+			|| preg_match($re, '203.0.113.10/path') !== 0) {
+			$cdnClientIpOk = false;
+		}
+	}
+	ext_check('CDN 边缘校验 X-Client-IP 与 Client-IP 地址列表污染（缺头放行）', $cdnClientIpOk);
 	$cdnPaths = isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 		? $edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'] : '';
 	$cdnPathsRe = $cdnPaths !== '' ? '~' . $cdnPaths . '~i' : '';
@@ -902,6 +930,13 @@ ext_check('CDN 边缘路径拦截 wp-config/configuration.php 与框架日志目
 	&& preg_match($cdnPathsRe, '/storage/logs/app-2026.txt') === 1
 	&& preg_match($cdnPathsRe, '/runtime/log/app.txt') === 1
 	&& preg_match($cdnPathsRe, '/normal/settings.php') === 0);
+ext_check('CDN 边缘路径拦截多类 shell/数据库历史文件',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/.zsh_history') === 1
+	&& preg_match($cdnPathsRe, '/.python_history') === 1
+	&& preg_match($cdnPathsRe, '/.mysql_history') === 1
+	&& preg_match($cdnPathsRe, '/.psql_history') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 	$cdnUpload = isset($edgeChains['secpreset_cdn_upload_v1']) ? $edgeChains['secpreset_cdn_upload_v1'] : null;
 	$cdnUploadFile = is_array($cdnUpload) && isset($cdnUpload['models']['mark_post_file']['filename'])
 		? strval($cdnUpload['models']['mark_post_file']['filename']) : '';
@@ -1238,6 +1273,14 @@ ext_check('CDN 漏洞利用规则同步覆盖 JSP EL pageContext 与 file://loca
 	&& preg_match($cdnExploitRe, 'file:///etc/passwd') === 1
 	&& preg_match($cdnExploitRe, 'file://example.com/a') === 0
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 Kubernetes 管理凭据/run/secrets 与 shell 历史文件',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '/etc/kubernetes/admin.conf') === 1
+	&& preg_match($cdnExploitRe, '/run/secrets/db_password') === 1
+	&& preg_match($cdnExploitRe, '/root/.bash_history') === 1
+	&& preg_match($cdnExploitRe, '/home/u/.zsh_history') === 1
+	&& preg_match($cdnExploitRe, '/home/u/.mysql_history') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1565,7 +1608,9 @@ ext_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Server �
 	&& strpos($tpl, 'storage/logs') !== false
 	&& strpos($tpl, 'COPY/MOVE') !== false
 	&& strpos($tpl, 'dynamic-proxy') !== false
-	&& strpos($tpl, 'Host 语法') !== false);
+	&& strpos($tpl, 'Host 语法') !== false
+	&& strpos($tpl, 'X-Client-IP') !== false
+	&& strpos($tpl, 'zsh_history') !== false);
 $bindApi = (string) @file_get_contents($web . '/framework/api/bind.api.php');
 ext_check('BIND 生成器接入预设渲染与在线应用（含校验/重载）',
 	strpos($bindApi, 'public function renderNamedConf') !== false

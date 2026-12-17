@@ -639,6 +639,14 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'file:///etc/passwd') === 1
 		&& preg_match($exploitRe, 'file://example.com/a') === 0
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 Kubernetes 管理凭据/run/secrets 与 shell 历史文件',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/etc/kubernetes/admin.conf') === 1
+		&& preg_match($exploitRe, '/run/secrets/db_password') === 1
+		&& preg_match($exploitRe, '/root/.bash_history') === 1
+		&& preg_match($exploitRe, '/home/u/.zsh_history') === 1
+		&& preg_match($exploitRe, '/home/u/.mysql_history') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -653,6 +661,8 @@ if (class_exists('SecpresetAPI')) {
 	preset_check('防 CC 挑战页附加 Permissions-Policy 与 COOP 防能力滥用/跨源窗口',
 		strpos($api->challengeHtml(), 'Permissions-Policy: geolocation=()') !== false
 		&& strpos($api->challengeHtml(), 'Cross-Origin-Opener-Policy: same-origin-allow-popups') !== false);
+	preset_check('防 CC 挑战页禁止搜索引擎索引',
+		strpos($api->challengeHtml(), 'X-Robots-Tag: noindex, nofollow') !== false);
 	preset_check('动态静态资源白名单覆盖现代媒体字体',
 		strpos(SecpresetAPI::STATIC_EXTS, 'avif') !== false
 		&& strpos(SecpresetAPI::STATIC_EXTS, 'bmp') !== false
@@ -1130,6 +1140,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/storage/logs/app-2026.txt') === 1
 		&& preg_match($exposeRe, '/runtime/log/app.txt') === 1
 		&& preg_match($exposeRe, '/normal/settings.php') === 0);
+	preset_check('暴露拦截扩展多类 shell/数据库历史文件',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/.zsh_history') === 1
+		&& preg_match($exposeRe, '/.python_history') === 1
+		&& preg_match($exposeRe, '/.mysql_history') === 1
+		&& preg_match($exposeRe, '/.psql_history') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -1587,6 +1604,34 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($fwdRe, 'for=1.2.3.4/path') === 0
 		&& preg_match($fwdRe, 'for=1.2.3.4;eval{') === 0
 		&& preg_match($fwdRe, 'for=1.2.3.4%0d') === 0);
+	$clientIpRules = array(
+		'secpreset_poison_xclientip_v1' => 'X-Client-IP',
+		'secpreset_poison_clientip_v1' => 'Client-IP',
+	);
+	$clientIpOk = true;
+	foreach ($clientIpRules as $chainName => $headerName) {
+		$chain = isset($chains[$chainName]) ? $chains[$chainName] : null;
+		$re = is_array($chain) && isset($chain['models']['acl_header#allow']['val'])
+			? '~' . $chain['models']['acl_header#allow']['val'] . '~i' : '';
+		if (!is_array($chain) || $chain['table'] !== '!sec_preset_deny'
+			|| $chain['arr']['action'] !== 'deny'
+			|| !isset($chain['models']['acl_header#present'], $chain['models']['acl_header#allow'])
+			|| $chain['models']['acl_header#present']['header'] !== $headerName
+			|| intval($chain['models']['acl_header#present']['regex']) !== 1
+			|| $chain['models']['acl_header#present']['val'] !== '.*'
+			|| $chain['models']['acl_header#allow']['header'] !== $headerName
+			|| intval($chain['models']['acl_header#allow']['revers']) !== 1
+			|| $re === ''
+			|| preg_match($re, '203.0.113.10') !== 1
+			|| preg_match($re, '2001:db8::1') !== 1
+			|| preg_match($re, '203.0.113.10, 198.51.100.7') !== 1
+			|| preg_match($re, 'evil') !== 0
+			|| preg_match($re, '203.0.113.10;x') !== 0
+			|| preg_match($re, '203.0.113.10/path') !== 0) {
+			$clientIpOk = false;
+		}
+	}
+	preset_check('X-Client-IP 与 Client-IP 非法地址列表污染请求被拒绝（缺头放行）', $clientIpOk);
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -2179,7 +2224,9 @@ preset_check('安全页文案说明 X-Forwarded-Path/X-Real-IP/X-Forwarded-Serve
 	&& strpos($tpl, 'storage/logs') !== false
 	&& strpos($tpl, 'COPY/MOVE') !== false
 	&& strpos($tpl, 'dynamic-proxy') !== false
-	&& strpos($tpl, 'Host 语法') !== false);
+	&& strpos($tpl, 'Host 语法') !== false
+	&& strpos($tpl, 'X-Client-IP') !== false
+	&& strpos($tpl, 'zsh_history') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false

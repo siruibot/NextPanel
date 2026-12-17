@@ -66,6 +66,8 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
 	const CHAIN_POISON_XFF = 'secpreset_poison_xff_v1';
 	const CHAIN_POISON_FORWARDED = 'secpreset_poison_forwarded_v1';
+	const CHAIN_POISON_XCLIENTIP = 'secpreset_poison_xclientip_v1';
+	const CHAIN_POISON_CLIENTIP = 'secpreset_poison_clientip_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -157,7 +159,7 @@ class SecpresetAPI extends API
 	 */
 	public function challengeHtml()
 	{
-		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
+		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
 	}
 
 	/**
@@ -272,6 +274,9 @@ class SecpresetAPI extends API
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts|group)',
+			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
+			'(?:^|/)run/secrets/',
+			'\.(?:bash|zsh|mysql|psql|python)_history',
 			'win\.ini',
 			'WEB-INF/web\.xml',
 			'META-INF/context\.xml',
@@ -1371,7 +1376,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php|configuration\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php|configuration\.php|composer\.(?:json|lock|phar)|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump)|server-status|server-info|_profiler/phpinfo)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
 				'nc' => 1,
 			));
 
@@ -2431,6 +2436,62 @@ class SecpresetAPI extends API
 					}
 					else {
 						$poisonErrors[] = 'X-Forwarded-For 污染校验规则更新失败';
+					}
+				}
+			}
+
+			/* X-Client-IP / Client-IP 客户端地址头污染校验：部分框架/代理按这两个
+			 * 别名头判定来源 IP，仅允许合法 IPv4/IPv6（可带端口）、逗号列表与 unknown，
+			 * 拒绝任意字符串污染日志、IP 白名单与限速键。 */
+			$clientIpHeaders = array(
+				self::CHAIN_POISON_XCLIENTIP => 'X-Client-IP',
+				self::CHAIN_POISON_CLIENTIP => 'Client-IP',
+			);
+
+			if (empty($poisonErrors)) {
+				$cipOct = '(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])';
+				$cipIpv4 = $cipOct . '(?:\.' . $cipOct . '){3}';
+				$cipIpv6 = '(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}|\[[0-9A-Fa-f:]{2,39}\]';
+				$cipPort = '(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])';
+				$cipItem = '(?:unknown|(?:' . $cipIpv4 . '|' . $cipIpv6 . ')(?::' . $cipPort . ')?)';
+				$cipVal = '^' . $cipItem . '(?:[[:space:]]*,[[:space:]]*' . $cipItem . ')*$';
+
+				foreach ($clientIpHeaders as $chainName => $headerName) {
+					$cipArr = array('action' => 'deny', 'name' => $chainName);
+					$cipModels = array(
+						'acl_header#present' => array(
+							'header' => $headerName,
+							'regex' => 1,
+							'nc' => 1,
+							'val' => '.*',
+						),
+						'acl_header#allow' => array(
+							'header' => $headerName,
+							'revers' => 1,
+							'regex' => 1,
+							'nc' => 1,
+							'val' => $cipVal,
+						),
+					);
+					$cipExists = $access->findChain(self::TABLE_DENY, $chainName);
+
+					if (!$cipExists) {
+						if ($access->addChain(self::TABLE_DENY, $cipArr, $cipModels)) {
+							$poisonAdded = true;
+						}
+						else {
+							$poisonErrors[] = $headerName . ' 污染校验规则写入失败';
+							break;
+						}
+					}
+					else if ($needRefresh) {
+						if ($access->editChain(self::TABLE_DENY, $cipArr, $cipModels)) {
+							$poisonAdded = true;
+						}
+						else {
+							$poisonErrors[] = $headerName . ' 污染校验规则更新失败';
+							break;
+						}
 					}
 				}
 			}
