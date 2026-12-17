@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：拦截 PURGE/BAN 与 X-Forwarded-Method，扩展备份归档/隐私策略/反序列化与 TTY 硬化：
+  - Web/CDN 危险方法拦截新增 `PURGE`/`BAN`（缓存管理/清除方法），CDN 聚合到已有 `trace`
+    特性，保持 16 项边缘特性计数不变；Web/CDN 新增拒绝 `X-Forwarded-Method` 方法覆盖污染头。
+  - Web 备份链与 CDN 边缘路径扩展拦截 `.dump`/`.db`、压缩数据库导出（含
+    `tar.gz`/`tar.bz2`/`tar.xz`/`bz2`/`xz`）及 `backup.zip`/`www.tar.gz` 等常见整站归档。
+  - Web/CDN 响应链、防 CC 挑战页与面板基础响应头扩展 `Permissions-Policy`，新增禁用
+    `interest-cohort`/`browsing-topics`/`attribution-reporting`/`join-ad-interest-group`/
+    `run-ad-auction`/`private-state-token-issuance`/`private-state-token-redemption` 等隐私
+    追踪与广告归因能力。
+  - Web/CDN `exploitPattern()` 新增 `/etc/gshadow`、`/etc/passwd-`、Docker/containerd
+    配置、`/etc/cron.*/`、Nginx/Apache 访问日志、`/proc/kallsyms|modules|keys|kcore` 与
+    Windows drivers hosts 敏感路径；新增 `unserialize($_...)`、`eval/assert(base64_decode(...))`、
+    FreeMarker `<#assign/include/...>` 与 JSP `<%` 指令注入，以及 `JtaTransactionManager`/
+    `UnicastRemoteObject`/`PropertysetItem` 反序列化 gadget 识别。
+  - 宿主严格基线新增 `dev.tty.ldisc_autoload = 0` 与 `dev.tty.legacy_tiocsti = 0`，降低
+    TTY line discipline 自动加载与 TIOCSTI 终端会话劫持面；安全体检新增 SSH `MaxSessions`
+    审计与 `ssh_max_sessions` JSON 字段。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 279 PASS、`security_preset_ext_test` 189 PASS、
+    `security-test.sh` 131 PASS。
 - 安全保护：扩展配置/容器敏感路径与动态 Webshell 拦截，加固 Host 语法/缓存拓扑头/CDN 漏洞扫描：
   - Web/CDN `exploitPattern()` 新增 `/etc/ssh/sshd_config`、`/etc/nginx/nginx.conf`、
     `/etc/apache2/apache2.conf`、`/etc/mysql/debian.cnf`、`/etc/redis/redis.conf`、

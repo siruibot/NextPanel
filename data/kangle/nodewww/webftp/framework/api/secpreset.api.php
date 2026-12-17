@@ -66,6 +66,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDUI = 'secpreset_poison_xfwdui_v1';
 	const CHAIN_POISON_XENVOYORIG = 'secpreset_poison_xenvoyorig_v1';
 	const CHAIN_POISON_XORIGREQURI = 'secpreset_poison_xorigrequri_v1';
+	const CHAIN_POISON_XFWDMETHOD = 'secpreset_poison_xfwdmethod_v1';
 	const CHAIN_POISON_XFWDPATH = 'secpreset_poison_xfwdpath_v1';
 	const CHAIN_POISON_XREALIP = 'secpreset_poison_xrealip_v1';
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
@@ -141,7 +142,7 @@ class SecpresetAPI extends API
 				'sensitive' => array('vcs', 'env', 'backup'),
 				'ip_rate' => array('request' => 600, 'second' => 10),
 				'param_guard' => array('max_count' => 128),
-				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL'),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider',
 			),
 			self::MODE_BALANCED => array(
@@ -152,7 +153,7 @@ class SecpresetAPI extends API
 				'sensitive' => array('vcs', 'env'),
 				'ip_rate' => array('request' => 1200, 'second' => 10),
 				'param_guard' => array('max_count' => 256),
-				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL'),
+				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider',
 			),
 		);
@@ -164,7 +165,7 @@ class SecpresetAPI extends API
 	 */
 	public function challengeHtml()
 	{
-		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nX-Permitted-Cross-Domain-Policies: none\r\nPermissions-Policy: geolocation=(), microphone=(), camera=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nX-DNS-Prefetch-Control: off\r\nOrigin-Agent-Cluster: ?1\r\nX-Download-Options: noopen\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
+		return "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: no-referrer\r\nX-Robots-Tag: noindex, nofollow\r\nX-Permitted-Cross-Domain-Policies: none\r\nPermissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=()\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nX-DNS-Prefetch-Control: off\r\nOrigin-Agent-Cluster: ?1\r\nX-Download-Options: noopen\r\nContent-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; object-src 'none'; frame-src 'none'; form-action 'none'\r\nConnection: keep-alive\r\nCache-Control: no-cache,no-store\r\n\r\n<html id='anticc_redirect'><body><script language='javascript'>{{revert:cbk_var}};cbk_defender_{{session_key}}=cbk_var;cbk_var='';window.location=cbk_defender_{{session_key}};</script></body></html>";
 	}
 
 	/**
@@ -286,6 +287,10 @@ class SecpresetAPI extends API
 			'(?:^|/)etc/ssl/private/',
 			'(?:^|/)etc/ssh/sshd_config',
 			'(?:^|/)etc/(?:nginx/nginx\.conf|apache2/apache2\.conf|httpd/conf/httpd\.conf|mysql/debian\.cnf|redis/redis\.conf|postgresql/(?:[^/]{1,32}/){0,3}pg_hba\.conf)',
+			'(?:^|/)etc/(?:gshadow|passwd-|shadow-)',
+			'(?:^|/)etc/(?:docker/daemon\.json|containerd/config\.toml)',
+			'(?:^|/)etc/cron\.(?:d|daily|hourly|weekly|monthly)/',
+			'(?:^|/)var/log/(?:nginx|apache2|httpd)/(?:access|error)\.log',
 			'(?:^|/)var/log/(?:auth\.log|secure|syslog)',
 			'\.ssh/config',
 			'(?:^|/)etc/kubernetes/(?:admin\.conf|kubelet\.conf|pki)',
@@ -344,6 +349,8 @@ class SecpresetAPI extends API
 			'(?:gopher|dict)://',
 			'(?:tftp|netdoc|telnet)://',
 			'jar:(?:https?|file):',
+			'\x3c#(?:assign|include|import|list|map|macro|nested)',
+			'\x3c%(?:[=!@-]|[[:space:]]|[A-Za-z_$])',
 			'\$\{[^}]{0,120}(?:lower:[a-z]|upper:[a-z]|::-j)',
 			'(?:ldap|ldaps|rmi|iiop|dns|nis)://',
 			'corbaname:',
@@ -360,7 +367,7 @@ class SecpresetAPI extends API
 			'(?:BeanComparator|LazyMap|ChainedTransformer|InvokerTransformer)',
 			'(?:AnnotationInvocationHandler|TiedMapEntry|MethodClosure)',
 			'(?:ConvertedClosure|SerializableTypeWrapper)',
-			'(?:BadAttributeValueExpException|SignedObject|ToStringBean|EqualsBean|PoolBackedDataSource|WrapperConnectionPoolDataSource)',
+			'(?:BadAttributeValueExpException|SignedObject|ToStringBean|EqualsBean|PoolBackedDataSource|WrapperConnectionPoolDataSource|JtaTransactionManager|UnicastRemoteObject|PropertysetItem)',
 			'(?:TypeConfuseDelegate|ObjectStateFormatter|TextFormattingRunProperties)',
 			'\x3cdynamic-proxy\x3e|\x3cjava\.util\.PriorityQueue[^\x3e]{0,80}\x3e',
 			'(?:__proto__|constructor[^a-z0-9]{0,4}prototype)',
@@ -370,7 +377,9 @@ class SecpresetAPI extends API
 			'proc/self/(?:mountinfo|cgroup)',
 			'proc/self/cwd',
 			'proc/net/(?:arp|route|tcp|udp|if_inet6)',
+			'proc/(?:kallsyms|modules|keys|kcore)',
 			'windows/system32/config/(?:sam|system|security)',
+			'windows/system32/drivers/etc/hosts',
 			'proc/version',
 			'sys/fs/cgroup',
 			'docker\.sock',
@@ -383,6 +392,8 @@ class SecpresetAPI extends API
 			'(?:include|include_once|require|require_once)[[:space:]]*\(?[[:space:]]*\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'(?:call_user_func|call_user_func_array)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE|SERVER)',
 			'(?:base64_decode|gzinflate|gzuncompress|str_rot13)[[:space:]]*\([^)]{0,80}\$_(?:GET|POST|REQUEST|COOKIE)',
+			'(?:unserialize)[[:space:]]*\([^)]{0,120}\$_(?:GET|POST|REQUEST|COOKIE)',
+			'(?:eval|assert)[[:space:]]*\([[:space:]]*(?:base64_decode|gzinflate|gzuncompress|str_rot13)[[:space:]]*\(',
 			'%80%0[45]%95',
 			'\.(?:php[0-9]?|phtml|phtm|pht|phps|phar|jsp|jspx|jspf|asp|aspx|cer|asa|cfm|cfc|cgi|pl|py|sh)(?:\x00|%00)',
 			'(?:^|/)(?:ba|z|k|da)?sh[[:space:]]+-c[[:space:]]',
@@ -1264,7 +1275,7 @@ class SecpresetAPI extends API
 		$denyRules = array(
 			'vcs' => array('chain' => self::CHAIN_VCS, 'feature' => 'vcs', 'path' => '(^|/)\\.git(/|$)|(^|/)\\.svn(/|$)|(^|/)\\.hg(/|$)|(^|/)\\.bzr(/|$)|(^|/)CVS(/|$)'),
 			'env' => array('chain' => self::CHAIN_ENV, 'feature' => 'env', 'path' => '(^|/)\\.env(\\.|$)'),
-			'backup' => array('chain' => self::CHAIN_BACKUP, 'feature' => 'backup', 'path' => '\\.(bak|old|orig|save|swp|swo|sql)$|\\x7e$|\\.(bak|old|orig|save|swp|sql)\\.(gz|zip|tar|tgz|rar|7z)$'),
+			'backup' => array('chain' => self::CHAIN_BACKUP, 'feature' => 'backup', 'path' => '\\.(bak|old|orig|save|swp|swo|sql|dump|db)$|\\x7e$|\\.(bak|old|orig|save|swp|sql|dump|db)\\.(gz|zip|tar|tgz|rar|7z|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz)$|(^|/)(backup|backups|dump|db|database|www|web|site|htdocs|public_html|wwwroot)[.](zip|tar|tgz|rar|7z|gz|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz)$'),
 		);
 		$enabledSensitive = isset($cfg['sensitive']) && is_array($cfg['sensitive']) ? $cfg['sensitive'] : array();
 
@@ -1697,7 +1708,7 @@ class SecpresetAPI extends API
 				foreach ($methods as $meth) {
 					$meth = strtoupper(trim(strval($meth)));
 
-					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL'), true)) {
+					if (!in_array($meth, array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'), true)) {
 						continue;
 					}
 
@@ -1952,6 +1963,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XORIGDOMAIN => 'X-Original-Domain',
 			self::CHAIN_POISON_XENVOYORIG => 'X-Envoy-Original-Path',
 			self::CHAIN_POISON_XORIGREQURI => 'X-Original-Request-URI',
+			self::CHAIN_POISON_XFWDMETHOD => 'X-Forwarded-Method',
 			self::CHAIN_POISON_XFWDUI => 'X-Forwarded-Uri',
 		);
 
@@ -2830,7 +2842,7 @@ class SecpresetAPI extends API
 			),
 			'mark_add_header#permissions' => array(
 				'attr' => 'Permissions-Policy',
-				'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()',
+				'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=()',
 				'force' => 0,
 			),
 			'mark_add_header#csp' => array(

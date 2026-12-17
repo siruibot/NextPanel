@@ -72,6 +72,9 @@ kernel.kexec_load_disabled = 1
 kernel.io_uring_disabled = 1
 # 禁止将进程 core dump 写入磁盘，降低崩溃现场凭据/密钥泄露与磁盘耗尽风险
 kernel.core_pattern = /dev/null
+# 禁止非特权 TTY line discipline 自动加载与旧版 TIOCSTI 注入，降低终端会话劫持面
+dev.tty.ldisc_autoload = 0
+dev.tty.legacy_tiocsti = 0
 
 # ── 进程调试 / 性能事件 / 空指针映射防提权与内存窃取 ──────────
 # 限制非特权进程 ptrace 仅可追踪子进程、禁止非特权 perf 事件采集、
@@ -462,7 +465,7 @@ security_status_json() {
   security_env_detect
   local strict="${SECURITY_STRICT:-$SEC_ENV_DEPLOYED}"
   [[ "$strict" == "1" ]] || strict=0
-  local bbr_eff=0 bbr_pers=0 warnings=() w jw="" f2b fw ssh_pw ssh_root ssh_empty ssh_user_env ssh_tunnel ssh_gateway ssh_x11 ssh_max_auth ssh_kbd ssh_agent ssh_hostbased ssh_ignore_rhosts risky=0
+  local bbr_eff=0 bbr_pers=0 warnings=() w jw="" f2b fw ssh_pw ssh_root ssh_empty ssh_user_env ssh_tunnel ssh_gateway ssh_x11 ssh_max_auth ssh_kbd ssh_agent ssh_hostbased ssh_ignore_rhosts ssh_max_sessions risky=0
   bbr_effective && bbr_eff=1
   bbr_persisted && bbr_pers=1
   f2b="$(security_fail2ban_state)"
@@ -479,6 +482,7 @@ security_status_json() {
   ssh_agent="$(security_ssh_value allowagentforwarding)"
   ssh_hostbased="$(security_ssh_value hostbasedauthentication)"
   ssh_ignore_rhosts="$(security_ssh_value ignorerhosts)"
+  ssh_max_sessions="$(security_ssh_value maxsessions)"
 
   [[ "$BBR_SUPPORTED" -ne 1 ]] && warnings+=("BBR 不可用：$BBR_REASON")
   [[ "$bbr_pers" -ne 1 && "$BBR_SUPPORTED" -eq 1 ]] && warnings+=("BBR 未持久化")
@@ -496,6 +500,9 @@ security_status_json() {
   [[ "$ssh_agent" == "yes" ]] && { warnings+=("SSH 开启 Agent 转发，建议关闭 AllowAgentForwarding"); risky=1; }
   [[ "$ssh_hostbased" == "yes" ]] && { warnings+=("SSH 开启 HostbasedAuthentication，建议关闭"); risky=1; }
   [[ "$ssh_ignore_rhosts" == "no" ]] && { warnings+=("SSH IgnoreRhosts 已关闭，建议设为 yes"); risky=1; }
+  if [[ "$ssh_max_sessions" =~ ^[0-9]+$ ]] && [[ "$ssh_max_sessions" -gt 10 ]]; then
+    warnings+=("SSH MaxSessions 过大，建议设为 10 或更低"); risky=1
+  fi
   [[ "$f2b" == "absent" ]] && warnings+=("未安装 fail2ban")
 
   # bash 4.2（CentOS 7）在 set -u 下对空数组展开 "${arr[@]}" 会报 unbound variable，
@@ -506,7 +513,7 @@ security_status_json() {
     done
   fi
 
-  printf '{"time":"%s","env":{"profile":"%s","virt":"%s","cloud":"%s","deployed":%s},"strict":%s,"bbr_supported":%s,"bbr_effective":%s,"bbr_persisted":%s,"cc":"%s","qdisc":"%s","kernel":"%s","virt":"%s","buffer_kb":%s,"sysctl_baseline":%s,"fail2ban":"%s","firewall":"%s","ssh_password_auth":"%s","ssh_root_login":"%s","ssh_empty_passwords":"%s","ssh_user_env":"%s","ssh_permit_tunnel":"%s","ssh_gateway_ports":"%s","ssh_x11_forwarding":"%s","ssh_max_auth_tries":"%s","ssh_kbd_interactive":"%s","ssh_agent_forwarding":"%s","ssh_hostbased_auth":"%s","ssh_ignore_rhosts":"%s","warnings":[%s]}\n' \
+  printf '{"time":"%s","env":{"profile":"%s","virt":"%s","cloud":"%s","deployed":%s},"strict":%s,"bbr_supported":%s,"bbr_effective":%s,"bbr_persisted":%s,"cc":"%s","qdisc":"%s","kernel":"%s","virt":"%s","buffer_kb":%s,"sysctl_baseline":%s,"fail2ban":"%s","firewall":"%s","ssh_password_auth":"%s","ssh_root_login":"%s","ssh_empty_passwords":"%s","ssh_user_env":"%s","ssh_permit_tunnel":"%s","ssh_gateway_ports":"%s","ssh_x11_forwarding":"%s","ssh_max_auth_tries":"%s","ssh_kbd_interactive":"%s","ssh_agent_forwarding":"%s","ssh_hostbased_auth":"%s","ssh_ignore_rhosts":"%s","ssh_max_sessions":"%s","warnings":[%s]}\n' \
     "$(date '+%Y-%m-%d %H:%M:%S')" \
     "$(json_escape "$SEC_ENV_PROFILE")" "$(json_escape "$SEC_ENV_VIRT")" "$(json_escape "$SEC_ENV_CLOUD")" \
     "$([[ "$SEC_ENV_DEPLOYED" -eq 1 ]] && echo true || echo false)" \
@@ -529,6 +536,7 @@ security_status_json() {
     "$(json_escape "${ssh_agent:-unknown}")" \
     "$(json_escape "${ssh_hostbased:-unknown}")" \
     "$(json_escape "${ssh_ignore_rhosts:-unknown}")" \
+    "$(json_escape "${ssh_max_sessions:-unknown}")" \
     "$jw"
   # 与文本体检保持同一退出码契约：监控用 --json 轮询时同样能在 SSH 风险时拿到 1，
   # 历史实现恒返回 0，等于任何告警都不会触发。
@@ -547,7 +555,7 @@ security_status() {
   security_env_detect
   local strict="${SECURITY_STRICT:-$SEC_ENV_DEPLOYED}"
   [[ "$strict" == "1" ]] || strict=0
-  local f2b fw ssh_pw ssh_root ssh_empty ssh_user_env ssh_tunnel ssh_gateway ssh_x11 ssh_max_auth ssh_kbd ssh_agent ssh_hostbased ssh_ignore_rhosts bbr_note
+  local f2b fw ssh_pw ssh_root ssh_empty ssh_user_env ssh_tunnel ssh_gateway ssh_x11 ssh_max_auth ssh_kbd ssh_agent ssh_hostbased ssh_ignore_rhosts ssh_max_sessions bbr_note
   bbr_note="不可用（$BBR_REASON）"
   [[ "$BBR_SUPPORTED" -eq 1 ]] && bbr_note="支持"
   f2b="$(security_fail2ban_state)"
@@ -564,6 +572,7 @@ security_status() {
   ssh_agent="$(security_ssh_value allowagentforwarding)"
   ssh_hostbased="$(security_ssh_value hostbasedauthentication)"
   ssh_ignore_rhosts="$(security_ssh_value ignorerhosts)"
+  ssh_max_sessions="$(security_ssh_value maxsessions)"
 
   echo "NextPanel 服务器安全体检"
   echo "  运行环境     : ${SEC_ENV_PROFILE}（虚拟化=${SEC_ENV_VIRT} 云厂商=${SEC_ENV_CLOUD} 已部署=${SEC_ENV_DEPLOYED}）严格模式=$strict"
@@ -572,7 +581,7 @@ security_status() {
   echo "  当前网络参数 : congestion=${BBR_CC_CURRENT:-unknown} qdisc=${BBR_QDISC_CURRENT:-unknown}  缓冲=${BBR_BUFFER_KB}KB"
   echo "  fail2ban     : $f2b"
   echo "  防火墙       : $fw"
-  echo "  SSH 密码登录 : ${ssh_pw:-unknown}    root 登录: ${ssh_root:-unknown}    空密码登录: ${ssh_empty:-unknown}    用户环境: ${ssh_user_env:-unknown}    隧道转发: ${ssh_tunnel:-unknown}    GatewayPorts: ${ssh_gateway:-unknown}    X11转发: ${ssh_x11:-unknown}    MaxAuthTries: ${ssh_max_auth:-unknown}    键盘交互认证: ${ssh_kbd:-unknown}    Agent转发: ${ssh_agent:-unknown}    HostbasedAuth: ${ssh_hostbased:-unknown}    IgnoreRhosts: ${ssh_ignore_rhosts:-unknown}"
+  echo "  SSH 密码登录 : ${ssh_pw:-unknown}    root 登录: ${ssh_root:-unknown}    空密码登录: ${ssh_empty:-unknown}    用户环境: ${ssh_user_env:-unknown}    隧道转发: ${ssh_tunnel:-unknown}    GatewayPorts: ${ssh_gateway:-unknown}    X11转发: ${ssh_x11:-unknown}    MaxAuthTries: ${ssh_max_auth:-unknown}    键盘交互认证: ${ssh_kbd:-unknown}    Agent转发: ${ssh_agent:-unknown}    HostbasedAuth: ${ssh_hostbased:-unknown}    IgnoreRhosts: ${ssh_ignore_rhosts:-unknown}    MaxSessions: ${ssh_max_sessions:-unknown}"
 
   local risky=0
   [[ "$ssh_pw" == "yes" ]] && { warn "SSH 密码登录开启，建议改用密钥登录。"; risky=1; }
@@ -589,6 +598,9 @@ security_status() {
   [[ "$ssh_agent" == "yes" ]] && { warn "SSH 开启 Agent 转发，建议关闭 AllowAgentForwarding。"; risky=1; }
   [[ "$ssh_hostbased" == "yes" ]] && { warn "SSH 开启 HostbasedAuthentication，建议关闭。"; risky=1; }
   [[ "$ssh_ignore_rhosts" == "no" ]] && { warn "SSH IgnoreRhosts 已关闭，建议设为 yes。"; risky=1; }
+  if [[ "$ssh_max_sessions" =~ ^[0-9]+$ ]] && [[ "$ssh_max_sessions" -gt 10 ]]; then
+    warn "SSH MaxSessions 过大，建议设为 10 或更低。"; risky=1
+  fi
   [[ "$BBR_SUPPORTED" -eq 1 ]] && ! bbr_effective && { info "BBR 可用但未启用：./security.sh --bbr"; }
   [[ "$f2b" == "absent" ]] && info "未安装 fail2ban：./security.sh --apply"
 

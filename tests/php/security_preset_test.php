@@ -772,6 +772,33 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, 'netdoc://fileserver/share') === 1
 		&& preg_match($exploitRe, 'telnet://evil.example/') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 unserialize/eval(base64_decode) 与 FreeMarker/JSP 指令注入',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'unserialize($_GET[x])') === 1
+		&& preg_match($exploitRe, 'unserialize($_COOKIE[x])') === 1
+		&& preg_match($exploitRe, "eval(base64_decode('c3lzdGVtKCdpZCcpOw=='))") === 1
+		&& preg_match($exploitRe, '<#assign x="freemarker.template.utility.Execute">') === 1
+		&& preg_match($exploitRe, '<#include "x">') === 1
+		&& preg_match($exploitRe, '<% Runtime.getRuntime() %>') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 JtaTransactionManager/UnicastRemoteObject/PropertysetItem 反序列化 gadget',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'JtaTransactionManager') === 1
+		&& preg_match($exploitRe, 'UnicastRemoteObject') === 1
+		&& preg_match($exploitRe, 'PropertysetItem') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 gshadow/cron/docker/日志与内核 proc 敏感文件',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/etc/gshadow') === 1
+		&& preg_match($exploitRe, '/etc/passwd-') === 1
+		&& preg_match($exploitRe, '/etc/docker/daemon.json') === 1
+		&& preg_match($exploitRe, '/etc/containerd/config.toml') === 1
+		&& preg_match($exploitRe, '/etc/cron.d/backdoor') === 1
+		&& preg_match($exploitRe, '/var/log/nginx/access.log') === 1
+		&& preg_match($exploitRe, '/proc/kallsyms') === 1
+		&& preg_match($exploitRe, '/proc/modules') === 1
+		&& preg_match($exploitRe, 'C:/Windows/System32/drivers/etc/hosts') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -787,6 +814,10 @@ if (class_exists('SecpresetAPI')) {
 		strpos($api->challengeHtml(), 'Permissions-Policy: geolocation=()') !== false
 		&& strpos($api->challengeHtml(), 'Cross-Origin-Opener-Policy: same-origin-allow-popups') !== false
 		&& strpos($api->challengeHtml(), 'X-Permitted-Cross-Domain-Policies: none') !== false);
+	preset_check('防 CC 挑战页 Permissions-Policy 同步禁用隐私追踪/归因能力',
+		strpos($api->challengeHtml(), 'interest-cohort=()') !== false
+		&& strpos($api->challengeHtml(), 'browsing-topics=()') !== false
+		&& strpos($api->challengeHtml(), 'private-state-token-issuance=()') !== false);
 	preset_check('防 CC 挑战页禁止搜索引擎索引',
 		strpos($api->challengeHtml(), 'X-Robots-Tag: noindex, nofollow') !== false);
 	preset_check('防 CC 挑战页补充 DNS 预取/源隔离/下载隔离与 CSP 表单/插件/框架限制',
@@ -1069,6 +1100,15 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match('~' . $backupPath . '~i', '/db.sql.gz') === 1
 		&& preg_match('~' . $backupPath . '~i', '/db.bak.zip') === 1
 		&& preg_match('~' . $backupPath . '~i', '/report.pdf') === 0);
+	preset_check('备份拦截扩展 .dump/压缩数据库导出与常见整站归档',
+		$backupPath !== ''
+		&& preg_match('~' . $backupPath . '~i', '/db.dump') === 1
+		&& preg_match('~' . $backupPath . '~i', '/db.dump.zip') === 1
+		&& preg_match('~' . $backupPath . '~i', '/dump.sql.tar.gz') === 1
+		&& preg_match('~' . $backupPath . '~i', '/backup.zip') === 1
+		&& preg_match('~' . $backupPath . '~i', '/www.tar.gz') === 1
+		&& preg_match('~' . $backupPath . '~i', '/site.7z') === 1
+		&& preg_match('~' . $backupPath . '~i', '/normal/archive.zip') === 0);
 	$pathGuard = isset($chains['secpreset_path_guard_v1']) ? $chains['secpreset_path_guard_v1'] : null;
 	$pathGuardPath = is_array($pathGuard) && isset($pathGuard['models']['acl_reg_path']['path'])
 		? strval($pathGuard['models']['acl_reg_path']['path']) : '';
@@ -1463,6 +1503,12 @@ if (class_exists('SecpresetAPI')) {
 		&& $chains['secpreset_method_report_v1']['models']['acl_meth']['meth'] === 'REPORT'
 		&& $chains['secpreset_method_search_v1']['models']['acl_meth']['meth'] === 'SEARCH'
 		&& $chains['secpreset_method_acl_v1']['models']['acl_meth']['meth'] === 'ACL');
+	preset_check('缓存管理方法 PURGE/BAN 同样写入 deny 链',
+		isset($chains['secpreset_method_purge_v1'], $chains['secpreset_method_ban_v1'])
+		&& $chains['secpreset_method_purge_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_method_purge_v1']['models']['acl_meth']['meth'] === 'PURGE'
+		&& $chains['secpreset_method_ban_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_method_ban_v1']['models']['acl_meth']['meth'] === 'BAN');
 
 	/* 新增：扫描器 User-Agent 拒绝 */
 	$scanChain = isset($chains['secpreset_scanner_v1']) ? $chains['secpreset_scanner_v1'] : null;
@@ -1889,6 +1935,14 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['regex']) === 1
 		&& intval($chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['nc']) === 1
 		&& $chains['secpreset_poison_xorigrequri_v1']['models']['acl_header']['val'] === '.*');
+	preset_check('X-Forwarded-Method 方法覆盖污染头被拒绝',
+		isset($chains['secpreset_poison_xfwdmethod_v1'])
+		&& $chains['secpreset_poison_xfwdmethod_v1']['table'] === '!sec_preset_deny'
+		&& $chains['secpreset_poison_xfwdmethod_v1']['arr']['action'] === 'deny'
+		&& $chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['header'] === 'X-Forwarded-Method'
+		&& intval($chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['regex']) === 1
+		&& intval($chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['nc']) === 1
+		&& $chains['secpreset_poison_xfwdmethod_v1']['models']['acl_header']['val'] === '.*');
 	$cacheGuard = null;
 	foreach ($GLOBALS['pf_calls'] as $call) {
 		if ($call['method'] === 'addChain' && $call['args'][0] === 'BEGIN'
@@ -1978,6 +2032,16 @@ if (class_exists('SecpresetAPI')) {
 		&& $hardChain['models']['mark_add_header#permissions']['attr'] === 'Permissions-Policy'
 		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'geolocation=()') !== false
 		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'camera=()') !== false
+		&& intval($hardChain['models']['mark_add_header#permissions']['force']) === 0);
+	preset_check('响应链 Permissions-Policy 扩展禁用兴趣话题/归因/广告竞价与隐私令牌能力',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_add_header#permissions'])
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'interest-cohort=()') !== false
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'browsing-topics=()') !== false
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'attribution-reporting=()') !== false
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'join-ad-interest-group=()') !== false
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'run-ad-auction=()') !== false
+		&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'private-state-token-issuance=()') !== false
 		&& intval($hardChain['models']['mark_add_header#permissions']['force']) === 0);
 	preset_check('响应链补充 CSP frame-ancestors 防点击劫持与页面嵌套劫持',
 		is_array($hardChain)
@@ -2556,6 +2620,13 @@ preset_check('安全页文案说明 X-Envoy-Original-Path/X-Original-Request-URI
 	&& strpos($tpl, 'actuator/gateway') !== false
 	&& strpos($tpl, 'BadAttributeValueExpException') !== false
 	&& strpos($tpl, 'tftp://') !== false);
+preset_check('安全页文案说明 PURGE/BAN/X-Forwarded-Method/interest-cohort/备份归档与新反序列化拦截',
+	strpos($tpl, 'PURGE/BAN') !== false
+	&& strpos($tpl, 'X-Forwarded-Method') !== false
+	&& strpos($tpl, 'interest-cohort=()') !== false
+	&& strpos($tpl, 'backup.zip') !== false
+	&& strpos($tpl, 'unserialize') !== false
+	&& strpos($tpl, 'JtaTransactionManager') !== false);
 $vhostApi = (string) @file_get_contents($web . '/framework/api/vhost.api.php');
 preset_check('建站成功后按预设自动套用（失败不阻断建站）',
 	strpos($vhostApi, "'secpreset', 'applyForNewVhost'") !== false
@@ -2620,6 +2691,12 @@ preset_check('宿主严格基线补充共享介质重定向/免费 ARP 接受与
 	&& strpos($libSecurity, 'net.ipv4.conf.default.arp_accept = 0') !== false
 	&& strpos($libSecurity, 'net.ipv6.conf.all.log_martians = 1') !== false
 	&& strpos($libSecurity, 'net.ipv6.conf.default.log_martians = 1') !== false);
+preset_check('宿主严格基线禁用 TTY line discipline 自动加载与旧版 TIOCSTI 注入',
+	strpos($libSecurity, 'dev.tty.ldisc_autoload = 0') !== false
+	&& strpos($libSecurity, 'dev.tty.legacy_tiocsti = 0') !== false);
+preset_check('宿主安全体检审计 SSH MaxSessions 过大风险',
+	strpos($libSecurity, 'maxsessions') !== false
+	&& strpos($libSecurity, 'SSH MaxSessions') !== false);
 $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);

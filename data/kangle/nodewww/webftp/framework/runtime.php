@@ -3842,7 +3842,7 @@ if (PHP_SAPI !== 'cli' && !headers_sent()) {
 	   面板全部表单均为同站提交、无 <base>/<object>/<iframe>，故不影响现有功能。 */
 	header("Content-Security-Policy: frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-src 'none'");
 	header('Referrer-Policy: same-origin');
-	header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=()');
+	header('Permissions-Policy: geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=()');
 	header('Cross-Origin-Opener-Policy: same-origin-allow-popups');
 	header('X-DNS-Prefetch-Control: off');
 	header('Origin-Agent-Cluster: ?1');

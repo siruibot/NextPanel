@@ -114,6 +114,7 @@ for needle in "net.ipv4.conf.all.secure_redirects = 0" "net.ipv4.conf.default.se
               "net.ipv4.conf.all.shared_media = 0" "net.ipv4.conf.default.shared_media = 0" \
               "net.ipv4.conf.all.arp_accept = 0" "net.ipv4.conf.default.arp_accept = 0" \
               "net.ipv6.conf.all.log_martians = 1" "net.ipv6.conf.default.log_martians = 1" \
+              "dev.tty.ldisc_autoload = 0" "dev.tty.legacy_tiocsti = 0" \
               "kernel.sysrq = 0" "kernel.kexec_load_disabled = 1" \
               "kernel.io_uring_disabled = 1" "kernel.core_pattern = /dev/null"; do
   [[ "$sec_strict" == *"$needle"* ]] && ok "严格 DDoS/CC 网络基线包含: $needle" || bad "严格 DDoS/CC 网络基线缺少: $needle"
@@ -191,6 +192,10 @@ has lib/security.sh 'ignorerhosts' \
   && ok "安全体检审计 SSH IgnoreRhosts 风险" || bad "未审计 SSH IgnoreRhosts"
 has lib/security.sh 'SSH IgnoreRhosts 已关闭' \
   && ok "IgnoreRhosts 关闭风险有明确告警" || bad "IgnoreRhosts 风险告警缺失"
+has lib/security.sh 'maxsessions' \
+  && ok "安全体检审计 SSH MaxSessions 风险" || bad "未审计 SSH MaxSessions"
+has lib/security.sh 'SSH MaxSessions' \
+  && ok "MaxSessions 过大风险有明确告警" || bad "MaxSessions 风险告警缺失"
 
 # ── status 只读 & JSON 结构 ───────────────────────────────
 out="$("$ROOT/security.sh" --check --json 2>/dev/null)"
@@ -204,7 +209,7 @@ if command -v python3 >/dev/null 2>&1; then
   if python3 - "$out" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
-for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding", "ssh_max_auth_tries", "ssh_kbd_interactive", "ssh_agent_forwarding", "ssh_hostbased_auth", "ssh_ignore_rhosts"):
+for k in ("env", "strict", "bbr_supported", "cc", "qdisc", "kernel", "sysctl_baseline", "fail2ban", "firewall", "warnings", "ssh_empty_passwords", "ssh_user_env", "ssh_permit_tunnel", "ssh_gateway_ports", "ssh_x11_forwarding", "ssh_max_auth_tries", "ssh_kbd_interactive", "ssh_agent_forwarding", "ssh_hostbased_auth", "ssh_ignore_rhosts", "ssh_max_sessions"):
     assert k in d, k
 assert isinstance(d["warnings"], list)
 assert isinstance(d["strict"], bool)

@@ -4299,6 +4299,8 @@ has data/kangle/nodewww/webftp/framework/runtime.php 'Permissions-Policy' \
   && ok "面板下发 Permissions-Policy" || bad "面板缺 Permissions-Policy"
 has data/kangle/nodewww/webftp/framework/runtime.php 'payment=(), usb=()' \
   && ok "Permissions-Policy 扩展禁用支付/USB 等敏感能力" || bad "Permissions-Policy 未扩展禁用支付/USB"
+has data/kangle/nodewww/webftp/framework/runtime.php 'interest-cohort=()' \
+  && ok "Permissions-Policy 扩展禁用兴趣话题追踪" || bad "Permissions-Policy 未禁用兴趣话题追踪"
 has data/kangle/nodewww/webftp/framework/runtime.php 'Cross-Origin-Opener-Policy: same-origin-allow-popups' \
   && ok "面板下发 Cross-Origin-Opener-Policy 防跨源窗口劫持" || bad "面板缺少 Cross-Origin-Opener-Policy"
 
