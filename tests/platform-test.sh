@@ -511,8 +511,10 @@ else
 fi
 has tools/php-security-sync.sh '8.2.37' && has tools/php-security-sync.sh '8.6.1' \
   && has tools/php-security-sync.sh '--apply' && has tools/php-security-sync.sh 'up -d --no-deps' \
-  && ok "PHP 官方安全版本审计/自动同步工具存在" \
-  || bad "缺 PHP 官方安全版本审计/自动同步工具"
+  && has tools/php-security-sync.sh 'php.net/releases/index.php?json&version=' \
+  && has tools/php-security-sync.sh 'NP_PHP_SECURITY_SYNC_OFFLINE' \
+  && ok "PHP 官方安全版本审计/自动同步工具（在线跟随 php.net 最新分支版本）存在" \
+  || bad "缺 PHP 官方安全版本审计/自动同步工具或未在线跟随最新版本"
 if [[ -x "$ROOT/tools/php-security-sync.sh" ]]; then
   "$ROOT/tools/php-security-sync.sh" --selftest >/dev/null 2>&1 \
     && ok "PHP 安全版本比较与基线表自检通过" \

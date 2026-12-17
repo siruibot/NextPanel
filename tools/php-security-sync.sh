@@ -19,6 +19,7 @@
 # 环境变量：
 #   NP_DOCKER_BIN=docker             指定 docker 可执行文件（容器/测试环境）
 #   NP_PHP_SECURITY_SYNC_DRY_RUN=1   --apply 时仅打印将重建的服务，不执行
+#   NP_PHP_SECURITY_SYNC_OFFLINE=1   不查询 php.net，仅按内置安全基线表判断
 #
 # shellcheck shell=bash
 set -uo pipefail
@@ -45,6 +46,7 @@ usage() {
 环境变量:
   NP_DOCKER_BIN=docker             指定 docker 可执行文件
   NP_PHP_SECURITY_SYNC_DRY_RUN=1   --apply 时仅打印将重建的服务
+  NP_PHP_SECURITY_SYNC_OFFLINE=1   不查询 php.net，仅按内置安全基线判断
 EOF
 }
 
@@ -114,7 +116,51 @@ EOL     <8.2（含主容器内置 PHP 7.4.33：官方不再提供安全修复，
 重点修复：CVE-2026-151070 MySQL gb18030 转义绕过 SQLi、CVE-2026-128988 shell
 多字节转义绕过、CVE-2026-129289 FPM 请求走私、CVE-2026-129292 FPM 状态页 XSS、
 CVE-2026-115560/126714 会话反序列化、CVE-2026-109618/109619 PHP2Shell 等。
+自动同步目标：在线查询 https://www.php.net/releases/index.php?json&version=<branch>
+获取该分支最新官方版本，取「最新版本/内置安全基线」较高者；网络不可达或
+NP_PHP_SECURITY_SYNC_OFFLINE=1 时回落到上表安全基线。
 EOF
+}
+
+# 从 php.net release JSON 提取版本号（纯字符串解析，不依赖 jq/python）。
+extract_latest_version() {
+  local body="${1:-}" ver
+  ver="$(printf '%s' "$body" | tr -d '\n' | sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([0-9][0-9.]*\)".*/\1/p')"
+  [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s' "$ver"
+}
+
+fetch_latest_version() {
+  local branch="$1" body=""
+  if command -v curl >/dev/null 2>&1; then
+    body="$(curl -fsSL --connect-timeout 5 --max-time 15 \
+      "https://www.php.net/releases/index.php?json&version=${branch}" 2>/dev/null || true)"
+  elif command -v wget >/dev/null 2>&1; then
+    body="$(wget -qO- --timeout=15 \
+      "https://www.php.net/releases/index.php?json&version=${branch}" 2>/dev/null || true)"
+  else
+    return 1
+  fi
+  extract_latest_version "$body"
+}
+
+declare -A LATEST_CACHE=()
+# 目标版本 = max(内置安全基线, php.net 该分支最新官方版本)；首次查询后缓存。
+target_version_for_branch() {
+  local branch="$1" min latest=""
+  min="$(min_for_branch "$branch")" || return 1
+  if [[ -n "${LATEST_CACHE[$branch]:-}" ]]; then
+    printf '%s' "${LATEST_CACHE[$branch]}"
+    return 0
+  fi
+  if [[ "${NP_PHP_SECURITY_SYNC_OFFLINE:-0}" != "1" ]]; then
+    latest="$(fetch_latest_version "$branch" || true)"
+  fi
+  if [[ -n "$latest" ]] && version_ge "$latest" "$min" && [[ "$(branch_of "$latest" 2>/dev/null || true)" == "$branch" ]]; then
+    min="$latest"
+  fi
+  LATEST_CACHE[$branch]="$min"
+  printf '%s' "$min"
 }
 
 selftest() {
@@ -133,6 +179,14 @@ selftest() {
   fi
   if [[ "$(branch_of 8.4.29)" != "8.4" ]]; then
     err "branch_of 解析异常"
+    fail=1
+  fi
+  if [[ "$(extract_latest_version '{"version":"8.4.30","tags":["security"]}' 2>/dev/null || true)" != "8.4.30" ]]; then
+    err "php.net release JSON 版本解析异常"
+    fail=1
+  fi
+  if extract_latest_version '{"version":"evil;8.4.30"}' >/dev/null 2>&1; then
+    err "php.net release JSON 解析未拒绝非法版本号"
     fail=1
   fi
   [[ "$fail" -eq 0 ]] && log "selftest ok"
@@ -191,10 +245,12 @@ scan_containers() {
       EOL_RUNTIMES+=("$name")
       continue
     fi
+    # 在线跟随 php.net 该分支最新版本；离线/网络失败则用内置安全基线。
+    min="$(target_version_for_branch "$branch" 2>/dev/null || printf '%s' "$min")"
     if version_ge "$ver" "$min"; then
-      log "[OK] $name PHP $ver >= 安全基线 $min"
+      log "[OK] $name PHP $ver >= 目标版本 $min"
     else
-      warn "[OUTDATED] $name PHP $ver < 安全基线 $min"
+      warn "[OUTDATED] $name PHP $ver < 目标版本 $min（官方安全基线/最新发布）"
       OUTDATED+=("$name")
     fi
   done < <(list_containers)
@@ -243,7 +299,7 @@ apply_updates() {
       service="${name#phpfpm-}"
       ver="$(container_php_version "$name")"
       branch="$(branch_of "$ver" || true)"
-      min="$(min_for_branch "$branch" 2>/dev/null || true)"
+      min="$(target_version_for_branch "$branch" 2>/dev/null || true)"
       if [[ -z "$min" ]]; then
         warn "[SKIP] $name PHP $ver 不受支持，无法自动升级"
         rc=2

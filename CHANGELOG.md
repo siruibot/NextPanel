@@ -191,7 +191,10 @@
     CVE-2026-129289 FPM 请求走私等与 2026-10-21 的 CVE-2026-109618/109619
     PHP2Shell）；`--check` 审计运行中的 `nextpanel` 与 `phpfpm-phpXX` 容器，
     `--apply` 对低于基线的受支持分支执行 `docker compose build --pull` +
-    `up -d --no-deps` 自动重建，`--policy`/`--selftest` 供策略展示与离线自检。
+    `up -d --no-deps` 自动重建；在线查询 php.net `releases/index.php?json&version=<branch>`
+    跟随该分支最新官方版本（取「官方最新/安全基线」较高者），网络不可达或
+    `NP_PHP_SECURITY_SYNC_OFFLINE=1` 时回落内置基线表；`--policy`/`--selftest`
+    供策略展示与离线自检。
   - 默认全自动同步：`np-auto-update.sh` 每次运行（包括仓库代码已最新）默认调用
     `tools/php-security-sync.sh --apply`，`PHP_SECURITY_SYNC=1` 为默认值，
     `PHP_SECURITY_SYNC=0` 可关闭；重建失败只告警不阻断仓库更新，旧容器保持服务。
