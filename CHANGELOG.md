@@ -185,6 +185,16 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展系统变量/容器路径拦截、.gitconfig/known_hosts 暴露与 OAC 响应头：
+  - Web `sqlPattern()` 新增 `@@sql_mode`/`@@version_compile_os`/`@@tmpdir`/`@@port`
+    系统变量探测拦截。
+  - Web/CDN `exploitPattern()` 新增 `/etc/resolv.conf`、`/etc/hostname`、`/proc/version`
+    与 `/sys/fs/cgroup` 敏感文件/容器路径读取拦截。
+  - Web/CDN 暴露与路径规则新增 `.gitconfig`、`known_hosts` 拦截。
+  - Web/CDN 响应链补充 `Origin-Agent-Cluster: ?1` 与 `X-Download-Options: noopen`
+    （`force=0`），增强源隔离与下载安全。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 252 PASS、`security_preset_ext_test` 169 PASS、`security-test.sh` 113 PASS。
 - 安全保护：拒绝 X-Forwarded-Uri，拦截 Python/Node 命令执行与 Django 配置暴露：
   - Web 与 CDN 新增 `X-Forwarded-Uri` 路径覆盖污染头拒绝；CDN 聚合到已有 `xorig`
     特性，保持 16 项边缘特性计数不变。

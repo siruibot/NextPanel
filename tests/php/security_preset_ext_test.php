@@ -984,6 +984,11 @@ ext_check('CDN 边缘路径拦截 Django settings.py/local_settings.py',
 	&& preg_match($cdnPathsRe, '/settings.py') === 1
 	&& preg_match($cdnPathsRe, '/local_settings.py') === 1
 	&& preg_match($cdnPathsRe, '/normal/settings.json') === 0);
+ext_check('CDN 边缘路径拦截 .gitconfig 与 known_hosts',
+	$cdnPathsRe !== ''
+	&& preg_match($cdnPathsRe, '/.gitconfig') === 1
+	&& preg_match($cdnPathsRe, '/known_hosts') === 1
+	&& preg_match($cdnPathsRe, '/normal/file.txt') === 0);
 ext_check('CDN 边缘路径拦截 .bashrc/.zshrc/.profile/.vimrc 与四字节 Overlong ASCII 点/斜杠',
 	$cdnPathsRe !== ''
 	&& preg_match($cdnPathsRe, '/.bashrc') === 1
@@ -1389,6 +1394,13 @@ ext_check('CDN 漏洞利用规则同步覆盖 Python/Node 命令执行调用',
 	&& preg_match($cdnExploitRe, "require('child_process').exec('id')") === 1
 	&& preg_match($cdnExploitRe, "child_process.execSync('id')") === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 resolv.conf/hostname/proc/version 与 cgroup 挂载',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, '/etc/resolv.conf') === 1
+	&& preg_match($cdnExploitRe, '/etc/hostname') === 1
+	&& preg_match($cdnExploitRe, '/proc/version') === 1
+	&& preg_match($cdnExploitRe, '/sys/fs/cgroup') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;
 	foreach ($GLOBALS['ext_edge_calls'] as $call) {
@@ -1493,6 +1505,14 @@ ext_check('CDN 全局响应链剥离后端主机/缓存/WordPress/Drupal 指纹�
 	&& $edgeHardChain['models']['mark_remove_header#varnish']['attr'] === 'X-Varnish'
 	&& $edgeHardChain['models']['mark_remove_header#drupalcache']['attr'] === 'X-Drupal-Cache'
 	&& $edgeHardChain['models']['mark_remove_header#pingback']['attr'] === 'X-Pingback');
+ext_check('CDN 全局响应链补充 Origin-Agent-Cluster 与 X-Download-Options',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_add_header#oac'], $edgeHardChain['models']['mark_add_header#download'])
+	&& $edgeHardChain['models']['mark_add_header#oac']['attr'] === 'Origin-Agent-Cluster'
+	&& $edgeHardChain['models']['mark_add_header#oac']['val'] === '?1'
+	&& $edgeHardChain['models']['mark_add_header#download']['attr'] === 'X-Download-Options'
+	&& $edgeHardChain['models']['mark_add_header#download']['val'] === 'noopen'
+	&& intval($edgeHardChain['models']['mark_add_header#oac']['force']) === 0);
 	ext_check('CDN 边缘预设写入版本标记用于后续升级迁移',
 		isset($GLOBALS['ext_edge_state']['chains']['!sec_cdn_edge_meta']['secpreset_cdn_version_v1']));
 	$cdnFpMeta = method_exists($cdn, 'rulesMetaName') ? strval($cdn->rulesMetaName()) : '';

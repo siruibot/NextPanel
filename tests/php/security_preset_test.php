@@ -376,6 +376,12 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($sqlRe, 'sys.dm_exec_requests') === 1
 		&& preg_match($sqlRe, 'sys.dm_os_sys_info') === 1
 		&& preg_match($sqlRe, 'hello world') === 0);
+	preset_check('SQL 注入正则扩展覆盖 @@sql_mode/@@tmpdir/@@port 系统变量探测',
+		is_string($sql)
+		&& preg_match($sqlRe, 'select @@sql_mode') === 1
+		&& preg_match($sqlRe, 'select @@tmpdir') === 1
+		&& preg_match($sqlRe, 'select @@port') === 1
+		&& preg_match($sqlRe, 'hello world') === 0);
 	$exploit = $api->exploitPattern();
 	preset_check('漏洞利用载荷正则覆盖 JNDI/混淆/封装器/命令注入/LFI 且 XML 安全',
 		is_string($exploit)
@@ -721,6 +727,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, "subprocess.Popen(['id'])") === 1
 		&& preg_match($exploitRe, "require('child_process').exec('id')") === 1
 		&& preg_match($exploitRe, "child_process.execSync('id')") === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 resolv.conf/hostname/proc/version 与 cgroup 挂载',
+		is_string($exploit)
+		&& preg_match($exploitRe, '/etc/resolv.conf') === 1
+		&& preg_match($exploitRe, '/etc/hostname') === 1
+		&& preg_match($exploitRe, '/proc/version') === 1
+		&& preg_match($exploitRe, '/sys/fs/cgroup') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
@@ -1275,6 +1288,11 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/settings.py') === 1
 		&& preg_match($exposeRe, '/local_settings.py') === 1
 		&& preg_match($exposeRe, '/normal/settings.json') === 0);
+	preset_check('暴露拦截扩展 .gitconfig 与 known_hosts',
+		$exposeRe !== ''
+		&& preg_match($exposeRe, '/.gitconfig') === 1
+		&& preg_match($exposeRe, '/known_hosts') === 1
+		&& preg_match($exposeRe, '/normal/file.txt') === 0);
 	preset_check('暴露拦截扩展 WEB-INF/META-INF 目录',
 		$exposeRe !== ''
 		&& preg_match($exposeRe, '/WEB-INF/web.xml') === 1
@@ -1903,6 +1921,15 @@ if (class_exists('SecpresetAPI')) {
 		&& $hardChain['models']['mark_remove_header#pingback']['attr'] === 'X-Pingback'
 		&& $hardChain['models']['mark_remove_header#backendserver']['val'] === '.*'
 		&& $hardChain['models']['mark_remove_header#pingback']['val'] === '.*');
+	preset_check('响应链补充 Origin-Agent-Cluster 与 X-Download-Options',
+		is_array($hardChain)
+		&& isset($hardChain['models']['mark_add_header#oac'], $hardChain['models']['mark_add_header#download'])
+		&& $hardChain['models']['mark_add_header#oac']['attr'] === 'Origin-Agent-Cluster'
+		&& $hardChain['models']['mark_add_header#oac']['val'] === '?1'
+		&& $hardChain['models']['mark_add_header#download']['attr'] === 'X-Download-Options'
+		&& $hardChain['models']['mark_add_header#download']['val'] === 'noopen'
+		&& intval($hardChain['models']['mark_add_header#oac']['force']) === 0
+		&& intval($hardChain['models']['mark_add_header#download']['force']) === 0);
 	preset_check('未启用 SSL 端口时不写入 HTTP→HTTPS 强制跳转链',
 		!isset($GLOBALS['pf_state']['site1']['chains']['BEGIN']['secpreset_https_redirect_v1']));
 	preset_check('首次应用写入预设版本标记用于后续升级迁移',
