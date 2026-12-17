@@ -185,6 +185,13 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 安全保护：扩展 Unicode 斜杠/点路径变体、JRMP/ScriptEngineManager 与 /proc/self/cwd 拦截：
+  - Web/CDN 路径污染规则新增 `%u2216`（setminus）、`%u29f8`/`%u29f9`（大斜杠）、
+    `%e2%81%84`（分数字符）等 Unicode 分隔符变体拦截。
+  - Web/CDN `exploitPattern()` 新增 Java `JRMPClient`/`JRMPListener`、`ScriptEngineManager`
+    与 `/proc/self/cwd` 敏感路径拦截。
+  - 预设版本号保持 V1 不变，规则变化由规则指纹自动刷新既有链。
+  - 回归：`security_preset_test` 240 PASS、`security_preset_ext_test` 160 PASS、`security-test.sh` 112 PASS。
 - 安全保护：CSP 补 base-uri 防基址劫持、扩展认证日志/.ssh config 与部署凭据暴露拦截：
   - Web/CDN 响应 CSP 补充 `base-uri 'self'`，与 `frame-ancestors 'self'` 共同防 `<base>`
     基址劫持与点击劫持。

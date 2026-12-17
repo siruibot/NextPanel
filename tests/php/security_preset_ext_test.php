@@ -929,7 +929,15 @@ ext_check('CDN 边缘路径拦截控制字符编码/Overlong 点号与新增凭�
 	&& preg_match($cdnPathsRe, '/%f0%80%80%af') === 1
 	&& preg_match($cdnPathsRe, '/.config/gh/hosts.yml') === 1
 	&& preg_match($cdnPathsRe, '/.config/gcloud/credentials.db') === 1
-	&& preg_match($cdnPathsRe, '/normal/config.json') === 0);
+	&& preg_match($cdnPathsRe, '/normal/config.json') === 0
+	&& strpos($cdnPaths, '%u2216') !== false
+	&& strpos($cdnPaths, '%u29f8') !== false
+	&& strpos($cdnPaths, '%u29f9') !== false
+	&& strpos($cdnPaths, '%e2%81%84') !== false
+	&& preg_match($cdnPathsRe, '/%u2216') === 1
+	&& preg_match($cdnPathsRe, '/%u29f8') === 1
+	&& preg_match($cdnPathsRe, '/%u29f9') === 1
+	&& preg_match($cdnPathsRe, '/%e2%81%84') === 1);
 ext_check('CDN 边缘路径拦截 SQLite/DB/SQL 数据库文件下载',
 	$cdnPathsRe !== ''
 	&& preg_match($cdnPathsRe, '/data/app.db') === 1
@@ -1342,6 +1350,13 @@ ext_check('CDN 漏洞利用规则同步覆盖 /var/log/auth.log、secure/syslog 
 	&& preg_match($cdnExploitRe, '/var/log/secure') === 1
 	&& preg_match($cdnExploitRe, '/var/log/syslog') === 1
 	&& preg_match($cdnExploitRe, '/home/u/.ssh/config') === 1
+	&& preg_match($cdnExploitRe, 'normal-value') === 0);
+ext_check('CDN 漏洞利用规则同步覆盖 JRMP 反序列化监听/客户端、ScriptEngineManager 与 /proc/self/cwd',
+	$cdnExploitVal !== ''
+	&& preg_match($cdnExploitRe, 'JRMPClient') === 1
+	&& preg_match($cdnExploitRe, 'JRMPListener') === 1
+	&& preg_match($cdnExploitRe, 'javax.script.ScriptEngineManager') === 1
+	&& preg_match($cdnExploitRe, '/proc/self/cwd') === 1
 	&& preg_match($cdnExploitRe, 'normal-value') === 0);
 	$respMount = null;
 	$respTable = false;

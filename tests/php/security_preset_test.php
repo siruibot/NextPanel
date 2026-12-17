@@ -702,6 +702,13 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exploitRe, '/var/log/syslog') === 1
 		&& preg_match($exploitRe, '/home/u/.ssh/config') === 1
 		&& preg_match($exploitRe, 'normal-value') === 0);
+	preset_check('漏洞利用正则扩展覆盖 JRMP 反序列化监听/客户端、ScriptEngineManager 与 /proc/self/cwd',
+		is_string($exploit)
+		&& preg_match($exploitRe, 'JRMPClient') === 1
+		&& preg_match($exploitRe, 'JRMPListener') === 1
+		&& preg_match($exploitRe, 'javax.script.ScriptEngineManager') === 1
+		&& preg_match($exploitRe, '/proc/self/cwd') === 1
+		&& preg_match($exploitRe, 'normal-value') === 0);
 	preset_check('防 CC 挑战页包含引擎占位符与 HTTP 头',
 		strpos($api->challengeHtml(), 'HTTP/1.1 200 OK') === 0
 		&& strpos($api->challengeHtml(), 'cbk_defender_') !== false);
@@ -1119,6 +1126,17 @@ if (class_exists('SecpresetAPI')) {
 		&& strpos($pathGuardPath, '%f0%80%80%2f') !== false
 		&& preg_match($pathGuardRe, '/%f0%80%80%2e%f0%80%80%2e/') === 1
 		&& preg_match($pathGuardRe, '/%f0%80%80%2f') === 1
+		&& preg_match($pathGuardRe, '/normal/path') === 0);
+	preset_check('路径污染规则拦截更多 Unicode 斜杠/点变体与分数字符',
+		$pathGuardRe !== ''
+		&& strpos($pathGuardPath, '%u2216') !== false
+		&& strpos($pathGuardPath, '%u29f8') !== false
+		&& strpos($pathGuardPath, '%u29f9') !== false
+		&& strpos($pathGuardPath, '%e2%81%84') !== false
+		&& preg_match($pathGuardRe, '/%u2216') === 1
+		&& preg_match($pathGuardRe, '/%u29f8') === 1
+		&& preg_match($pathGuardRe, '/%u29f9') === 1
+		&& preg_match($pathGuardRe, '/%e2%81%84') === 1
 		&& preg_match($pathGuardRe, '/normal/path') === 0);
 	$exposeGuard = isset($chains['secpreset_expose_guard_v1']) ? $chains['secpreset_expose_guard_v1'] : null;
 	$exposePath = is_array($exposeGuard) && isset($exposeGuard['models']['acl_reg_path']['path'])
