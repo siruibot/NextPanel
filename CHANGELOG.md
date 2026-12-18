@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 凭据默认值/主密钥并发事务化，修复删除默认凭据后自动签发失效：
+  - DNS 凭据并发写入（[dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)）：
+    - 首个凭据「SELECT COUNT → INSERT」原先两条自动提交语句，并发首次保存都读到 0
+      会写入多个 `is_default=1`；现放入 `BEGIN IMMEDIATE` 事务，任一步失败整体
+      回滚；`json_encode` 凭据失败返回结构化错误而不是写入 `false`。
+    - `setDefault()` 原先「全部清零 → 设置目标」两条自动提交，并发/失败可能留下
+      多个默认或没有任何默认；现同一写事务内复核目标存在并切换，失败回滚保持
+      原默认不变。
+    - `deleteCredential()` 删除当前默认凭据后原先不补默认，`pickCredentialForDomain()`
+      选不到凭据导致自动签发全部失败；现删除与默认回填同一事务，剩余凭据存在且
+      无默认时自动提升最早一条为默认。
+    - `credKey()` 首次并发生成主密钥时，抢锁失败方可能在创建方写满前读到空文件
+      并误报「无法生成主密钥」；现创建方 `fflush` 后关闭，读取方最多重试约 200ms
+      等待写满。
+  - 新增 [dns_credential_tx_test.php](tests/php/dns_credential_tx_test.php)（16 PASS）
+    在临时 SQLite 库动态覆盖首条默认、加密解密、留空沿用密文、非法 UTF-8 拒绝、
+    默认切换、目标不存在保持原默认、删除默认自动回填及并发实现静态断言。
+  - 回归：`make php-test` 1881 PASS、`kangle-test.sh` 1456 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：节点配置模板注入收敛、证书任务删除事务化与首页巡检缓存：
   - 节点配置模板注入（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、
     [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)、

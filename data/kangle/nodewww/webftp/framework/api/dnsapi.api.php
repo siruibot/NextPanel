@@ -306,10 +306,11 @@ class DnsapiApi extends API
 
 			if ($fh !== false) {
 				$written = @fwrite($fh, $secret);
+				@fflush($fh);
 				@fclose($fh);
 				@umask($old_umask);
 
-				if ($written === false || $written < strlen($secret)) {
+				if ($written === false || $written !== strlen($secret)) {
 					@unlink($f);
 					return $k;
 				}
@@ -319,10 +320,21 @@ class DnsapiApi extends API
 				@umask($old_umask);
 			}
 		}
-		$raw = @file_get_contents($f);
-		if (is_string($raw) && strlen(trim($raw)) >= 32) {
-			$k = hash('sha256', 'ep-dnsapi-cred|' . trim($raw), true);
+
+		/* 高并发首次保存：另一个进程用 fopen('x') 抢到创建权后、写完前本进程
+		 * 可能已打开同名文件读到空内容。短暂重试等待创建方写满（最多约 200ms），
+		 * 避免首个凭据并发保存被误判为“无法生成主密钥”。 */
+		for ($i = 0; $i < 20; ++$i) {
+			$raw = @file_get_contents($f);
+
+			if (is_string($raw) && strlen(trim($raw)) >= 32) {
+				$k = hash('sha256', 'ep-dnsapi-cred|' . trim($raw), true);
+				return $k;
+			}
+
+			usleep(10000);
 		}
+
 		return $k;
 	}
 
@@ -508,18 +520,58 @@ class DnsapiApi extends API
 		}
 
 		$cred_json = json_encode($store);
+		if (!is_string($cred_json)) {
+			return array('code' => 1, 'msg' => '凭据内容编码失败');
+		}
 		$now = time();
 		if ($id > 0) {
-			$st = $pdo->prepare('UPDATE dns_credential SET name=?, domain=?, remark=?, credential=?, upd_time=? WHERE id=?');
-			$st->execute(array($name, $domain, $remark, $cred_json, $now, $id));
+			try {
+				$st = $pdo->prepare('UPDATE dns_credential SET name=?, domain=?, remark=?, credential=?, upd_time=? WHERE id=?');
+				$ok = $st->execute(array($name, $domain, $remark, $cred_json, $now, $id));
+			}
+			catch (Throwable $e) {
+				return array('code' => 1, 'msg' => '保存凭据失败：数据库异常');
+			}
+			if (!$ok) {
+				return array('code' => 1, 'msg' => '保存凭据失败');
+			}
 			return array('code' => 0, 'msg' => '已更新', 'id' => $id);
 		}
-		$cnt = $pdo->prepare('SELECT COUNT(*) AS c FROM dns_credential');
-		$cnt->execute();
-		$is_default = intval($cnt->fetch(PDO::FETCH_ASSOC)['c']) ? 0 : 1;
-		$st = $pdo->prepare('INSERT INTO dns_credential (provider,name,domain,remark,credential,is_default,cre_time,upd_time) VALUES (?,?,?,?,?,?,?,?)');
-		$st->execute(array($p, $name, $domain, $remark, $cred_json, $is_default, $now, $now));
-		return array('code' => 0, 'msg' => '已添加', 'id' => intval($pdo->lastInsertId()));
+		/* 高并发：首个凭据的「计数→插入」必须原子化。旧实现两条自动提交语句
+		 * 在并发首次保存时都读到 0，会同时写入 is_default=1 产生多个默认凭据。
+		 * BEGIN IMMEDIATE 持有写锁完成计数与插入，失败整体回滚。 */
+		$new_id = 0;
+		$ok = false;
+		try {
+			$pdo->exec('BEGIN IMMEDIATE');
+			$cnt = $pdo->prepare('SELECT COUNT(*) AS c FROM dns_credential');
+			$cnt->execute();
+			$row = $cnt->fetch(PDO::FETCH_ASSOC);
+			$cnt->closeCursor();
+			unset($cnt);
+			$is_default = (is_array($row) && intval($row['c']) > 0) ? 0 : 1;
+			$st = $pdo->prepare('INSERT INTO dns_credential (provider,name,domain,remark,credential,is_default,cre_time,upd_time) VALUES (?,?,?,?,?,?,?,?)');
+			$ok = $st->execute(array($p, $name, $domain, $remark, $cred_json, $is_default, $now, $now));
+			if ($ok) {
+				$new_id = intval($pdo->lastInsertId());
+				$pdo->exec('COMMIT');
+			}
+			else {
+				$pdo->exec('ROLLBACK');
+			}
+		}
+		catch (Throwable $e) {
+			$ok = false;
+			try {
+				$pdo->exec('ROLLBACK');
+			}
+			catch (Throwable $e2) {
+			}
+		}
+		if (!$ok || $new_id <= 0) {
+			return array('code' => 1, 'msg' => '保存凭据失败：数据库异常');
+		}
+		return array('code' => 0, 'msg' => '已添加', 'id' => $new_id);
 	}
 
 	public function deleteCredential($id)
@@ -536,8 +588,53 @@ class DnsapiApi extends API
 		if (!$row) {
 			return array('code' => 1, 'msg' => '凭据不存在');
 		}
-		$st = $pdo->prepare('DELETE FROM dns_credential WHERE id=?');
-		$st->execute(array($id));
+
+		/* 删除与默认凭据回填放同一写事务：删除当前默认凭据后若无任何默认行，
+		 * pickCredentialForDomain() 会选不到凭据导致自动签发全部失败。删完若
+		 * 仍有剩余凭据且无默认，则提升最早创建的一条为默认；任一步失败整体
+		 * 回滚，避免凭据被删但默认未回填的半状态。 */
+		$ok = false;
+		try {
+			$pdo->exec('BEGIN IMMEDIATE');
+			$st = $pdo->prepare('DELETE FROM dns_credential WHERE id=?');
+			$ok = $st->execute(array($id));
+			if ($ok) {
+				$cnt = $pdo->query('SELECT COUNT(*) AS c FROM dns_credential WHERE is_default=1');
+				$c1 = $cnt ? $cnt->fetch(PDO::FETCH_ASSOC) : false;
+				if ($cnt) {
+					$cnt->closeCursor();
+				}
+				$has_default = (is_array($c1) && intval($c1['c']) > 0);
+				if (!$has_default) {
+					$next = $pdo->query('SELECT id FROM dns_credential ORDER BY id ASC LIMIT 1');
+					$nr = $next ? $next->fetch(PDO::FETCH_ASSOC) : false;
+					if ($next) {
+						$next->closeCursor();
+					}
+					if (is_array($nr)) {
+						$up = $pdo->prepare('UPDATE dns_credential SET is_default=1 WHERE id=?');
+						$ok = $up->execute(array(intval($nr['id'])));
+					}
+				}
+			}
+			if ($ok) {
+				$pdo->exec('COMMIT');
+			}
+			else {
+				$pdo->exec('ROLLBACK');
+			}
+		}
+		catch (Throwable $e) {
+			$ok = false;
+			try {
+				$pdo->exec('ROLLBACK');
+			}
+			catch (Throwable $e2) {
+			}
+		}
+		if (!$ok) {
+			return array('code' => 1, 'msg' => '删除凭据失败：数据库异常');
+		}
 		audit('acmessl', 'dnsconfigDelete', $row['provider'] . ':' . $row['name'], 'success', array('id' => $id));
 		return array('code' => 0, 'msg' => '已删除');
 	}
@@ -555,9 +652,44 @@ class DnsapiApi extends API
 		if (!$this->getCredential($id)) {
 			return array('code' => 1, 'msg' => '凭据不存在');
 		}
-		$pdo->prepare('UPDATE dns_credential SET is_default=0 WHERE is_default=1')->execute();
-		$st = $pdo->prepare('UPDATE dns_credential SET is_default=1 WHERE id=?');
-		$st->execute(array($id));
+
+		/* 高并发：清零旧默认与设置新默认必须同一写事务。旧实现两条自动提交
+		 * 语句在并发切换时可能留下两个默认，或第二条失败后没有任何默认。
+		 * BEGIN IMMEDIATE 内复核目标仍存在，任一步失败整体回滚保持原默认不变。 */
+		$ok = false;
+		try {
+			$pdo->exec('BEGIN IMMEDIATE');
+			$chk = $pdo->prepare('SELECT id FROM dns_credential WHERE id=?');
+			$chk->execute(array($id));
+			$exists = $chk->fetch(PDO::FETCH_ASSOC);
+			$chk->closeCursor();
+			unset($chk);
+			if (!$exists) {
+				$pdo->exec('ROLLBACK');
+				return array('code' => 1, 'msg' => '凭据不存在');
+			}
+			$r1 = $pdo->prepare('UPDATE dns_credential SET is_default=0 WHERE is_default=1')->execute();
+			$st = $pdo->prepare('UPDATE dns_credential SET is_default=1 WHERE id=?');
+			$r2 = $st->execute(array($id));
+			if ($r1 && $r2) {
+				$pdo->exec('COMMIT');
+				$ok = true;
+			}
+			else {
+				$pdo->exec('ROLLBACK');
+			}
+		}
+		catch (Throwable $e) {
+			$ok = false;
+			try {
+				$pdo->exec('ROLLBACK');
+			}
+			catch (Throwable $e2) {
+			}
+		}
+		if (!$ok) {
+			return array('code' => 1, 'msg' => '设置默认凭据失败：数据库异常');
+		}
 		return array('code' => 0, 'msg' => '已设为默认');
 	}
 

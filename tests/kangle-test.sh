@@ -11961,6 +11961,20 @@ grep -Fq 'db_integrity.cache' "$ROOT/data/kangle/nodewww/webftp/admin/control/in
   && ok "首页数据库完整巡检增加 60 秒缓存（高频刷新不再重复扫库）" \
   || bad "首页仍每次加载都执行 PRAGMA integrity_check 全库扫描"
 
+# ── 第 67 轮：DNS 凭据并发事务 + 默认凭据回填 + 主密钥并发首次生成 ──
+DNSAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php"
+[ "$(grep -c 'BEGIN IMMEDIATE' "$DNSAPI")" -ge 4 ] \
+  && grep -Fq "is_default = (is_array(\$row) && intval(\$row['c']) > 0) ? 0 : 1;" "$DNSAPI" \
+  && grep -Fq '设置默认凭据失败：数据库异常' "$DNSAPI" \
+  && ok "DNS 凭据首个默认/默认切换/删除回填均在 BEGIN IMMEDIATE 事务内" \
+  || bad "DNS 凭据默认值读写仍有并发非原子窗口"
+grep -Fq 'DELETE FROM dns_credential WHERE id=?' "$DNSAPI" \
+  && grep -Fq 'SELECT id FROM dns_credential ORDER BY id ASC LIMIT 1' "$DNSAPI" \
+  && grep -Fq '@fflush($fh)' "$DNSAPI" \
+  && grep -Fq 'usleep(10000)' "$DNSAPI" \
+  && ok "删除默认凭据自动回填新默认，主密钥首次并发生成短暂重试" \
+  || bad "删除默认凭据后无默认可用或主密钥并发首次生成失败"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
