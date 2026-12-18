@@ -29,6 +29,9 @@ class AdmincronAPI extends API
 	const LOG_MAX_SIZE = 262144;
 	const LOG_KEEP_SIZE = 131072;
 
+	/** cron.d 文件路径（测试可覆盖，避免触碰真实 /etc/cron.d）。 */
+	protected $cron_file = self::CRON_FILE;
+
 	/**
 	 * 容器启动重建入口（entrypoint → framework/cronresync.php 调用）。
 	 * 幂等：建表兜底 + 全量重渲染 cron.d。
@@ -174,6 +177,21 @@ class AdmincronAPI extends API
 		// 跑不起来（run() 里的 mkdir 只在 php 启动后才发生，为时已晚）。
 		$this->logDir(true);
 
+		/* 并发发布保护：把“读取启用任务列表 → 生成 → 写临时文件 → rename/删除”
+		 * 全程串行化。否则并发保存/停用/删除时，后写者可能用较早快照覆盖较新
+		 * 的 cron.d（丢失刚添加的任务），或按旧快照删掉另一请求刚写好的文件。 */
+		$lock = $this->acquireSyncLock();
+
+		try {
+			return $this->syncLocked();
+		}
+		finally {
+			$this->releaseSyncLock($lock);
+		}
+	}
+
+	private function syncLocked()
+	{
 		$tasks = daocall('admincron', 'getList', array());
 		$lines = '';
 
@@ -193,7 +211,7 @@ class AdmincronAPI extends API
 			}
 		}
 
-		$file = self::CRON_FILE;
+		$file = $this->cron_file;
 
 		if ($lines === '') {
 			if (is_file($file) && !@unlink($file)) {
@@ -204,8 +222,10 @@ class AdmincronAPI extends API
 			return true;
 		}
 
-		if (!is_dir('/etc/cron.d') && !@mkdir('/etc/cron.d', 0755)) {
-			setLastError('无法创建 /etc/cron.d 目录');
+		$dir = dirname($file);
+
+		if (!is_dir($dir) && !@mkdir($dir, 0755)) {
+			setLastError('无法创建 ' . $dir . ' 目录');
 			return false;
 		}
 
@@ -230,6 +250,36 @@ class AdmincronAPI extends API
 		}
 
 		return true;
+	}
+
+	/**
+	 * 获取 cron.d 发布锁（flock）：锁文件放在 admin_cron 目录，不放进
+	 * /etc/cron.d（避免 cron 加载目录出现额外文件）。拿不到锁时降级无锁继续，
+	 * 不让锁基础设施异常阻断计划任务发布本身。
+	 */
+	private function acquireSyncLock()
+	{
+		$dir = $this->logDir(false);
+		$fp = @fopen($dir . 'sync.lock', 'c');
+
+		if ($fp === false) {
+			return false;
+		}
+
+		if (!@flock($fp, LOCK_EX)) {
+			@fclose($fp);
+			return false;
+		}
+
+		return $fp;
+	}
+
+	private function releaseSyncLock($fp)
+	{
+		if (is_resource($fp)) {
+			@flock($fp, LOCK_UN);
+			@fclose($fp);
+		}
 	}
 
 	/**
@@ -590,6 +640,37 @@ class AdmincronAPI extends API
 	}
 
 	/**
+	 * URL 任务的最终执行边界校验：仅允许 http/https，拒绝控制字符/空白/无主机。
+	 *
+	 * normalize() 入库时已校验，但 run() 是真正以 root 发起请求的位置：历史数据
+	 * 或直接改库可能绕过入库校验，file://、php://、expect:// 等 wrapper 会被
+	 * fopen 当成协议执行/读取本地资源。执行前按同一白名单再校验一次。
+	 */
+	private function validTaskUrl($url)
+	{
+		if (!is_string($url) || $url === '' || strlen($url) > 8000) {
+			return false;
+		}
+
+		if (preg_match('/[\x00-\x20\x7F]/', $url)) {
+			return false;
+		}
+
+		if (!preg_match('!^https?://!i', $url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+			return false;
+		}
+
+		$parts = @parse_url($url);
+
+		if (!is_array($parts) || empty($parts['host'])) {
+			return false;
+		}
+
+		$scheme = isset($parts['scheme']) ? strtolower($parts['scheme']) : '';
+		return $scheme === 'http' || $scheme === 'https';
+	}
+
+	/**
 	 * 入库前归一化 + 白名单校验。
 	 */
 	private function normalize($params)
@@ -625,9 +706,7 @@ class AdmincronAPI extends API
 		}
 
 		if ($type === 'url') {
-			$cmd = str_replace(array("\r", "\n"), '', $cmd);
-
-			if (!preg_match('!^https?://!i', $cmd) || !filter_var($cmd, FILTER_VALIDATE_URL)) {
+			if (!$this->validTaskUrl($cmd)) {
 				setLastError('网址格式不正确，必须以 http:// 或 https:// 开头');
 				return false;
 			}
@@ -913,6 +992,11 @@ class AdmincronAPI extends API
 
 	private function runUrl($url, $logfile)
 	{
+		if (!$this->validTaskUrl($url)) {
+			$this->appendLog($logfile, '[' . date('Y-m-d H:i:s') . "] 执行失败：URL 协议或格式非法（仅支持 http/https）\n");
+			return false;
+		}
+
 		/* 跳转最多 3 次并显式校验证书：被请求 URL 可能被重定向/劫持，避免无限
 		 * 跳转或对非预期协议发起请求（与 notify/healthprobe 同口径）。 */
 		$context = stream_context_create(array(

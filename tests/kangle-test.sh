@@ -12139,6 +12139,26 @@ grep -Fq "php tests/php/filter_batch_chain_test.php" "$ROOT/Makefile" \
   && ok "filter_batch_chain_test 已注册到 Makefile 并覆盖批量/恢复/事务" \
   || bad "filter_batch_chain_test 未注册到 Makefile"
 
+# ── 第 78 轮：系统计划任务并发发布锁与 URL 执行边界 ──
+ADMINCRONAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php"
+grep -Fq 'protected $cron_file = self::CRON_FILE;' "$ADMINCRONAPI" \
+  && grep -Fq '$lock = $this->acquireSyncLock();' "$ADMINCRONAPI" \
+  && grep -Fq 'return $this->syncLocked();' "$ADMINCRONAPI" \
+  && grep -Fq '$this->releaseSyncLock($lock);' "$ADMINCRONAPI" \
+  && grep -Fq '@flock($fp, LOCK_EX)' "$ADMINCRONAPI" \
+  && ok "系统计划任务 cron.d 发布持 flock 排他锁并 try/finally 释放" \
+  || bad "admincron sync 无并发锁，高并发保存会丢失刚添加的任务行"
+grep -Fq 'private function validTaskUrl($url)' "$ADMINCRONAPI" \
+  && grep -Fq 'if (!$this->validTaskUrl($cmd)) {' "$ADMINCRONAPI" \
+  && grep -A8 'private function runUrl($url, $logfile)' "$ADMINCRONAPI" | grep -Fq '$this->validTaskUrl($url)' \
+  && grep -Fq 'URL 协议或格式非法（仅支持 http/https）' "$ADMINCRONAPI" \
+  && ok "URL 任务入库与执行边界统一仅允许 http/https（阻断 file/php/expect wrapper）" \
+  || bad "runUrl 直接 fopen 数据库 URL，历史/改库数据可触发本地协议"
+grep -Fq "php tests/php/admincron_sync_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP admincron_sync_guard_test: PASS=" "$ROOT/tests/php/admincron_sync_guard_test.php" \
+  && ok "admincron_sync_guard_test 已注册到 Makefile 并覆盖并发锁/URL 边界" \
+  || bad "admincron_sync_guard_test 未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

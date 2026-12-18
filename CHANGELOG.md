@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：系统计划任务并发发布锁与 URL 任务执行边界校验：
+  - [admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)：
+    `sync()` 原先无并发锁，并发保存/停用/删除时后写者可能用较早 `getList` 快照
+    覆盖较新的 `cron.d`（丢失刚添加的任务）或按旧快照删掉另一请求刚写好的文件。
+    现将“读取启用任务列表 → 生成 → 写临时文件 → rename/删除”全程串行化到
+    `admin_cron/sync.lock` 的 flock 排他锁（try/finally 释放；锁文件不放进
+    `/etc/cron.d`）；cron 路径抽为可覆盖属性 `$cron_file`（生产仍为
+    `/etc/cron.d/ep_admincron`，父目录取 dirname 不再硬编码）。
+  - URL 任务执行边界：新增 `validTaskUrl()`（仅 http/https，拒绝控制字符/空白/
+    无主机/超长），`normalize()` 入库校验与 `runUrl()` 执行前校验共用同一口径；
+    历史数据或直接改库写入 `file://`/`php://`/`expect://` 等 wrapper 时，`runUrl()`
+    在 fopen 前直接失败并写日志，不再以 root 读取本地资源或触发扩展命令。
+  - 新增 [admincron_sync_guard_test.php](tests/php/admincron_sync_guard_test.php)
+    （12 PASS）动态覆盖：启用/停用/非法 cron 渲染、无任务删文件、锁文件存在且释放、
+    幂等无文件、目录不可建失败报错、合法/非法 URL（file/ftp/php/expect/js、控制
+    字符、空主机、超长）、runUrl 拒绝分支不请求、normalize 同口径校验。
+  - 回归：`make php-test` 65 个单测文件全部通过（新增 12 PASS）、`kangle-test.sh`
+    1483 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：响应过滤关键词批量导入、链重建失败恢复与 DAO 事务：
   - [access.ctl.php](data/kangle/nodewww/webftp/admin/control/access.ctl.php)：
     `readFile()` 原逐行调用 `insertResponse()`，每行 1 次全表查询 + 2 次 WHM 调用，
