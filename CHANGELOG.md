@@ -185,6 +185,39 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS/ACME 能力层低负载快路径、主密钥与日志健壮性加固：
+  - [dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)：
+    `ensureTables()` 原来每次调用都无条件执行 2 条 `CREATE TABLE IF NOT EXISTS`
+    与 1 条 `CREATE INDEX IF NOT EXISTS`——DNS 凭据页、签发回调与 TXT 管理高频
+    调用时反复触发 SQLite 写语句流程，与凭据保存/审计写入争抢写锁。现新增
+    `schemaReady($pdo)`：一条 `sqlite_master` 只读查询确认两表一索引齐全即直接
+    返回，任一缺失才落到幂等建表补齐（SQLite 3.7.17 兼容）；`providers()` 的
+    11 家平台描述表改为静态缓存，`isProvider()/pluginOf()/credentialEnv()` 等
+    热路径不再每次重建数百项数组；`http()` 补 `curl_init() === false` 守卫，
+    非法 URL/扩展异常返回结构化 `neterr` 而非 PHP 8 TypeError 500；`apilog()`
+    将消息中的 `\r\n`/`\r`/`\n` 压成空格（防 API 错误文本注入伪造日志行）。
+  - [dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)
+    （主密钥与凭据可用性）：
+    `credKey()` 对已存在的主密钥文件每次加载都 `chmod 0600` 收敛（历史 umask
+    过宽留下的 0644 密钥及时收紧）；首次并发创建的重试等待改为仅当密钥文件
+    mtime 在 2 秒内（创建方可能仍在写入）才继续重试，已稳定存在的损坏短文件
+    立即失败，不再让每次凭据操作都空等约 200ms。
+  - [acmethrottle.api.php](data/kangle/nodewww/webftp/framework/api/acmethrottle.api.php)：
+    `ensureTable()` 同样增加 `schemaReady($pdo)` 只读快路径，`acme_order_guard`
+    已存在时跳过 `CREATE TABLE`；`recordFail()` 清理错误文本改用不带 `/u` 的
+    `preg_replace`（CA 返回非法 UTF-8 时带 `/u` 会得到 null 并让 `mb_substr(null)`
+    产生弃用告警）；`status()` 默认输出补齐 `provider`/`ca` 键，调用方直取
+    下标不再告警。
+  - 新增 [dnsacme_lowload_guard_test.php](tests/php/dnsacme_lowload_guard_test.php)
+    （25 PASS）：真实 SQLite 临时库动态验证 dnsapi/acmethrottle 的 `schemaReady`
+    空库/齐全/缺索引判定与建表结果、`providers()` 缓存内容、`apilog` 单行化、
+    首次主密钥生成 0600 与加解密、子进程验证存量 0644 权限收敛与损坏密钥
+    快速失败（<150ms）、ACME 失败节流完整语义与非法 UTF-8 错误文本单行存储。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 86 轮 7 项静态断言。
+  - 回归：`make php-test` 77 个单测文件全部通过（新增 25 PASS）、
+    `kangle-test.sh` 1530 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：Docker 容器访问边界修复、节点 URL 构造校验与多节点/迁移/从节点守卫：
   - [docker.api.php](data/kangle/nodewww/webftp/framework/api/docker.api.php)：
     两处容器边界防护失效：

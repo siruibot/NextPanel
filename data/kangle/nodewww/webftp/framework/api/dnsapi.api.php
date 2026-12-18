@@ -63,7 +63,15 @@ class DnsapiApi extends API
 	 */
 	public function providers()
 	{
-		return array(
+		/* 11 家平台描述表是静态常量：isProvider()/pluginOf()/credentialEnv() 等热路径
+		 * 会反复调用，原实现每次重建数百项数组；静态缓存后 O(1) 返回（写时复制保护）。 */
+		static $cache = null;
+
+		if ($cache !== null) {
+			return $cache;
+		}
+
+		$cache = array(
 			'aliyun' => array(
 				'label'  => '阿里云 AliDNS',
 				'plugin' => 'dns_ali',
@@ -195,6 +203,8 @@ class DnsapiApi extends API
 				),
 			),
 		);
+
+		return $cache;
 	}
 
 	public function isProvider($p)
@@ -246,6 +256,15 @@ class DnsapiApi extends API
 		if (!$pdo) {
 			return false;
 		}
+
+		/* 低负载快路径：表与索引齐全时跳过 3 条 DDL。DNS 凭据页/签发回调高频
+		 * 调用本方法，稳定结构下每次仍解析并执行 CREATE TABLE/INDEX 会白耗写锁
+		 * 竞争（与凭据保存/审计写入互踩）。缺任一项再落到下方幂等建表补齐。 */
+		if ($this->schemaReady($pdo)) {
+			$done = true;
+			return true;
+		}
+
 		// 兼容性红线：kangle 容器 php74 的 PDO 链接的是 SQLite 3.7.17
 		// （容器实测 select sqlite_version() = 3.7.17），不支持 partial
 		// index（... WHERE ...）。因此这里只用最朴素的 DDL；
@@ -274,6 +293,28 @@ class DnsapiApi extends API
 		}
 		catch (Exception $e) {
 			trigger_error('dnsapi: 建表失败: ' . $e->getMessage(), E_USER_WARNING);
+			return false;
+		}
+	}
+
+	/**
+	 * 只读探测 dnsapi 两张表与索引是否齐全（sqlite_master）。
+	 * @param PDO $pdo
+	 * @return bool
+	 */
+	private function schemaReady($pdo)
+	{
+		try {
+			$st = $pdo->query("SELECT COUNT(*) AS c FROM sqlite_master WHERE (type='table' AND name IN ('dns_credential','acme_hook_token')) OR (type='index' AND name='IDX_DNS_CRED_PROVIDER')");
+			$row = $st ? $st->fetch(PDO::FETCH_ASSOC) : false;
+
+			if ($st) {
+				$st->closeCursor();
+			}
+
+			return is_array($row) && intval($row['c']) >= 3;
+		}
+		catch (Exception $e) {
 			return false;
 		}
 	}
@@ -320,16 +361,27 @@ class DnsapiApi extends API
 				@umask($old_umask);
 			}
 		}
+		else {
+			/* 存量主密钥可能因历史 umask 过宽（0644）：每次加载收敛回 0600。 */
+			@chmod($f, 0600);
+		}
 
 		/* 高并发首次保存：另一个进程用 fopen('x') 抢到创建权后、写完前本进程
-		 * 可能已打开同名文件读到空内容。短暂重试等待创建方写满（最多约 200ms），
-		 * 避免首个凭据并发保存被误判为“无法生成主密钥”。 */
+		 * 可能已打开同名文件读到空内容。仅当文件刚创建/刚更新（mtime 2 秒内，
+		 * 创建方可能仍在写入）时短暂重试；已稳定存在的损坏短文件立即失败，
+		 * 不再让每次凭据操作都空等 200ms。 */
 		for ($i = 0; $i < 20; ++$i) {
 			$raw = @file_get_contents($f);
 
 			if (is_string($raw) && strlen(trim($raw)) >= 32) {
 				$k = hash('sha256', 'ep-dnsapi-cred|' . trim($raw), true);
 				return $k;
+			}
+
+			$mtime = @filemtime($f);
+
+			if ($mtime === false || (time() - $mtime) > 2) {
+				break;
 			}
 
 			usleep(10000);
@@ -1193,6 +1245,14 @@ class DnsapiApi extends API
 	private function http($url, $method = 'GET', $body = null, $headers = array())
 	{
 		$ch = curl_init($url);
+
+		/* curl_init() 在非法 URL / 扩展异常时返回 false：直接 curl_setopt_array()
+		 * 在 PHP 8 抛 TypeError 让接口 500，这里转为结构化网络错误。 */
+		if ($ch === false) {
+			$this->apilog('dnsapi: 无法初始化请求 ' . $url);
+			return array('neterr' => '无法初始化请求', 'url' => $url);
+		}
+
 		/* 响应体最多保留 4MiB：服务商端点异常/被控时不再整包读入 FPM 内存。 */
 		$resp_body = '';
 		$resp_cap = 4194304;
@@ -1254,6 +1314,8 @@ class DnsapiApi extends API
 	 */
 	private function apilog($msg)
 	{
+		/* 单行化：API 响应/错误文本中的换行会伪造额外日志行（日志注入）。 */
+		$msg = str_replace(array("\r\n", "\r", "\n"), ' ', strval($msg));
 		@error_log($msg);
 		static $dir = null;
 		if ($dir === null) {

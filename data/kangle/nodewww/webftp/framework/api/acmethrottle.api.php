@@ -65,6 +65,15 @@ class AcmethrottleApi extends API
 		if (!$pdo) {
 			return false;
 		}
+
+		/* 低负载快路径：acme_order_guard 已存在时跳过 CREATE TABLE。
+		 * guard/status/recordFail 在证书申请与状态轮询中高频调用，稳定结构下
+		 * 每次执行 DDL 会与审计/凭据写入争抢 SQLite 写锁。 */
+		if ($this->schemaReady($pdo)) {
+			$done = true;
+			return true;
+		}
+
 		try {
 			$pdo->exec('CREATE TABLE IF NOT EXISTS [acme_order_guard] (
 				[domain] TEXT NOT NULL PRIMARY KEY,
@@ -85,6 +94,24 @@ class AcmethrottleApi extends API
 		}
 	}
 
+	/** 只读探测 acme_order_guard 表是否存在（sqlite_master）。 */
+	private function schemaReady($pdo)
+	{
+		try {
+			$st = $pdo->query("SELECT COUNT(*) AS c FROM sqlite_master WHERE type='table' AND name='acme_order_guard'");
+			$row = $st ? $st->fetch(PDO::FETCH_ASSOC) : false;
+
+			if ($st) {
+				$st->closeCursor();
+			}
+
+			return is_array($row) && intval($row['c']) >= 1;
+		}
+		catch (Exception $e) {
+			return false;
+		}
+	}
+
 	/** 归一化域名（与 dnsapi 一致：小写、去 *./去尾点） */
 	private function norm($domain)
 	{
@@ -98,7 +125,7 @@ class AcmethrottleApi extends API
 	 */
 	public function status($domain)
 	{
-		$out = array('fail_count' => 0, 'blocked' => false, 'wait' => 0, 'last_error' => '', 'last_fail' => 0, 'row_exists' => false);
+		$out = array('fail_count' => 0, 'blocked' => false, 'wait' => 0, 'last_error' => '', 'last_fail' => 0, 'row_exists' => false, 'provider' => '', 'ca' => '');
 		$domain = $this->norm($domain);
 		if ($domain === '' || !$this->ensureTable()) {
 			return $out;
@@ -177,7 +204,10 @@ class AcmethrottleApi extends API
 			return false;
 		}
 		$now = time();
-		$err = mb_substr(preg_replace('/\s+/u', ' ', strval($err)), 0, 500);
+		/* 不带 /u：CA 错误文本可能含非法 UTF-8，带 /u 的 preg_replace 会返回 null
+		 * 并让 mb_substr(null) 产生弃用告警；按字节压缩空白后截断仍安全。 */
+		$clean = preg_replace('/\s+/', ' ', strval($err));
+		$err = mb_substr(is_string($clean) ? $clean : strval($err), 0, 500);
 		$ok = false;
 
 		/* 高并发：读改写必须在同一个写事务内完成。旧实现 SELECT 与 UPDATE 分属

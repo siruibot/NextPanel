@@ -12401,6 +12401,46 @@ grep -Fq "php tests/php/docker_container_guard_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 docker_container_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 86 轮：DNS/ACME 能力层低负载快路径、主密钥与日志加固 ─────────────
+R86_DNSAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php"
+R86_THROTTLE="$ROOT/data/kangle/nodewww/webftp/framework/api/acmethrottle.api.php"
+grep -Fq 'private function schemaReady($pdo)' "$R86_DNSAPI" \
+  && grep -Fq "name IN ('dns_credential','acme_hook_token')" "$R86_DNSAPI" \
+  && ok "dnsapi 增加 sqlite_master 快路径探测（schemaReady）" \
+  || bad "dnsapi 缺少结构快路径探测"
+R86_FAST_LINE="$(grep -nF 'if ($this->schemaReady($pdo)) {' "$R86_DNSAPI" | head -1 | cut -d: -f1)"
+R86_DDL_LINE="$(grep -nF 'CREATE TABLE IF NOT EXISTS [dns_credential]' "$R86_DNSAPI" | head -1 | cut -d: -f1)"
+[[ -n "$R86_FAST_LINE" && -n "$R86_DDL_LINE" && "$R86_FAST_LINE" -lt "$R86_DDL_LINE" ]] \
+  && ok "dnsapi ensureTables 结构齐全时跳过 3 条 DDL（减少写锁竞争）" \
+  || bad "dnsapi ensureTables 仍每次执行 DDL 或快路径位置错误"
+grep -Fq 'static $cache = null;' "$R86_DNSAPI" \
+  && grep -Fq '$cache = array(' "$R86_DNSAPI" \
+  && grep -Fq 'return $cache;' "$R86_DNSAPI" \
+  && ok "dnsapi providers() 11 家平台描述表静态缓存" \
+  || bad "providers() 仍每次重建大数组"
+grep -Fq 'if ($ch === false) {' "$R86_DNSAPI" \
+  && grep -Fq "'无法初始化请求'" "$R86_DNSAPI" \
+  && grep -Fq 'str_replace(array("\r\n", "\r", "\n")' "$R86_DNSAPI" \
+  && ok "dnsapi http curl_init 失败转结构化 neterr 且 apilog 单行化" \
+  || bad "dnsapi curl_init 失败直接 TypeError / 日志可被换行注入"
+grep -Fq '每次加载收敛回 0600' "$R86_DNSAPI" \
+  && grep -Fq '$mtime = @filemtime($f);' "$R86_DNSAPI" \
+  && grep -Fq '(time() - $mtime) > 2' "$R86_DNSAPI" \
+  && grep -Fq 'usleep(10000);' "$R86_DNSAPI" \
+  && ok "主密钥存量权限收敛 0600 且损坏短文件立即失败（保留并发重试）" \
+  || bad "主密钥权限不收敛或损坏文件每次空等 200ms"
+grep -Fq 'private function schemaReady($pdo)' "$R86_THROTTLE" \
+  && grep -Fq "if (\$this->schemaReady(\$pdo)) {" "$R86_THROTTLE" \
+  && ! grep -Fq "preg_replace('/\\s+/u'" "$R86_THROTTLE" \
+  && grep -Fq "\$clean = preg_replace('/\\s+/', ' ', strval(\$err));" "$R86_THROTTLE" \
+  && grep -Fq "'row_exists' => false, 'provider' => '', 'ca' => ''" "$R86_THROTTLE" \
+  && ok "acmethrottle 建表快路径、非法 UTF-8 错误文本安全处理与默认键补齐" \
+  || bad "acmethrottle 每次执行 DDL / 非法 UTF-8 产生 null 告警"
+grep -Fq "php tests/php/dnsacme_lowload_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP dnsacme_lowload_guard_test: PASS=" "$ROOT/tests/php/dnsacme_lowload_guard_test.php" \
+  && ok "本轮新增 dnsacme_lowload_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
