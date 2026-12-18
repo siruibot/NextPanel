@@ -132,7 +132,13 @@ class UtilsAPI extends API
 	 */
 	private function getMacForWin()
 	{
-		@exec('ipconfig /all', $macarr);
+		$cmd = 'ipconfig /all';
+
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 5, 'EP_NET_TIMEOUT');
+		}
+
+		@exec($cmd, $macarr);
 
 		if (!$macarr) {
 			// WINDIR 虽来自宿主环境，仍统一 escapeshellarg，避免环境被污染时拼接出额外参数
@@ -141,11 +147,17 @@ class UtilsAPI extends API
 				$ipconfig = $windir . '\\system32\\ipconfig.exe';
 
 				if (is_file($ipconfig)) {
-					@exec(escapeshellarg($ipconfig) . ' /all', $macarr);
+					$cmd = escapeshellarg($ipconfig) . ' /all';
 				}
 				else {
-					@exec(escapeshellarg($windir . '\\system\\ipconfig.exe') . ' /all', $macarr);
+					$cmd = escapeshellarg($windir . '\\system\\ipconfig.exe') . ' /all';
 				}
+
+				if (function_exists('ep_cmd_timeout')) {
+					$cmd = ep_cmd_timeout($cmd, 5, 'EP_NET_TIMEOUT');
+				}
+
+				@exec($cmd, $macarr);
 			}
 		}
 
@@ -158,7 +170,14 @@ class UtilsAPI extends API
 	 */
 	private function getMacForLin()
 	{
-		@exec('ifconfig -a', $macarr);
+		$cmd = 'ifconfig -a';
+
+		/* 网络栈异常/ifconfig 卡死时加 OS 级超时兜底，避免取 MAC 拖死登录/首页请求。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 5, 'EP_NET_TIMEOUT');
+		}
+
+		@exec($cmd, $macarr);
 		return $macarr;
 	}
 

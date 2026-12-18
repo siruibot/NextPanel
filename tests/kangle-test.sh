@@ -11690,6 +11690,55 @@ grep -Fq 'kangle_ready' "$ROOT/kangle/entrypoint.sh" \
   && ok "memcached 仅监听回环并关闭 UDP（减少暴露与放大面）" \
   || bad "memcached 仍监听全部接口并开启 UDP"
 
+# ── 第 56 轮：节点同步/HTTP 响应上限/缓存原子写/清理错峰 ──
+grep -Fq 'EP_PROBE_BIN_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/geo.api.php" \
+  && ok "Geo 内核特征探测有 OS 级超时" \
+  || bad "Geo 46MB 二进制探测无超时，慢盘会拖死页面"
+grep -Fq "stream_get_contents(\$fp, 1048576)" "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && grep -Fq "'max_redirects' => 3" "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && ok "计划任务 URL 请求限制响应体与跳转次数" \
+  || bad "计划任务 URL 请求可被超大响应/无限跳转拖垮"
+grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php" \
+  && grep -Fq "stream_get_contents(\$fp, 1048576)" "$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php" \
+  && grep -Fq "'max_redirects' => 3" "$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php" \
+  && ok "通知 HTTP 请求限制响应体（1MiB）与回退跳转次数" \
+  || bad "通知 HTTP 请求仍可能整包读入超大响应/无限跳转"
+grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/lib/curl.lib.php" \
+  && grep -Fq '4194304' "$ROOT/data/kangle/nodewww/webftp/framework/lib/curl.lib.php" \
+  && ok "Curl 封装响应体截断 4MiB" \
+  || bad "Curl 封装仍整包读入远端超大响应"
+grep -Fq '8388609' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
+  && grep -Fq 'list_vh response too large or unreadable' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
+  && grep -Fq "'max_redirects' => 3" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php" \
+  && ok "CDN list_vh 同步限制响应体 8MiB/跳转次数并校验 SSL" \
+  || bad "CDN list_vh 同步仍可能被超大响应/跳转耗尽内存"
+grep -Fq 'sync_host_flow invalid host' "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
+  && grep -Fq '8388609' "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
+  && grep -Fq "'max_redirects' => 3" "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
+  && ok "辅节点流量同步校验 host 并限制响应体 8MiB/跳转次数" \
+  || bad "sync_host_flow 仍可被畸形 host/超大响应影响"
+grep -Fq 'static $last_prune' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && ! grep -Fq '($now % 17) === 0' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && ok "文件/DB 两路防重放清理均错峰执行（无 time()%17 整秒争用）" \
+  || bad "防重放清理仍按 time()%17===0 整秒并发扫描"
+grep -Fq 'invalid domain entry' "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
+  && grep -Fq 'invalid domain field' "$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php" \
+  && ok "CDN sync_vhost_cdn 域名条目标量校验" \
+  || bad "sync_vhost_cdn 域名条目数组值在 PHP 8 会 TypeError 500"
+grep -Fq 'EP_NET_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && grep -Fq 'EP_FTP_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" \
+  && ok "取 MAC 的 ifconfig/ipconfig 与 pureftpd 重启均有 OS 级超时" \
+  || bad "取 MAC/pureftpd 重启命令无超时，异常时会卡住请求"
+grep -Fq ".tmp.' . getmypid()" "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq ".tmp.'.getmypid()" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && ok "PHP 版本/FPM 扩展探测缓存改为随机临时名原子替换" \
+  || bad "探测缓存直接覆盖，并发可读到半截 JSON 触发重复探测"
+grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && grep -Fq '16777216' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && grep -Fq 'curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true)' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && ok "WebDAV/S3 响应体限 16MiB 且 S3 显式校验证书" \
+  || bad "WebDAV/S3 仍可能整包读入超大响应或未显式校验证书"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

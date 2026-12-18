@@ -173,7 +173,20 @@ function php_get_version()
 	ksort($versions);
 
 	if ($cache_file !== '') {
-		@file_put_contents($cache_file, json_encode($versions));
+		/* 并发请求同时刷新缓存时直接覆盖会读到半截 JSON 并触发重复探测；
+		 * 写同目录随机临时文件后 rename 原子替换。 */
+		$payload = json_encode($versions);
+
+		if ($payload !== false) {
+			$tmp = $cache_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+
+			if (@file_put_contents($tmp, $payload) === strlen($payload)) {
+				@chmod($tmp, 0600);
+				@rename($tmp, $cache_file);
+			}
+
+			@unlink($tmp);
+		}
 	}
 	$cached = $versions;
 	return $versions;

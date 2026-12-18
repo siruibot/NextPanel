@@ -1310,6 +1310,19 @@ class WebdavStorage extends RemoteStorage
 		}
 
 		$fp = null;
+		$ret_body = '';
+		$ret_cap = 16777216;
+		/* 响应体最多保留 16MiB：异常/被控 WebDAV 端返回超大 XML/页面时不再
+		 * 整包读入内存；列表类响应通常远小于该上限。 */
+		$collect_body = function ($ch, $chunk) use (&$ret_body, $ret_cap) {
+			$len = strlen($chunk);
+
+			if (strlen($ret_body) < $ret_cap) {
+				$ret_body .= substr($chunk, 0, $ret_cap - strlen($ret_body));
+			}
+
+			return $len;
+		};
 
 		if ($upload !== null) {
 			$fp = @fopen($upload, 'rb');
@@ -1323,7 +1336,8 @@ class WebdavStorage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_UPLOAD, true);
 			curl_setopt($ch, CURLOPT_INFILE, $fp);
 			curl_setopt($ch, CURLOPT_INFILESIZE, filesize($upload));
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, $collect_body);
 		}
 		else if ($download !== null) {
 			$fp = @fopen($download, 'wb');
@@ -1337,14 +1351,15 @@ class WebdavStorage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_FILE, $fp);
 		}
 		else {
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, $collect_body);
 		}
 
 		$result = curl_exec($ch);
 		$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 		$errno = curl_errno($ch);
 		$errmsg = curl_error($ch);
-		$ret_body = is_string($result) ? $result : '';
+		$ret_body = is_string($result) ? $result : $ret_body;
 		curl_close_safe($ch);
 
 		if ($fp) {
@@ -1919,7 +1934,34 @@ class S3Storage extends RemoteStorage
 			'Expect:'
 		));
 
+		/* S3 接口会携带签名后的凭据与对象数据：显式校验证书与主机名，并限定
+		 * 主协议为 HTTP(S)（默认即校验，避免运行环境改动后静默降级）。 */
+		curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+		curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+
+		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+			if (defined('CURLOPT_PROTOCOLS')) {
+				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
+
+			if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
+		}
+
 		$fp = null;
+		$resp_body = '';
+		$resp_cap = 16777216;
+		/* 响应体最多保留 16MiB：异常/被控 S3 端返回超大 XML/页面时不再整包读入内存。 */
+		$collect_body = function ($ch, $chunk) use (&$resp_body, $resp_cap) {
+			$len = strlen($chunk);
+
+			if (strlen($resp_body) < $resp_cap) {
+				$resp_body .= substr($chunk, 0, $resp_cap - strlen($resp_body));
+			}
+
+			return $len;
+		};
 
 		if ($upload !== null) {
 			$fp = @fopen($upload, 'rb');
@@ -1933,7 +1975,8 @@ class S3Storage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_UPLOAD, true);
 			curl_setopt($ch, CURLOPT_INFILE, $fp);
 			curl_setopt($ch, CURLOPT_INFILESIZE, filesize($upload));
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, $collect_body);
 		}
 		else if ($download !== null) {
 			$fp = @fopen($download, 'wb');
@@ -1947,13 +1990,14 @@ class S3Storage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_FILE, $fp);
 		}
 		else {
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, $collect_body);
 		}
 
 		$result = curl_exec($ch);
 		$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 		$errno = curl_errno($ch);
-		$body = is_string($result) ? $result : '';
+		$body = is_string($result) ? $result : $resp_body;
 		curl_close_safe($ch);
 
 		if ($fp) {

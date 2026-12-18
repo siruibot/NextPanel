@@ -185,6 +185,33 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：收敛 HTTP 响应/重定向与外部命令边界，补齐节点同步校验并优化缓存并发：
+  - 健康与探测：Geo 内核特征探测（[geo.api.php](data/kangle/nodewww/webftp/framework/api/geo.api.php)）
+    与 http3/webwaf 同口径为 46MB ELF `grep` 加 15s `ep_cmd_timeout`
+    （`EP_PROBE_BIN_TIMEOUT`），慢盘/卡死按「不支持」保守降级；取 MAC 的
+    `ifconfig -a`/`ipconfig /all`（[utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)）
+    与 pureftpd 重启（[nodes.api.php](data/kangle/nodewww/webftp/framework/api/nodes.api.php)）
+    补 OS 级超时，避免异常命令阻塞登录/保存请求。
+  - HTTP 客户端响应与跳转收敛：通知客户端（[notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php)）
+    curl 分支改 `CURLOPT_WRITEFUNCTION` 仅保留 1MiB 响应体、stream 回退同样限 1MiB 并
+    限制 `max_redirects=3`；计划任务 URL 请求（[admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)）
+    限制 3 次跳转、显式校验证书并限读 1MiB；`Curl` 封装（[curl.lib.php](data/kangle/nodewww/webftp/framework/lib/curl.lib.php)）
+    响应体截断 4MiB；WebDAV/S3 远程存储（[remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)）
+    响应体限 16MiB，S3 显式校验证书/主机名并限定 HTTP(S) 协议；CDN 主节点拉取
+    `list_vh`（[cdn.api.php](data/kangle/nodewww/webftp/framework/api/cdn.api.php)）与辅节点流量
+    同步（[shell.api.php](data/kangle/nodewww/webftp/framework/api/shell.api.php)）均限制 8MiB（超限拒绝）、
+    3 次跳转并显式校验证书；流量同步另校验节点 host 字面量，节点 name/skey 缺键不再告警。
+  - CDN 节点旧接口：`sync_vhost_cdn`（[cdn.ctl.php](data/kangle/nodewww/webftp/api/control/cdn.ctl.php)）
+    对域名条目做数组/标量校验（缺字段、数组值回滚并返回 500），避免 `is_ipv4()`/`addInfo()`
+    在 PHP 8 抛 TypeError。
+  - 低负载与高并发：文件防重放清理（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)）
+    由 `time()%17===0` 整秒并发 `glob`/unlink 改为进程内 60s 节流 + 5% 概率错峰（与 DB 判重同口径）；
+    PHP 版本缓存（[php.php](data/kangle/nodewww/webftp/modules/php/php.php)）与 FPM 扩展探测缓存
+    （[phpset.ctl.php](data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php)）改为随机临时名写入 +
+    rename 原子替换（0600），并发请求不再读到半截 JSON 触发重复探测/docker exec。
+  - 回归：`kangle-test.sh` 1417 PASS、`make php-test` 1668 PASS、
+    `platform-test.sh` 313 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓安全/可靠性/稳定性/可用性/流畅性与低负载高并发深度审计加固：
   - 健康探测（[healthprobe.api.php](data/kangle/nodewww/webftp/framework/api/healthprobe.api.php)）：
     HTTP 探测改为 `CURLOPT_WRITEFUNCTION` 仅保留前 1MiB 响应体并限制协议/重定向协议为

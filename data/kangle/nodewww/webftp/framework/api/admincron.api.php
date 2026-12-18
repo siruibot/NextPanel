@@ -783,11 +783,21 @@ class AdmincronAPI extends API
 
 	private function runUrl($url, $logfile)
 	{
-		$context = stream_context_create(array('http' => array(
-			'timeout' => 30,
-			'ignore_errors' => true,
-			'user_agent' => 'NextPanel-Cron/1.0'
-		)));
+		/* 跳转最多 3 次并显式校验证书：被请求 URL 可能被重定向/劫持，避免无限
+		 * 跳转或对非预期协议发起请求（与 notify/healthprobe 同口径）。 */
+		$context = stream_context_create(array(
+			'http' => array(
+				'timeout' => 30,
+				'ignore_errors' => true,
+				'user_agent' => 'NextPanel-Cron/1.0',
+				'follow_location' => 1,
+				'max_redirects' => 3,
+			),
+			'ssl' => array(
+				'verify_peer' => true,
+				'verify_peer_name' => true,
+			),
+		));
 		// 响应头从 stream 元数据读取：PHP 5.6~8.x 通用，且不触碰已弃用的 $http_response_header
 		$body = false;
 		$code = 0;
@@ -795,7 +805,8 @@ class AdmincronAPI extends API
 
 		if ($fp) {
 			$meta = stream_get_meta_data($fp);
-			$body = stream_get_contents($fp);
+			// 响应体最多读取 1MiB：被请求站点返回超大页面时不再整包读入内存。
+			$body = stream_get_contents($fp, 1048576);
 			fclose($fp);
 
 			// 发生跳转时 wrapper_data 含多段响应头，取最后一个状态行

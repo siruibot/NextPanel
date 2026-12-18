@@ -309,10 +309,19 @@ class ShellAPI extends API
 	public function sync_host_flow($node, $t, $month, $day, $hour, $poststr)
 	{
 		$opts = array(
-			'http' => array('timeout' => 120, 'method' => 'POST', 'content' => http_build_query($poststr, '', '&'))
-			);
+			'http' => array(
+				'timeout' => 120,
+				'method' => 'POST',
+				'content' => http_build_query($poststr, '', '&'),
+				'follow_location' => 1,
+				'max_redirects' => 3,
+			),
+			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),
+		);
+		$node_name = (is_array($node) && isset($node['name']) && is_scalar($node['name']))
+			? strval($node['name']) : '';
 		daocall('manynode', 'updateManynode', array(
-	$node['name'],
+	$node_name,
 	array('synctime' => time(), 'syncstatus' => 0)
 	));
 		$scheme = (function_exists('ep_api_https_required') && ep_api_https_required()) ? 'https' : 'http';
@@ -324,9 +333,16 @@ class ShellAPI extends API
 			$host = '[' . $host . ']';
 		}
 
+		/* 节点 host 来自管理端/数据库，会拼进 URL 主机位；拒绝空白、路径、
+		 * 用户信息等可造成 URL 注入的字符（IPv4/域名与 [IPv6] 字面量放行）。 */
+		if (!preg_match('/^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)$/', $host)) {
+			echo "sync_host_flow invalid host\r\n";
+			return false;
+		}
+
 		$url = $scheme . '://' . $host . ':' . intval(isset($node['port']) ? $node['port'] : 0) . '/api/?c=cdn&a=getflow';
 		$setting = daocall('setting', 'getAll', array());
-		$skey = $node['skey'];
+		$skey = (is_array($node) && isset($node['skey']) && is_scalar($node['skey'])) ? strval($node['skey']) : '';
 
 		if (!$skey) {
 			// skey 为可选配置，getAll 缺键时直接取值 PHP 8 告警；缺省空串参与 md5，
@@ -351,15 +367,16 @@ class ShellAPI extends API
 		}
 		echo 'url=';
 		echo $url . "\r\n";
-		$result = @file_get_contents($url, false, stream_context_create($opts));
+		/* 最多读取 8MiB+1：异常/被控辅节点返回超大响应时不再整包读入内存。 */
+		$result = @file_get_contents($url, false, stream_context_create($opts), 0, 8388609);
 
-		if (!$result) {
+		if (!$result || strlen($result) > 8388608) {
 			echo "sync_host_flow not result\r\n";
 			return false;
 		}
 
 		daocall('manynode', 'updateManynode', array(
-	$node['name'],
+	$node_name,
 	array('synctime' => time(), 'syncstatus' => 1)
 	));
 		$flow = explode('=200|', $result);

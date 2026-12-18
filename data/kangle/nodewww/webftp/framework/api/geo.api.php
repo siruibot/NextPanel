@@ -243,6 +243,11 @@ class GeoAPI extends API
 		$out = array();
 		$status = -1;
 		$cmd = 'LC_ALL=C grep -a -m 1 -E ' . escapeshellarg('KGeoMark|geo_mark_download') . ' ' . escapeshellarg(self::BIN) . ' 2>/dev/null';
+		/* 与 http3.api/webwaf.api 探测同口径：46MB ELF 在磁盘/CPU 吃紧时 grep
+		 * 可能明显变慢，加 OS 级超时；卡死按「不支持」保守处理，不拖死页面。 */
+		if (function_exists('ep_cmd_timeout')) {
+			$cmd = ep_cmd_timeout($cmd, 15, 'EP_PROBE_BIN_TIMEOUT');
+		}
 		@exec($cmd, $out, $status);
 		return $status === 0;
 	}

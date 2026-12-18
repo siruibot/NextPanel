@@ -1287,7 +1287,20 @@ class NotifyApi extends API
 			$ch = curl_init();
 			curl_setopt($ch, CURLOPT_URL, $url);
 			curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			/* 响应体最多保留 1MiB：被通知端/被控 webhook 返回超大响应时不再
+			 * 整包读入内存；通知会在故障期多通道发送，放大后挤压 FPM。 */
+			$resp_body = '';
+			$resp_cap = 1048576;
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$resp_body, $resp_cap) {
+				$len = strlen($chunk);
+
+				if (strlen($resp_body) < $resp_cap) {
+					$resp_body .= substr($chunk, 0, $resp_cap - strlen($resp_body));
+				}
+
+				return $len;
+			});
 			curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
@@ -1309,15 +1322,15 @@ class NotifyApi extends API
 				curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
 			}
 
-			$result = curl_exec($ch);
+			$exec_ok = curl_exec($ch);
 			$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 			$err = curl_error($ch);
 
-			if ($result === false) {
+			if ($exec_ok === false) {
 				return array('ok' => false, 'code' => $code, 'body' => '', 'error' => $err !== '' ? $err : 'curl 失败');
 			}
 
-			return array('ok' => true, 'code' => $code, 'body' => strval($result), 'error' => '');
+			return array('ok' => true, 'code' => $code, 'body' => strval($resp_body), 'error' => '');
 		}
 
 		// 退路：allow_url_fopen 场景（本容器有 curl，一般不走这里）
@@ -1325,6 +1338,7 @@ class NotifyApi extends API
 			'method'        => $method,
 			'timeout'       => $timeout,
 			'follow_location' => 1,
+			'max_redirects' => 3,
 			'ignore_errors' => true,
 			'header'        => implode("\r\n", $headers),
 		), 'ssl' => array('verify_peer' => true, 'verify_peer_name' => true));
@@ -1339,7 +1353,8 @@ class NotifyApi extends API
 
 		if ($fp !== false) {
 			$meta = stream_get_meta_data($fp);
-			$resp = stream_get_contents($fp);
+			// 与 curl 分支同口径：响应体最多读取 1MiB。
+			$resp = stream_get_contents($fp, 1048576);
 			fclose($fp);
 
 			// 响应头从 stream 元数据读取：PHP 8.5 已弃用预定义局部变量

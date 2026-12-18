@@ -406,15 +406,34 @@ class CdnControl extends Control
 
 			$add_failed = false;
 
+			/* 与 sync_cdn_domain 同口径校验：域名条目来自对端 JSON，缺字段/数组值
+			 * 会让 is_ipv4() 在 PHP 8 抛 TypeError 或把畸形标量写入 vhostinfo。 */
 			foreach ($domain as $in) {
-				$check_value = apicall('utils', 'is_ipv4', array($in['value']));
-				$infovalue = $in['value'];
+				if (!is_array($in)) {
+					$db->rollBack();
+					@unlink($acess_dir . $xmlfilename);
+					whm_return(500, array('error' => 'invalid domain entry'));
+				}
+
+				foreach (array('vhost', 'name', 'type', 'value') as $field) {
+					if (!isset($in[$field]) || !is_scalar($in[$field])) {
+						$db->rollBack();
+						@unlink($acess_dir . $xmlfilename);
+						whm_return(500, array('error' => 'invalid domain field'));
+					}
+				}
+			}
+
+			foreach ($domain as $in) {
+				$in_value = strval($in['value']);
+				$check_value = apicall('utils', 'is_ipv4', array($in_value));
+				$infovalue = $in_value;
 
 				if (!$check_value) {
 					$infovalue = 'http://' . $_SERVER['REMOTE_ADDR'] . '/';
 				}
 
-				if (!daocall('vhostinfo', 'addInfo', array($prefix . $in['vhost'], $in['name'], $in['type'], $infovalue))) {
+				if (!daocall('vhostinfo', 'addInfo', array($prefix . strval($in['vhost']), strval($in['name']), strval($in['type']), $infovalue))) {
 					$add_failed = true;
 					break;
 				}

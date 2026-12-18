@@ -1997,8 +1997,13 @@ function ep_api_nonce_consume($nonce, $ttl = 600)
 		return true;
 	}
 
-	// 低频清理，避免判重目录无限增长。
-	if (($now % 17) === 0) {
+	/* 低频清理，避免判重目录无限增长。原实现用 time()%17===0：那一整秒内的
+	 * 并发 API 请求会同时 glob/unlink 整个目录，形成无谓的文件系统扫描与
+	 * 目录项争用；与 DB 判重路径同口径改为进程内至少间隔 60s 且 5% 概率错峰。 */
+	static $last_prune = 0;
+
+	if ($now - $last_prune >= 60 && mt_rand(1, 20) === 1) {
+		$last_prune = $now;
 		$files = @glob($dir . '/*');
 
 		if (is_array($files)) {

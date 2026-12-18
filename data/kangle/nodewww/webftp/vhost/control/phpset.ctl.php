@@ -405,7 +405,19 @@ class PhpsetControl extends Control
 		}
 		if($probe === null){
 			$probe = $this->probeFpmContainer($container);
-			if($probe['ok'] && $cache_file !== '') @file_put_contents($cache_file, json_encode($probe));
+			if($probe['ok'] && $cache_file !== ''){
+				/* 与 php_versions 缓存同口径：随机临时名写入后 rename，避免并发
+				 * 读到半截 JSON 触发反复 docker exec 探测。 */
+				$payload = json_encode($probe);
+				if($payload !== false){
+					$tmp = $cache_file.'.tmp.'.getmypid().'.'.mt_rand(1000, 9999);
+					if(@file_put_contents($tmp, $payload) === strlen($payload)){
+						@chmod($tmp, 0600);
+						@rename($tmp, $cache_file);
+					}
+					@unlink($tmp);
+				}
+			}
 		}
 
 		// 面板已接管的扩展（enable 文件存在 = 开）

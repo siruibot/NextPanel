@@ -64,6 +64,11 @@ proto_check('notify::httpRequest 限制主请求协议为 HTTP/HTTPS',
 	&& strpos($notifyHttp, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
 proto_check('notify::httpRequest 限制重定向协议为 HTTP/HTTPS',
 	strpos($notifyHttp, 'CURLOPT_REDIR_PROTOCOLS') !== false);
+proto_check('notify::httpRequest 响应体截断为 1MiB（curl 与 stream 回退）',
+	strpos($notifyHttp, 'CURLOPT_WRITEFUNCTION') !== false
+	&& strpos($notifyHttp, 'stream_get_contents($fp, 1048576)') !== false);
+proto_check('notify::httpRequest stream 回退限制最多 3 次跳转',
+	strpos($notifyHttp, "'max_redirects' => 3") !== false);
 
 $remoteReq = proto_extract($remote, 'private function request($method, $url');
 proto_check('remotestorage WebDAV::request 方法存在', $remoteReq !== '');
@@ -71,6 +76,12 @@ proto_check('remotestorage WebDAV 请求限制主协议与重定向协议为 HTT
 	strpos($remoteReq, 'CURLOPT_PROTOCOLS') !== false
 	&& strpos($remoteReq, 'CURLOPT_REDIR_PROTOCOLS') !== false
 	&& strpos($remoteReq, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
+proto_check('remotestorage WebDAV/S3 响应体均限制 16MiB',
+	substr_count($remote, '16777216') >= 2
+	&& substr_count($remote, 'CURLOPT_WRITEFUNCTION') >= 2);
+proto_check('remotestorage S3 显式校验对端证书与主机名',
+	strpos($remote, 'curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true)') !== false
+	&& strpos($remote, 'curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2)') !== false);
 
 printf("\nPHP notify_protocol_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

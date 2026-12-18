@@ -18,6 +18,7 @@ class Curl
 	private $obj;
 	private $error;
 	private $result;
+	private $body = '';
 
 	public function __construct($url, $port = null, $post = 1, $timeout = 15)
 	{
@@ -62,7 +63,20 @@ class Curl
 
 		curl_setopt($this->obj, CURLOPT_TIMEOUT, $this->timeout);
 		curl_setopt($this->obj, CURLOPT_CONNECTTIMEOUT, max(1, min(5, intval($this->timeout))));
-		curl_setopt($this->obj, CURLOPT_RETURNTRANSFER, 1);
+		/* 响应体最多保留 4MiB：远端返回超大 JSON 时不再整包读入 FPM 内存。
+		 * WRITEFUNCTION 截断保留前 4MiB，仍返回 chunk 长度让传输正常结束。 */
+		$this->body = '';
+		$cap = 4194304;
+		curl_setopt($this->obj, CURLOPT_RETURNTRANSFER, false);
+		curl_setopt($this->obj, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use ($cap) {
+			$len = strlen($chunk);
+
+			if (strlen($this->body) < $cap) {
+				$this->body .= substr($chunk, 0, $cap - strlen($this->body));
+			}
+
+			return $len;
+		});
 		curl_setopt($this->obj, CURLOPT_FOLLOWLOCATION, false);
 
 		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
@@ -89,13 +103,15 @@ class Curl
 
 	public function call()
 	{
-		$this->result = curl_exec($this->obj);
+		$exec_ok = curl_exec($this->obj);
 
-		if ($this->result === false) {
+		if ($exec_ok === false) {
 			$this->error = 'curl: ' . curl_error($this->obj);
 			// curl_close() 自 PHP 8.0 起为空操作、8.5 起已弃用；句柄随作用域释放。
 			return false;
 		}
+
+		$this->result = $this->body;
 
 		$http_code = intval(curl_getinfo($this->obj, CURLINFO_HTTP_CODE));
 		$this->error = '';

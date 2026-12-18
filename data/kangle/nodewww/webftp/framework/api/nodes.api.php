@@ -435,7 +435,14 @@ class NodesAPI extends API
 				$content = $tpl->fetch('pureftpd');
 
 				if ($this->writeCfgFile('/etc/init.d/pureftpd', $content)) {
-					exec('/etc/init.d/pureftpd restart');
+					$cmd = '/etc/init.d/pureftpd restart';
+
+					/* FTP 初始化脚本异常时可能阻塞，加 OS 级超时避免占用保存请求。 */
+					if (function_exists('ep_cmd_timeout')) {
+						$cmd = ep_cmd_timeout($cmd, 30, 'EP_FTP_TIMEOUT');
+					}
+
+					exec($cmd);
 				}
 				else {
 					$cfg_ok = false;

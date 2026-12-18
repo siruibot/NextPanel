@@ -812,8 +812,14 @@ class CdnAPI extends API
 		}
 
 		$opts = array(
-			'http' => array('timeout' => 120, 'header' => "Connection: close\r\n")
-			);
+			'http' => array(
+				'timeout' => 120,
+				'header' => "Connection: close\r\n",
+				'follow_location' => 1,
+				'max_redirects' => 3,
+			),
+			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),
+		);
 		$url .= '?c=cdn&a=list_vh';
 		$skey = daocall('setting', 'get', array('skey'));
 		$r = time() . random_int(100000, 999999);
@@ -825,7 +831,14 @@ class CdnAPI extends API
 		if ($s2 !== '') {
 			$url .= '&s2=' . $s2;
 		}
-		$msg = @file_get_contents($url, false, stream_context_create($opts));
+		/* 最多读取 8MiB+1：被控/异常辅节点返回超大响应时不再整包读入内存；
+		 * 超过上限视为非法响应直接拒绝，不回写残缺 XML。 */
+		$msg = @file_get_contents($url, false, stream_context_create($opts), 0, 8388609);
+
+		if ($msg === false || strlen($msg) > 8388608) {
+			trigger_error('list_vh response too large or unreadable');
+			return false;
+		}
 
 		/* 该响应会被原样写成 safe_dir/vh.d/<host>.xml 并交给 kangle 加载，
 		 * 只认一个公开注释标记等于把「远端返回什么」当成可信配置：任何中间人
