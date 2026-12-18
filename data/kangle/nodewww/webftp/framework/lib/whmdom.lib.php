@@ -101,8 +101,14 @@ class WhmdomClient
 	{
 		$this->result = array();
 		$opts = array(
-			'http' => array('method' => WHM_CALL_METHOD, 'header' => 'Authorization: ' . $this->auth . "\r\n")
-			);
+			'http' => array(
+				'method' => WHM_CALL_METHOD,
+				'header' => 'Authorization: ' . $this->auth . "\r\n",
+				'follow_location' => 1,
+				'max_redirects' => 3,
+			),
+			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),
+		);
 
 		if (WHM_CALL_METHOD == 'POST') {
 			$opts['http']['content'] = $call->buildPostData();
@@ -119,7 +125,8 @@ class WhmdomClient
 			$url .= '&' . $call->buildPostData();
 		}
 
-		$msg = @file_get_contents($url, false, stream_context_create($opts));
+		// 响应体最多读取 32MiB：异常/被控节点返回超大 XML 时不再整包读入内存。
+		$msg = @file_get_contents($url, false, stream_context_create($opts), 0, 33554432);
 
 		if ($msg === FALSE) {
 			$this->err_msg = 'cann\'t connect to host';

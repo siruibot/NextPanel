@@ -1061,8 +1061,20 @@ class DnsapiApi extends API
 	private function http($url, $method = 'GET', $body = null, $headers = array())
 	{
 		$ch = curl_init($url);
+		/* 响应体最多保留 4MiB：服务商端点异常/被控时不再整包读入 FPM 内存。 */
+		$resp_body = '';
+		$resp_cap = 4194304;
 		$opts = array(
-			CURLOPT_RETURNTRANSFER => true,
+			CURLOPT_RETURNTRANSFER => false,
+			CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$resp_body, $resp_cap) {
+				$len = strlen($chunk);
+
+				if (strlen($resp_body) < $resp_cap) {
+					$resp_body .= substr($chunk, 0, $resp_cap - strlen($resp_body));
+				}
+
+				return $len;
+			},
 			// 单次 DNS API 调用压到 15s：kangle 对 CGI 响应有约 60s 的
 			// recv-head 超时（实测 504），一次 apply 最多串 4~6 个 API 调用，
 			// 25s 上限在服务商抖动时会顶穿 60s。
@@ -1092,14 +1104,14 @@ class DnsapiApi extends API
 		if ($body !== null) {
 			curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
 		}
-		$resp = curl_exec($ch);
+		$exec_ok = curl_exec($ch);
 		$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 		$err = curl_error($ch);
-		if ($resp === false) {
+		if ($exec_ok === false) {
 			$this->apilog('dnsapi: 网络错误 ' . $url . ' ' . $err);
 			return array('neterr' => '网络错误：' . $err, 'url' => $url);
 		}
-		return array('code' => $code, 'body' => $resp, 'json' => json_decode($resp, true), 'url' => $url);
+		return array('code' => $code, 'body' => $resp_body, 'json' => json_decode($resp_body, true), 'url' => $url);
 	}
 
 	/**
@@ -1640,9 +1652,24 @@ class DnsapiApi extends API
 			'scope' => array('region' => array('id' => $ep['region'])),
 		)));
 		$token = '';
+		$hw_body = '';
+		$hw_cap = 524288;
 		$ch = curl_init($ep['iam'] . '/v3/auth/tokens');
 		curl_setopt_array($ch, array(
-			CURLOPT_RETURNTRANSFER => true,
+			/* IAM 握手携带账号口令：显式校验 TLS 证书并限定 HTTP(S) 协议；
+			 * 响应体仅用于错误提示，最多保留 512KiB。 */
+			CURLOPT_SSL_VERIFYPEER => true,
+			CURLOPT_SSL_VERIFYHOST => 2,
+			CURLOPT_RETURNTRANSFER => false,
+			CURLOPT_WRITEFUNCTION => function ($curl, $chunk) use (&$hw_body, $hw_cap) {
+				$len = strlen($chunk);
+
+				if (strlen($hw_body) < $hw_cap) {
+					$hw_body .= substr($chunk, 0, $hw_cap - strlen($hw_body));
+				}
+
+				return $len;
+			},
 			CURLOPT_TIMEOUT => 20,
 			CURLOPT_CONNECTTIMEOUT => 10,
 			CURLOPT_POST => true,
@@ -1655,7 +1682,16 @@ class DnsapiApi extends API
 				return strlen($header);
 			},
 		));
-		$resp = curl_exec($ch);
+		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+			if (defined('CURLOPT_PROTOCOLS')) {
+				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
+			if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
+		}
+		$exec_ok = curl_exec($ch);
+		$resp = $exec_ok === false ? false : $hw_body;
 		$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 		$err = curl_error($ch);
 		$this->apilog('dnsapi[huaweicloud] POST iam/v3/auth/tokens HTTP ' . $code);

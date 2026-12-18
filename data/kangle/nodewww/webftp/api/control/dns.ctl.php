@@ -387,55 +387,39 @@ class DnsControl extends Control
 		$ip = isset($info['ip']) && is_scalar($info['ip']) ? strval($info['ip']) : '';
 
 		if ($ip !== '') {
-			$ip_tmp_file = $this->ip_file . '.tmp';
+			/* 唯一临时名（pid + 随机串）：并发 sync_init 不再共用固定 ip.conf.tmp
+			 * 互相覆盖；首次写入同样先写临时文件、经 checkConf 校验后再 rename，
+			 * 短写/语法错误配置不会直接落成线上 ip.conf。 */
+			$ip_tmp_file = $this->ip_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+			$fp = @fopen($ip_tmp_file, 'wt');
 
-			if (file_exists($this->ip_file)) {
-				$fp = fopen($ip_tmp_file, 'wt');
-
-				if (!$fp) {
-					whm_return(500);
-				}
-
-				// 磁盘满时 fwrite 返回已写字节数而非 false；原实现忽略返回值，
-				// 残缺 IP 配置经 rename 上位后仍报同步成功，解析记录指向错误地址。
-				$written = fwrite($fp, $ip);
-				$closed = fclose($fp);
-
-				if ($written !== strlen($ip) || !$closed) {
-					@unlink($ip_tmp_file);
-					whm_return(500);
-				}
-
-				$check = apicall('bind', 'checkConf', array($ip_tmp_file));
-
-				if ($check !== true) {
-					@unlink($ip_tmp_file);
-					whm_return(500);
-				}
-
-				// 不能先删旧配置再 rename：中途失败会留下「旧 IP 配置已消失、新配置
-				// 未上位」的空窗，named 重载/重启直接失败。rename 覆盖是原子的，
-				// 失败时旧文件原样保留，解析仍可用。
-				if (!@rename($ip_tmp_file, $this->ip_file)) {
-					@unlink($ip_tmp_file);
-					whm_return(500);
-				}
+			if (!$fp) {
+				whm_return(500);
 			}
-			else {
-				$fp = fopen($this->ip_file, 'wt');
 
-				if (!$fp) {
-					whm_return(500);
-				}
+			// 磁盘满时 fwrite 返回已写字节数而非 false；原实现忽略返回值，
+			// 残缺 IP 配置经 rename 上位后仍报同步成功，解析记录指向错误地址。
+			$written = fwrite($fp, $ip);
+			$closed = fclose($fp);
 
-				// 同上：短写必须删掉残缺文件并如实返回失败，否则 bindInit 用坏配置报成功。
-				$written = fwrite($fp, $ip);
-				$closed = fclose($fp);
+			if ($written !== strlen($ip) || !$closed) {
+				@unlink($ip_tmp_file);
+				whm_return(500);
+			}
 
-				if ($written !== strlen($ip) || !$closed) {
-					@unlink($this->ip_file);
-					whm_return(500);
-				}
+			$check = apicall('bind', 'checkConf', array($ip_tmp_file));
+
+			if ($check !== true) {
+				@unlink($ip_tmp_file);
+				whm_return(500);
+			}
+
+			// 不能先删旧配置再 rename：中途失败会留下「旧 IP 配置已消失、新配置
+			// 未上位」的空窗，named 重载/重启直接失败。rename 覆盖是原子的，
+			// 失败时原文件原样保留，解析仍可用。
+			if (!@rename($ip_tmp_file, $this->ip_file)) {
+				@unlink($ip_tmp_file);
+				whm_return(500);
 			}
 		}
 

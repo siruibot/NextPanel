@@ -21,8 +21,10 @@ class VhostDAO extends DAO
 	 */
 	public function listVhostNotcdn($prefix = '@', $fields = null)
 	{
+		$prefix = (string) $prefix;
 		$len = strlen($prefix);
-		$where = 'substr(`name`,0,' . $len . ')!=\'' . $prefix . '\'';
+		// 前缀参与 SQL 字符串条件：统一转义，避免调用方传入引号截断查询。
+		$where = 'substr(`name`,0,' . $len . ')!=\'' . $this->daddslashes($prefix) . '\'';
 		return $this->select($fields, $where);
 	}
 

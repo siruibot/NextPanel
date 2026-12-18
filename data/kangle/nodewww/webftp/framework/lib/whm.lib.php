@@ -215,8 +215,13 @@ class WhmClient
 	{
 		$this->result = array();
 		$opts = array(
-			'http' => array('method' => WHM_CALL_METHOD)
-			);
+			'http' => array(
+				'method' => WHM_CALL_METHOD,
+				'follow_location' => 1,
+				'max_redirects' => 3,
+			),
+			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),
+		);
 
 		if (WHM_CALL_METHOD == 'POST') {
 			$opts['http']['content'] = $call->buildPostData();
@@ -235,8 +240,14 @@ class WhmClient
 	{
 		$this->result = array();
 		$opts = array(
-			'http' => array('method' => WHM_CALL_METHOD, 'header' => 'Authorization: ' . $this->auth . "\r\n")
-			);
+			'http' => array(
+				'method' => WHM_CALL_METHOD,
+				'header' => 'Authorization: ' . $this->auth . "\r\n",
+				'follow_location' => 1,
+				'max_redirects' => 3,
+			),
+			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),
+		);
 
 		if (WHM_CALL_METHOD == 'POST') {
 			$opts['http']['content'] = $call->buildPostData();
@@ -287,7 +298,8 @@ class WhmClient
 
 		if ($fp !== false) {
 			$meta = stream_get_meta_data($fp);
-			$msg = stream_get_contents($fp);
+			// 响应体最多读取 32MiB：被控/异常节点返回超大 XML 时不再整包读入内存。
+			$msg = stream_get_contents($fp, 33554432);
 			fclose($fp);
 
 			// 响应头从 stream 元数据读取：PHP 8.5 已弃用预定义局部变量

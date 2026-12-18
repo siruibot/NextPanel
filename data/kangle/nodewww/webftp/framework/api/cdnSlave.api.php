@@ -60,9 +60,13 @@ class CdnSlaveAPI extends API
 		$names = '';
 
 		if (count($del) > 0 || count($sync) > 0) {
-			daocall('vhost', 'begin');
-
 			try {
+				/* begin 也放入 try：事务开启失败同样要归并到事务失败返回，
+				 * 不再让 PDOException 冒泡成未捕获 500。 */
+				if (daocall('vhost', 'begin') === false) {
+					return $this->result(false, 0, 0, array('数据库事务开启失败'));
+				}
+
 				foreach ($del as $vh) {
 					$name = $this->safe_name($vh);
 
@@ -90,10 +94,16 @@ class CdnSlaveAPI extends API
 					}
 				}
 
-				daocall('vhost', 'commit');
+				if (daocall('vhost', 'commit') === false) {
+					throw new Exception('提交事务失败');
+				}
 			}
-			catch (Exception $e) {
-				daocall('vhost', 'rollback');
+			catch (Throwable $e) {
+				try {
+					daocall('vhost', 'rollback');
+				}
+				catch (Throwable $e2) {
+				}
 				return $this->result(false, 0, 0, array('数据库事务失败: ' . $e->getMessage()));
 			}
 
@@ -234,14 +244,22 @@ class CdnSlaveAPI extends API
 
 		$names .= $vh_name . ',';
 		daocall('vhost', 'insertVhost', array($arr));
+
+		/* insertVhost 无论 REPLACE 是否成功都返回 uid，必须回查确认站点真的落库，
+		 * 否则主节点收到“成功”但本站点实际不存在。 */
+		if (!daocall('vhost', 'getVhost', array($vh_name))) {
+			return array('ok' => false, 'error' => '写入站点失败: ' . $vh_name);
+		}
+
 		daocall('vhostinfo', 'delAllInfo', array($vh_name));
 
 		foreach ($infos as $info) {
-			if (!is_array($info) || !isset($info['name'], $info['type'])) {
+			if (!is_array($info) || !isset($info['name'], $info['type'])
+				|| !is_scalar($info['name']) || !is_scalar($info['type'])) {
 				continue;
 			}
 
-			$infovalue = isset($info['value']) ? $info['value'] : '';
+			$infovalue = isset($info['value']) && is_scalar($info['value']) ? strval($info['value']) : '';
 
 			if (intval($info['type']) == 0
 				&& is_string($infovalue)
@@ -251,13 +269,22 @@ class CdnSlaveAPI extends API
 				$infovalue = 'http://' . $ip . ':0/';
 			}
 
-			$multi = isset($info['multi']) ? $info['multi'] : true;
-			$id = isset($info['id']) ? $info['id'] : 1000;
-			daocall('vhostinfo', 'addInfo', array($vh_name, $info['name'], $info['type'], $infovalue, $multi, $id));
+			$multi = isset($info['multi']) ? (bool) $info['multi'] : true;
+			$id = isset($info['id']) ? intval($info['id']) : 1000;
+
+			/* 写入失败时清掉本站点已写入的半套域名，避免返回失败但事务提交后
+			 * 留下残缺站点信息。 */
+			if (!daocall('vhostinfo', 'addInfo', array($vh_name, strval($info['name']), intval($info['type']), $infovalue, $multi, $id))) {
+				daocall('vhostinfo', 'delAllInfo', array($vh_name));
+				return array('ok' => false, 'error' => '写入站点域名失败: ' . $vh_name);
+			}
 		}
 
 		if (!empty($arr['port'])) {
-			daocall('vhostinfo', 'addBind', array($vh_name, '', $arr['port']));
+			if (!daocall('vhostinfo', 'addBind', array($vh_name, '', intval($arr['port'])))) {
+				daocall('vhostinfo', 'delAllInfo', array($vh_name));
+				return array('ok' => false, 'error' => '写入站点端口失败: ' . $vh_name);
+			}
 		}
 
 		return array('ok' => true, 'error' => '');

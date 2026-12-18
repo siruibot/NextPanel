@@ -320,13 +320,25 @@ function ep_lang_options()
  */
 function get_lang()
 {
+	/* 低负载：get_lang() 会在 Control 构造/fetch/loadSetting/ep_t 中被多次调用，
+	 * 每次都 array_merge 整份语言包（约 250 条）属于重复计算。语言包在运行期
+	 * 只加载一次且 ep_locale() 固定，按 locale 进程内缓存合并结果即可。 */
+	static $cache = array();
+
 	$locale = ep_locale();
+
+	if (isset($cache[$locale])) {
+		return $cache[$locale];
+	}
+
 	$base = isset($GLOBALS['lang']['en']) && is_array($GLOBALS['lang']['en'])
 		? $GLOBALS['lang']['en'] : array();
 	$pack = isset($GLOBALS['lang'][$locale]) && is_array($GLOBALS['lang'][$locale])
 		? $GLOBALS['lang'][$locale] : array();
 
-	return array_merge($base, $pack);
+	$cache[$locale] = array_merge($base, $pack);
+
+	return $cache[$locale];
 }
 
 function get_number_version()

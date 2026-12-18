@@ -185,6 +185,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS/BIND 配置原子写与并发隔离、节点同步事务校验、WHM/DNS API 响应上限与语言包缓存：
+  - DNS/BIND 配置写入（[bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)、
+    [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)）：zone 文件与
+    `sync_init` 的 ip.conf 写入统一改用「唯一临时名（pid + 随机串）→ named-checkzone/
+    checkConf 校验 → rename」原子替换（新建分支不再绕过 checkZone 直接落盘），并发保存/
+    定时刷新不再共用固定 `.tmp` 互相覆盖；`generateRndcConf` 改为唯一临时文件 + chmod 0600 +
+    rename，含 TSIG 密钥的 rndc.conf 不再直接截断写入。
+  - CDN 辅节点同步（[cdnSlave.api.php](data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php)）：
+    事务 `begin()` 纳入 try、`rollback()` 自身异常兜底、`commit()` 失败显式回滚报错；
+    `insertVhost` 后回查站点确已落库，`addInfo`/`addBind` 失败清理本站点已写域名并返回错误，
+    不再静默成功导致主节点误判同步完成。
+  - 远程调用响应上限：WHM 客户端（[whm.lib.php](data/kangle/nodewww/webftp/framework/lib/whm.lib.php)、
+    [whmdom.lib.php](data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php)）限制最多 3 次跳转、
+    显式校验证书并限读 32MiB；DNS API（[dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)）
+    HTTP 响应限 4MiB，华为 IAM 握手显式 `CURLOPT_SSL_VERIFYPEER/HOST` + HTTP(S) 协议限制 +
+    512KiB 响应上限。
+  - SQL 与低负载：`listVhostNotcdn`（[vhost.dao.php](data/kangle/nodewww/webftp/framework/dao/vhost.dao.php)）
+    前缀拼接前统一 `daddslashes`；`get_lang()`（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)）
+    按 locale 进程内缓存英文基底与当前语言包的合并结果，避免 Control 构造/fetch/loadSetting/
+    `ep_t()` 多次重复 `array_merge` 整份词条。
+  - 回归：`kangle-test.sh` 1425 PASS、`make php-test` 1668 PASS、
+    `platform-test.sh` 313 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：收敛 HTTP 响应/重定向与外部命令边界，补齐节点同步校验并优化缓存并发：
   - 健康与探测：Geo 内核特征探测（[geo.api.php](data/kangle/nodewww/webftp/framework/api/geo.api.php)）
     与 http3/webwaf 同口径为 46MB ELF `grep` 加 15s `ep_cmd_timeout`

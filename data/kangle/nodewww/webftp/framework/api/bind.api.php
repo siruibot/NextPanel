@@ -374,68 +374,45 @@ class BindAPI extends API
 			}
 		}
 		$view_file = $domain_dir . "/" . $view;
-		if (file_exists($view_file)) {
-			$view_tmp_file = $view_file . ".tmp";
-			$fp = fopen($view_tmp_file, "wt");
-			if (!$fp) {
-				$this->setErrorMsg("打开文件失败:" . $view_tmp_file . " line " . 301);
-				return false;
-			}
-			// 磁盘满时 fwrite 会短写，截断的 zone 若恰好停在记录边界，
-			// checkZone 仍会通过并发布出去；先校验写入长度。
-			if (fwrite($fp, $str) !== strlen($str)) {
-				fclose($fp);
-				@unlink($view_tmp_file);
-				$this->setErrorMsg("写入 zone 临时文件不完整:" . $view_tmp_file . " line " . 301);
-				return false;
-			}
-			if (!fclose($fp)) {
-				@unlink($view_tmp_file);
-				$this->setErrorMsg("关闭 zone 临时文件失败:" . $view_tmp_file);
-				return false;
-			}
-			$check = $this->checkZone($domain, $view_tmp_file);
-			if ($check === false) {
-				@unlink($view_tmp_file);
-				$this->setErrorMsg("check zone file failed line:" . 308);
-				return false;
-			}
-			if ($check === true) {
-				// Linux 下 rename 可原子替换目标；原实现先 unlink 旧 zone，一旦
-				// rename 失败会把最后一份可解析配置也删掉。
-				if (!@rename($view_tmp_file, $view_file)) {
-					@unlink($view_tmp_file);
-					$this->setErrorMsg("无法重命名文件" . $view_tmp_file . " line " . 314);
-					return false;
-				}
-				if (!file_exists($view_file)) {
-					$this->setErrorMsg("file not found " . $view_file . " line:" . 318);
-					return false;
-				}
-				return true;
-			}
-			$this->setErrorMsg(implode(" ", $check));
-			return false;
-		}
-		$fp = fopen($domain_dir . "/" . $view, "wt");
+		/* 新建分支此前不执行 named-checkzone，非法记录会直接随 named.conf 发布；
+		 * 现在新建与覆盖统一走同目录唯一临时文件（pid + 随机串）：并发保存/定时刷新
+		 * 同一 zone 时不再共用固定 <view>.tmp 互相覆盖出半截配置，且都先写临时文件并
+		 * 通过 named-checkzone 校验后再 rename，失败时旧 zone 原样保留。 */
+		$view_tmp_file = $view_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+		$fp = @fopen($view_tmp_file, "wt");
 		if (!$fp) {
-			$this->setErrorMsg("打开文件失败: " . $domain_dir . "/" . $view . " line " . 328);
+			$this->setErrorMsg("打开文件失败:" . $view_tmp_file . " line " . 301);
 			return false;
 		}
-		if (fwrite($fp, $str) !== strlen($str)) {
-			fclose($fp);
-			@unlink($domain_dir . "/" . $view);
-			$this->setErrorMsg("写入 zone 文件不完整: " . $domain_dir . "/" . $view . " line " . 328);
+		// 磁盘满时 fwrite 会短写，截断的 zone 若恰好停在记录边界，
+		// checkZone 仍会通过并发布出去；先校验写入长度。
+		$written = fwrite($fp, $str);
+		$closed = fclose($fp);
+		if ($written !== strlen($str) || !$closed) {
+			@unlink($view_tmp_file);
+			$this->setErrorMsg("写入 zone 文件不完整:" . $view_tmp_file . " line " . 301);
 			return false;
 		}
-		if (!fclose($fp)) {
-			@unlink($domain_dir . "/" . $view);
-			$this->setErrorMsg("关闭 zone 文件失败: " . $domain_dir . "/" . $view);
+		$check = $this->checkZone($domain, $view_tmp_file);
+		if ($check !== true) {
+			@unlink($view_tmp_file);
+			if ($check === false) {
+				$this->setErrorMsg("check zone file failed line:" . 308);
+			}
+			else {
+				$this->setErrorMsg(implode(" ", $check));
+			}
 			return false;
 		}
-		// 新建分支此前不执行 named-checkzone，非法记录会直接随 named.conf 发布。
-		if (!$this->checkZone($domain, $domain_dir . "/" . $view)) {
-			@unlink($domain_dir . "/" . $view);
+		// Linux 下 rename 可原子替换目标；原实现先 unlink 旧 zone，一旦
+		// rename 失败会把最后一份可解析配置也删掉。
+		if (!@rename($view_tmp_file, $view_file)) {
+			@unlink($view_tmp_file);
+			$this->setErrorMsg("无法重命名文件" . $view_tmp_file . " line " . 314);
+			return false;
+		}
+		if (!file_exists($view_file)) {
+			$this->setErrorMsg("file not found " . $view_file . " line:" . 318);
 			return false;
 		}
 		return true;
@@ -843,22 +820,33 @@ class BindAPI extends API
 	}
 	private function generateRndcConf($key)
 	{
-		if (!file_exists($this->domain_config_dir)) {
-			mkdir($this->domain_config_dir, 448, true);
-		}
-		$str = "key \"rndc-key\" {\r\n\t\t\t\talgorithm hmac-sha256;\r\n        \t\t" . $key . "\r\n\t\t\t\t};\r\n        \t\toptions {\r\n        \t\t\tdefault-key \"rndc-key\";\r\n        \t\t\tdefault-server 127.0.0.1;\r\n        \t\t\tdefault-port 953;\r\n\t\t\t\t};";
-		$fp = fopen($this->domain_config_dir . "/" . $this->rndc_config, "wt");
-		if (!$fp) {
+		if (!is_dir($this->domain_config_dir) && !@mkdir($this->domain_config_dir, 0700, true) && !is_dir($this->domain_config_dir)) {
 			$this->setErrorMsg("打开文件失败:" . $this->domain_config_dir . "/" . $this->rndc_config . " line " . 626);
 			return false;
 		}
-		if (fwrite($fp, $str) !== strlen($str)) {
-			fclose($fp);
-			@unlink($this->domain_config_dir . "/" . $this->rndc_config);
-			$this->setErrorMsg("写入 rndc 配置不完整:" . $this->domain_config_dir . "/" . $this->rndc_config . " line " . 626);
+		$str = "key \"rndc-key\" {\r\n\t\t\t\talgorithm hmac-sha256;\r\n        \t\t" . $key . "\r\n\t\t\t\t};\r\n        \t\toptions {\r\n        \t\t\tdefault-key \"rndc-key\";\r\n        \t\t\tdefault-server 127.0.0.1;\r\n        \t\t\tdefault-port 953;\r\n\t\t\t\t};";
+		$file = rtrim($this->domain_config_dir, "/\\") . "/" . $this->rndc_config;
+		/* 含 TSIG 密钥：写同目录唯一临时文件并收紧到 0600 后原子替换，
+		 * 短写/中断不再留下半截 rndc.conf 导致 rndc 控制通道失联。 */
+		$tmp = $file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+		$fp = @fopen($tmp, "wb");
+		if (!$fp) {
+			$this->setErrorMsg("打开文件失败:" . $file . " line " . 626);
 			return false;
 		}
-		fclose($fp);
+		$written = fwrite($fp, $str);
+		$closed = fclose($fp);
+		if ($written !== strlen($str) || !$closed) {
+			@unlink($tmp);
+			$this->setErrorMsg("写入 rndc 配置不完整:" . $file . " line " . 626);
+			return false;
+		}
+		@chmod($tmp, 0600);
+		if (!@rename($tmp, $file)) {
+			@unlink($tmp);
+			$this->setErrorMsg("替换 rndc 配置失败:" . $file);
+			return false;
+		}
 		return true;
 	}
 	/**

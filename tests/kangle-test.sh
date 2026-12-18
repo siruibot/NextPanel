@@ -11739,6 +11739,45 @@ grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/api
   && ok "WebDAV/S3 响应体限 16MiB 且 S3 显式校验证书" \
   || bad "WebDAV/S3 仍可能整包读入超大响应或未显式校验证书"
 
+# ── 第 57 轮：DNS/BIND 原子写/节点同步事务/WHM 响应上限/语言包缓存 ──
+grep -Fq "\$view_tmp_file = \$view_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq '通过 named-checkzone 校验后再 rename' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && ok "BIND zone 写入统一唯一临时名并先校验后 rename（新建分支不再直写）" \
+  || bad "BIND zone 仍共用固定 .tmp 或新建分支绕过 checkZone 直写"
+grep -Fq '@chmod($tmp, 0600)' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq '替换 rndc 配置失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && ok "BIND rndc.conf 原子写入并收紧 0600（密钥不落半截配置）" \
+  || bad "rndc.conf 仍直接截断写入且未收紧权限"
+grep -Fq "\$ip_tmp_file = \$this->ip_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ! grep -Fq "\$ip_tmp_file = \$this->ip_file . '.tmp';" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ok "DNS sync_init 的 ip.conf 写入唯一临时名且首写也走 checkConf+rename" \
+  || bad "DNS sync_init 仍共用固定 .tmp 或首次写入绕过 checkConf"
+grep -Fq '数据库事务开启失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php" \
+  && grep -Fq "daocall('vhost', 'commit') === false" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php" \
+  && grep -Fq '写入站点失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php" \
+  && grep -Fq '写入站点域名失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php" \
+  && ok "cdnSlave 事务开启/提交与站点/域名写库失败均显式回滚并报错" \
+  || bad "cdnSlave 仍静默忽略事务/写库失败，主节点误判同步成功"
+grep -Fq "'max_redirects' => 3" "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+  && grep -Fq 'stream_get_contents($fp, 33554432)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php" \
+  && grep -Fq "'max_redirects' => 3" "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
+  && grep -Fq '33554432' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
+  && ok "WHM 远程响应限 32MiB 且跳转次数受限" \
+  || bad "WHM 远程调用仍可整包读入超大响应/无限跳转"
+grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && grep -Fq '4194304' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && grep -Fq 'CURLOPT_SSL_VERIFYPEER => true' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && grep -Fq '$hw_cap = 524288' "$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php" \
+  && ok "DNS API 响应体限 4MiB，华为 IAM 握手显式校验证书并限 512KiB" \
+  || bad "DNS API 响应体无上限或 IAM 未显式校验 TLS/协议"
+grep -Fq "daddslashes(\$prefix)" "$ROOT/data/kangle/nodewww/webftp/framework/dao/vhost.dao.php" \
+  && ok "listVhostNotcdn 前缀参与 SQL 前统一转义" \
+  || bad "listVhostNotcdn 仍直接拼接未转义前缀"
+grep -Fq '按 locale 进程内缓存合并结果' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && grep -Fq 'if (isset($cache[$locale]))' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && ok "get_lang() 按 locale 缓存合并结果（避免每请求多次重复 array_merge）" \
+  || bad "get_lang() 每次调用重复合并整份语言包"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
