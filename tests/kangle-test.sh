@@ -11991,6 +11991,18 @@ grep -Fq '$prevDir = $tmp . '"'"'/.ep_prev_'"'"' . $this->randToken();' "$FMAPI"
   && ok "解压覆盖先备份旧项，失败逆序清理新项并恢复旧项" \
   || bad "解压中途失败仍留下半套覆盖且旧文件无法恢复"
 
+# ── 第 69 轮：解压临时目录 root 锚点隔离 + 分片残留清理节流 ──
+FMAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php"
+grep -Fq '$stage_base = self::ROOT;' "$FMAPI" \
+  && grep -Fq '$root_perms & 0022' "$FMAPI" \
+  && grep -Fq "\$tmp = \$stage_base . '/.ep_extract_' . \$this->randToken();" "$FMAPI" \
+  && ok "解压临时目录优先建在 root 拥有的站点根（站点用户无法调包成符号链接）" \
+  || bad "解压临时目录仍在站点用户可写目录，可被替换为指向 /etc 的软链"
+grep -Fq "\$marker = \$base . '/.last_sweep';" "$FMAPI" \
+  && grep -Fq '($now - $last) < 3600' "$FMAPI" \
+  && ok "分片上传残留目录清理每小时最多一次（大文件上传不再每片全量 glob）" \
+  || bad "分片上传每片都全量扫描临时根目录，大文件上传放大磁盘 I/O"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

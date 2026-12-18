@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：解压临时目录迁出站点可写目录防调包，分片上传清理按小时节流：
+  - 解压临时目录隔离（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
+    原临时目录建在 `$outDir/.ep_extract_<rand>`，而 `$outDir` 通常属于站点用户，
+    站点用户可在 7z 解压后把目录改名并换成指向 `/etc` 等目录的符号链接，诱导
+    root 列出并搬走系统文件。现优先建在站点根锚点 ROOT（`/home/ftp`，root 拥有
+    且组/其他不可写）下，并对 ROOT 权限做 `(perms & 0022) === 0` 校验；权限异常
+    或不可写时才回退目标目录，保持功能可用；随机名 mkdir 占位与解压后软链检查
+    保持不变。
+  - 分片上传残留清理节流（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
+    `sweepChunkDirs()` 原在每次分片上传时 `glob` 整个分片根目录；大文件分片上传
+    （可达数千片）会放大为数千次全量目录枚举。清理对象本就是 24 小时前残留目录，
+    现用 `.last_sweep` 标记文件把扫描频率限制为最多每小时一次，标记不可写时
+    回退每次扫描。
+  - 扩展 [filemanager_owner_test.php](tests/php/filemanager_owner_test.php)（12→14 PASS）
+    覆盖 ROOT 锚点权限校验接线与清理节流断言。
+  - 回归：`make php-test` 1895 PASS、`kangle-test.sh` 1460 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：文件管理 root 产物继承站点属主，解压覆盖改可回滚事务式搬移：
   - 属主/权限继承（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
     面板文件管理以 root 运行，`move_uploaded_file`/`fopen`/`7z` 解压/`mkdir`/

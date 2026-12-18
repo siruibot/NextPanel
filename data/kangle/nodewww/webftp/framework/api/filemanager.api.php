@@ -1594,7 +1594,18 @@ class FilemanagerApi extends API
 		// 临时目录名用随机串并先 mkdir 占位：旧实现是 md5(路径+微秒)，站点用户
 		// 可在自己目录预置同名符号链接，诱导 root 把解压内容写到目标目录之外。
 		// mkdir 在目标已存在（含符号链接）时失败 → 直接拒绝，不做任何解压。
-		$tmp = $outDir . '/.ep_extract_' . $this->randToken();
+		// 优先建在站点根锚点 ROOT（/home/ftp，root 拥有且站点用户不可写）：
+		// 临时目录若落在站点用户可写目录内，用户可在 7z 解压后把目录改名并换成
+		// 指向 /etc 的符号链接，诱导 root 列出并搬走系统文件。ROOT 权限异常
+		// （组/其他可写）或不可写时回退目标目录，保证功能仍可用。
+		$stage_base = self::ROOT;
+		$root_perms = @fileperms($stage_base);
+
+		if ($root_perms === false || ($root_perms & 0022) !== 0 || !is_writable($stage_base)) {
+			$stage_base = $outDir;
+		}
+
+		$tmp = $stage_base . '/.ep_extract_' . $this->randToken();
 
 		if (file_exists($tmp) || is_link($tmp) || !@mkdir($tmp, 0700, true)) {
 			return $this->fail('无法创建解压临时目录');
@@ -1977,13 +1988,29 @@ class FilemanagerApi extends API
 	 */
 	private function sweepChunkDirs($base, $keep)
 	{
+		/* 低负载：大文件分片上传每片都会调用 chunkDir()，若每次都 glob 整个
+		 * 分片根目录，数千分片即数千次全量目录枚举。清理的是 24 小时前的
+		 * 残留目录，无需每片扫描：用标记文件把清理频率限制为最多每小时一次。 */
+		$marker = $base . '/.last_sweep';
+		$now = time();
+
+		if (is_file($marker)) {
+			$last = @filemtime($marker);
+
+			if ($last !== false && ($now - $last) < 3600) {
+				return;
+			}
+		}
+
+		@file_put_contents($marker, strval($now));
+
 		$dirs = @glob($base . '/*', GLOB_ONLYDIR);
 
 		if (!is_array($dirs)) {
 			return;
 		}
 
-		$expire = time() - 86400;
+		$expire = $now - 86400;
 
 		foreach ($dirs as $d) {
 			if ($d === $keep) {
