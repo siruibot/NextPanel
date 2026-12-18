@@ -117,9 +117,41 @@ class IndexControl extends Control
 
 		// 数据库巡检、Kangle 信息与系统信息采集可能较慢，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$dbisok = daocall('vhost', 'isok', null);
-		// 数据库巡检失败返回 false，直接取 ['integrity_check'] 在 PHP 8 告警。
-		$this->assign('dbisok', (is_array($dbisok) && isset($dbisok['integrity_check'])) ? $dbisok['integrity_check'] : '');
+		/* 低负载：首页每次刷新都跑 PRAGMA integrity_check(1) 会全量读库；
+		 * 正常结果缓存 60 秒（safe_dir/.ep-cache 私有目录），多标签页/高频刷新
+		 * 不再重复扫库；缓存缺失/损坏/过期时立即重新巡检。 */
+		$db_health = '';
+		$cache_dir = isset($GLOBALS['safe_dir']) ? rtrim($GLOBALS['safe_dir'], '/\\') . '/.ep-cache' : '';
+		$cache_file = $cache_dir !== '' ? $cache_dir . '/db_integrity.cache' : '';
+		$now = time();
+
+		if ($cache_file !== '' && is_file($cache_file)) {
+			$mtime = @filemtime($cache_file);
+
+			if ($mtime !== false && $mtime >= $now - 60) {
+				$cached = @file_get_contents($cache_file);
+
+				if (is_string($cached) && $cached !== '') {
+					$db_health = $cached;
+				}
+			}
+		}
+
+		if ($db_health === '') {
+			$dbisok = daocall('vhost', 'isok', null);
+			// 数据库巡检失败返回 false，直接取 ['integrity_check'] 在 PHP 8 告警。
+			$db_health = (is_array($dbisok) && isset($dbisok['integrity_check'])) ? strval($dbisok['integrity_check']) : '';
+
+			if ($cache_file !== '' && $db_health !== '') {
+				if (is_dir($cache_dir) || @mkdir($cache_dir, 0700, true) || is_dir($cache_dir)) {
+					if (function_exists('ep_write_file_atomic')) {
+						@ep_write_file_atomic($cache_file, $db_health, 0600);
+					}
+				}
+			}
+		}
+
+		$this->assign('dbisok', $db_health);
 		$info = apicall('nodes', 'getKangleInfo', array('localhost'));
 
 		// Kangle 控制台暂时不可达时 apicall 会返回 false；模板直接调用

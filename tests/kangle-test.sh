@@ -11942,6 +11942,25 @@ grep -Fq 'public function addBind($vhost, $ip, $port)' "$ROOT/data/kangle/nodeww
   && ok "站点端口绑定重建改单事务并返回 bool（修复 cdnSlave 恒判端口写入失败）" \
   || bad "vhostinfo addBind 仍无返回值/非事务，cdnSlave 同步端口站点必失败"
 
+# ── 第 66 轮：节点配置模板注入收敛 + 证书任务删除事务化 + 首页巡检缓存 ──
+grep -Fq "ep_node_dev_normalize(ep_request_str('dev'))" "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && grep -Fq '$php_escape = function ($v)' "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" \
+  && grep -Fq "\$tpl->assign('db_php', \$db_php)" "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" \
+  && grep -Fq 'db_php.passwd' "$ROOT/data/kangle/nodewww/webftp/admin/template_config/db_config.conf" \
+  && ! grep -Fq '{{$db.' "$ROOT/data/kangle/nodewww/webftp/admin/template_config/db_config.conf" \
+  && ok "节点 dev/凭据/日志天数进入模板前收敛转义（阻断 XML/PHP/配置注入）" \
+  || bad "节点配置模板仍裸插值 dev/db/skey，可注入生成配置"
+grep -Fq 'public function delTask($id)' "$ROOT/data/kangle/nodewww/webftp/framework/dao/certtask.dao.php" \
+  && grep -Fq '$this->delTaskLogs($id) === false' "$ROOT/data/kangle/nodewww/webftp/framework/dao/certtask.dao.php" \
+  && grep -Fq '$this->rollback();' "$ROOT/data/kangle/nodewww/webftp/framework/dao/certtask.dao.php" \
+  && ok "证书分发任务与日志删除改单事务并返回真实结果" \
+  || bad "certtask delTask 仍两步自动提交，失败会留下孤儿日志/假失败"
+grep -Fq 'db_integrity.cache' "$ROOT/data/kangle/nodewww/webftp/admin/control/index.ctl.php" \
+  && grep -Fq '$mtime >= $now - 60' "$ROOT/data/kangle/nodewww/webftp/admin/control/index.ctl.php" \
+  && grep -Fq 'ep_write_file_atomic($cache_file' "$ROOT/data/kangle/nodewww/webftp/admin/control/index.ctl.php" \
+  && ok "首页数据库完整巡检增加 60 秒缓存（高频刷新不再重复扫库）" \
+  || bad "首页仍每次加载都执行 PRAGMA integrity_check 全库扫描"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

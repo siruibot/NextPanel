@@ -702,6 +702,39 @@ function ep_backup_volume_size($raw, $default = 200)
 }
 
 /**
+ * 归一化节点物理盘/站点根前缀（node_cfg.dev）。
+ *
+ * 该值会进入 kangle XML 属性（templete.xml）、Windows linxftp.conf 以及
+ * db_config.php 生成的 SQL 字符串：原实现只判非空，引号/换行/尖括号可破坏
+ * 配置文件甚至注入额外配置或 PHP 代码。只允许路径安全字符并拒绝 `..`。
+ *
+ * @param mixed $raw
+ * @return string 合法路径前缀；非法/空返回空串
+ */
+function ep_node_dev_normalize($raw)
+{
+	if (!is_scalar($raw)) {
+		return '';
+	}
+
+	$dev = trim(strval($raw));
+
+	if ($dev === '' || strlen($dev) > 255) {
+		return '';
+	}
+
+	if (strpos($dev, '..') !== false) {
+		return '';
+	}
+
+	if (!preg_match('#^[A-Za-z0-9_.:/\-\\\\ ]+$#', $dev)) {
+		return '';
+	}
+
+	return $dev;
+}
+
+/**
  * 判断 FTP 连接句柄是否仍有效。
  *
  * 兼容 PHP 7.4 的 resource 与 PHP 8.1+ 的 FTP\Connection 对象：只检查

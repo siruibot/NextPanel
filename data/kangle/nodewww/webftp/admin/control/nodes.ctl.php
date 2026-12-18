@@ -133,7 +133,7 @@ class NodesControl extends Control
 
 		switch (ep_request_str('e')) {
 		case 'dev':
-			$this->assign('msg', '磁盘不能为空');
+			$this->assign('msg', '磁盘不能为空或包含非法字符');
 			break;
 
 		case 'mysql':
@@ -273,7 +273,11 @@ class NodesControl extends Control
 			exit();
 		}
 
-		if (ep_request_str('dev') === '') {
+		/* dev 会进入 kangle XML 属性、linxftp.conf 与 db_config.php 生成的
+		 * SQL：只允许路径安全字符并拒绝 `..`，防止引号/换行/尖括号注入配置。 */
+		$dev = ep_node_dev_normalize(ep_request_str('dev'));
+
+		if ($dev === '') {
 			header('Location:?c=nodes&a=editForm&e=dev&name=' . $name);
 			exit();
 		}
@@ -342,7 +346,7 @@ class NodesControl extends Control
 		}
 
 		$GLOBALS['node_cfg'][$name]['db_user'] = $db_user;
-		$GLOBALS['node_cfg'][$name]['dev'] = ep_request_str('dev');
+		$GLOBALS['node_cfg'][$name]['dev'] = $dev;
 		$GLOBALS['node_cfg'][$name]['ep_port'] = ep_request_str('ep_port') ?: '3312';
 		$GLOBALS['node_cfg'][$name]['port'] = ep_request_str('port') ?: '3311';
 		$GLOBALS['node_cfg'][$name]['db_port'] = ep_request_str('db_port') ?: '3306';

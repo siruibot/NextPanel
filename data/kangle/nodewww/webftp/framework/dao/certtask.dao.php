@@ -326,6 +326,11 @@ class CerttaskDAO extends DAO
 
 	/**
 	 * 删除任务及其日志
+	 *
+	 * 任务行与执行日志必须同生共死：原实现先删任务再删日志、两步自动提交，
+	 * 日志删除失败时任务已消失但调用方收到 false（界面提示删除失败，重试又
+	 * 报任务不存在，日志残留成孤儿）。这里放入单事务，任一步失败整体回滚；
+	 * 事务不可用时按两步真实结果返回。
 	 */
 	public function delTask($id)
 	{
@@ -335,10 +340,45 @@ class CerttaskDAO extends DAO
 			return false;
 		}
 
-		$ret1 = $this->delData($this->getFieldValue2('id', $id));
-		$ret2 = $this->delTaskLogs($id);
+		$in_tx = false;
 
-		return ($ret1 !== false && $ret2 !== false);
+		try {
+			$in_tx = (bool) $this->begin();
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
+		}
+
+		$ok = true;
+
+		try {
+			if ($this->delData($this->getFieldValue2('id', $id)) === false) {
+				$ok = false;
+			}
+
+			if ($ok && $this->delTaskLogs($id) === false) {
+				$ok = false;
+			}
+
+			if ($in_tx && $ok) {
+				if ($this->commit() === false) {
+					$ok = false;
+				}
+			}
+		}
+		catch (Throwable $e) {
+			$ok = false;
+		}
+
+		if ($in_tx && !$ok) {
+			try {
+				$this->rollback();
+			}
+			catch (Throwable $e) {
+			}
+		}
+
+		return $ok;
 	}
 
 	/* ---------- 执行日志 ---------- */

@@ -185,6 +185,33 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：节点配置模板注入收敛、证书任务删除事务化与首页巡检缓存：
+  - 节点配置模板注入（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、
+    [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)、
+    [nodes.api.php](data/kangle/nodewww/webftp/framework/api/nodes.api.php)、
+    [db_config.conf](data/kangle/nodewww/webftp/admin/template_config/db_config.conf)）：
+    `node_cfg.dev` 原先只判非空即进入 kangle XML 属性、`linxftp.conf` 与
+    `db_config.php` 生成的 SQL，引号/换行/尖括号可破坏配置甚至注入额外配置或
+    PHP 代码；`db_config.conf` 的 host/user/passwd/dbname/skey 也直接插值进 PHP
+    单引号字面量（凭据含引号/反斜杠即损坏生成的 PHP）。新增
+    `ep_node_dev_normalize()`（路径安全字符白名单 + 拒绝 `..`），保存入口与
+    模板生成入口双重归一化；生成 PHP 字面量统一走 `$php_escape` 并改用
+    `db_php`/`skey_php`/`dev_php` 预转义变量，`logs_day` 强制取整；`linxftp.conf`
+    使用的 db 字段剔除换行/控制字符阻断配置行注入。
+  - 证书分发任务删除（[certtask.dao.php](data/kangle/nodewww/webftp/framework/dao/certtask.dao.php)）：
+    `delTask()` 原先先删任务再删日志、两步自动提交：日志删除失败时任务已消失
+    但调用方收到 false（界面提示删除失败、重试报任务不存在，日志成孤儿）。现
+    放入单事务，任一步失败整体回滚并返回 false；事务不可用时按两步真实结果返回。
+  - 首页数据库巡检缓存（[index.ctl.php](data/kangle/nodewww/webftp/admin/control/index.ctl.php)）：
+    原先每次打开/刷新管理首页都执行 `PRAGMA integrity_check(1)` 全量扫库；现把
+    结果原子写入 `safe_dir/.ep-cache/db_integrity.cache` 并缓存 60 秒，缓存缺失/
+    过期/为空时立即重新巡检，降低高频刷新与大库场景的 I/O 占用。
+  - 新增 [node_config_guard_test.php](tests/php/node_config_guard_test.php)（14 PASS）
+    与 [certtask_deltask_test.php](tests/php/certtask_deltask_test.php)（11 PASS）
+    动态覆盖 dev 归一化边界/注入载荷、模板转义接线与 delTask 事务回滚路径。
+  - 回归：`make php-test` 1865 PASS、`kangle-test.sh` 1454 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：备份分卷/FTP 端口设置注入收敛，修复站点端口绑定缺少返回值/非事务：
   - 备份分卷大小（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、
     [backup.ctl.php](data/kangle/nodewww/webftp/admin/control/backup.ctl.php)、

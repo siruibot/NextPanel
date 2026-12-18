@@ -335,7 +335,20 @@ class NodesAPI extends API
 
 			$tpl = tpl::template_config(APPLICATON_ROOT . '/template_config/');
 			$tpl->assign('win', is_win());
-			$tpl->assign('skey', $GLOBALS['skey']);
+
+			/* 配置模板生成的是 PHP 源码 / kangle XML / 启动配置：
+			 *   - PHP 单引号字面量统一转义 \ 与 '；
+			 *   - dev、logs_day、db 凭据等先收敛，阻断引号/换行/尖括号注入。 */
+			$php_escape = function ($v) {
+				$s = is_scalar($v) ? strval($v) : '';
+				return str_replace(array('\\', "'"), array('\\\\', "\\'"), $s);
+			};
+
+			$dev_safe = ep_node_dev_normalize(isset($node_cfg['dev']) ? $node_cfg['dev'] : '');
+			$skey_val = isset($GLOBALS['skey']) && is_scalar($GLOBALS['skey']) ? strval($GLOBALS['skey']) : '';
+
+			$tpl->assign('skey', $skey_val);
+			$tpl->assign('skey_php', $php_escape($skey_val));
 			$tpl->assign('node', $node);
 			$tpl->assign('driver', $driver);
 			$tpl->assign('dso_ext', $dso_ext);
@@ -344,7 +357,12 @@ class NodesAPI extends API
 			// getAll 只含已配置键；params/ftp_pasv_port/ftp_port 为可选配置，缺失时
 			// 直接取值 PHP 8 报缺键告警。补齐 null 默认：取值仍为 null，行为与旧代码一致。
 			$setting = array_merge(array('params' => null, 'ftp_pasv_port' => null, 'ftp_port' => null), is_array($setting) ? $setting : array());
+			// logs_day 进入 XML 属性，历史脏数据可能含引号/尖括号：强制取整。
+			$setting['logs_day'] = intval(isset($setting['logs_day']) ? $setting['logs_day'] : 60);
 			$tpl->assign('setting', $setting);
+
+			$db_php = array('host' => '', 'port' => 0, 'user' => '', 'passwd' => '', 'dbname' => '');
+			$db_safe = array('host' => '', 'port' => 0, 'user' => '', 'passwd' => '', 'dbname' => '');
 
 			if ($GLOBALS['node_db'] != 'sqlite') {
 				$tpl->assign('col_map', daocall('vhost', 'getColMap', array($node)));
@@ -361,8 +379,8 @@ class NodesAPI extends API
 					$db = $db_cfg['default'];
 				}
 
-				$db_local = $this->isLocalHost($db['host']);
-				$node_local = $this->isLocalHost($node_cfg['host']);
+				$db_local = $this->isLocalHost(isset($db['host']) ? $db['host'] : '');
+				$node_local = $this->isLocalHost(isset($node_cfg['host']) ? $node_cfg['host'] : '');
 				if ($db_local && !$node_local) {
 					$host = $_SERVER['SERVER_ADDR'];
 
@@ -378,12 +396,29 @@ class NodesAPI extends API
 					$db['host'] = $host;
 				}
 
-				$tpl->assign('db', $db);
+				foreach (array('host', 'port', 'user', 'passwd', 'dbname') as $k) {
+					$v = isset($db[$k]) ? $db[$k] : '';
+
+					if ($k === 'port') {
+						$db_php[$k] = intval($v);
+						$db_safe[$k] = intval($v);
+					}
+					else {
+						$db_php[$k] = $php_escape($v);
+						// linxftp.conf 为逐行配置：剔除换行/控制字符防止注入额外配置行。
+						$db_safe[$k] = str_replace(array("\r", "\n", "\0"), '', is_scalar($v) ? strval($v) : '');
+					}
+				}
+
+				$tpl->assign('db', $db_safe);
 			}
+
+			$tpl->assign('db_php', $db_php);
 
 			$os = substr(php_uname('s'), 0, 3);
 			$params = $setting['params'];
-			$tpl->assign('dev', $node_cfg['dev']);
+			$tpl->assign('dev', $dev_safe);
+			$tpl->assign('dev_php', $php_escape($dev_safe));
 			$content = $tpl->fetch('vh_db.xml');
 			$filename = $GLOBALS['safe_dir'] . 'vh_db.xml';
 
@@ -469,7 +504,7 @@ class NodesAPI extends API
 
 		if ($init_flag == 1) {
 			$whmCall = new WhmCall('vhost.whm', 'init_node');
-			$whmCall->addParam('dev', $node_cfg['dev']);
+			$whmCall->addParam('dev', ep_node_dev_normalize(isset($node_cfg['dev']) ? $node_cfg['dev'] : ''));
 			$whmCall->addParam('prefix', apicall('vhost', 'getPrefix'));
 			$result = $whm->call($whmCall);
 		}
