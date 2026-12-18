@@ -25,6 +25,46 @@ class DomainsDAO extends DAO
 		return $this->update($arr, $this->getFieldValue2('name', $name));
 	}
 
+	/**
+	 * 恢复被删除的域名行（保留原 passwd 哈希与 salt，zone 发布失败回滚用）。
+	 * passwd 已是数据库中的 MD5 哈希，不能走 getFieldValue 的 MD5 分支二次哈希，
+	 * 这里按原值转义写回；字段固定白名单。
+	 * @param array $row
+	 * @return bool
+	 */
+	public function domainRestore($row)
+	{
+		if (!is_array($row) || empty($row['name'])) {
+			return false;
+		}
+
+		$fields = array('name', 'passwd', 'salt', 'status', 'max_record', 'server');
+		$cols = array();
+		$vals = array();
+
+		foreach ($fields as $f) {
+			if (!array_key_exists($f, $row)) {
+				continue;
+			}
+
+			$cols[] = '`' . $f . '`';
+
+			if ($f === 'status' || $f === 'max_record') {
+				$vals[] = intval($row[$f]);
+			}
+			else {
+				$vals[] = '\'' . $this->daddslashes(is_scalar($row[$f]) ? strval($row[$f]) : '') . '\'';
+			}
+		}
+
+		if (empty($cols)) {
+			return false;
+		}
+
+		$sql = 'REPLACE INTO ' . $this->_TABLE . ' (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')';
+		return $this->executex($sql) !== false;
+	}
+
 	public function domainList($where = null, $fields = null)
 	{
 		return $this->select($fields, $where);

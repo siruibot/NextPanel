@@ -80,12 +80,102 @@ class DomainAPI extends API
 			return false;
 		}
 
-		if (daocall('domains', 'domainDel', array($name))) {
-			$arr['domain'] = $name;
-			daocall('records', 'recordDel', array($arr));
-			return apicall('bind', 'domainDel', array($name));
+		/* 删除前快照域名行与解析记录：下面先删库再删 zone，任何一步失败都要能恢复，
+		 * 否则「面板删除失败」却已丢失域名/解析或 named.conf 引用被删 zone。 */
+		$old = daocall('domains', 'getDomain', array(array('name' => $name)));
+		$rows = daocall('records', 'recordList', array(array('domain' => $name)));
+
+		$in_tx = false;
+
+		try {
+			$in_tx = (bool) daocall('domains', 'begin', array());
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
 		}
 
+		$del_ok = true;
+
+		try {
+			if (daocall('domains', 'domainDel', array($name)) === false) {
+				$del_ok = false;
+			}
+
+			if ($del_ok) {
+				$arr['domain'] = $name;
+
+				if (daocall('records', 'recordDel', array($arr)) === false) {
+					$del_ok = false;
+				}
+			}
+
+			if ($in_tx && $del_ok && daocall('domains', 'commit', array()) === false) {
+				$del_ok = false;
+			}
+		}
+		catch (Throwable $e) {
+			$del_ok = false;
+		}
+
+		if (!$del_ok) {
+			if ($in_tx) {
+				try {
+					daocall('domains', 'rollback', array());
+				}
+				catch (Throwable $e) {
+				}
+			}
+
+			return false;
+		}
+
+		if (apicall('bind', 'domainDel', array($name))) {
+			return true;
+		}
+
+		/* named.conf 重写失败（zone 文件未被 bind 删除）：恢复域名行与原解析记录，
+		 * 再尽力重写一次配置；全部恢复放同一事务避免只回来一半。 */
+		$restore_ok = true;
+		$in_tx2 = false;
+
+		try {
+			$in_tx2 = (bool) daocall('domains', 'begin', array());
+
+			if (is_array($old) && !empty($old['name'])
+				&& daocall('domains', 'domainRestore', array($old)) === false) {
+				$restore_ok = false;
+			}
+
+			if ($restore_ok && is_array($rows)) {
+				foreach ($rows as $row) {
+					if (!is_array($row) || empty($row['id']) && empty($row['domain'])) {
+						continue;
+					}
+
+					if (daocall('records', 'recordRestore', array($row)) === false) {
+						$restore_ok = false;
+						break;
+					}
+				}
+			}
+
+			if ($in_tx2 && $restore_ok && daocall('domains', 'commit', array()) === false) {
+				$restore_ok = false;
+			}
+		}
+		catch (Throwable $e) {
+			$restore_ok = false;
+		}
+
+		if (!$restore_ok && $in_tx2) {
+			try {
+				daocall('domains', 'rollback', array());
+			}
+			catch (Throwable $e) {
+			}
+		}
+
+		@apicall('bind', 'writeDomainConfig', array());
 		return false;
 	}
 

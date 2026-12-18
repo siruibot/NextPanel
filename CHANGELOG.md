@@ -185,6 +185,25 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 域名删除事务化回滚，并修正 named.conf 与 zone 删除顺序：
+  - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php) 的
+    `domainDel()` 原先先 `unlink` zone 文件再写 `named.conf`：配置写入失败时
+    named.conf 仍引用刚被删掉的 zone，BIND reload 直接失败。现先重写配置，
+    成功后再删 zone；配置失败时旧 zone 与旧配置仍完整可用。
+  - [domain.api.php](data/kangle/nodewww/webftp/framework/api/domain.api.php)
+    的 `domainDel()` 原先删域名行与全部解析记录后调用 bind，bind 失败返回
+    false 但库中域名/记录已消失。现删除前快照域名行与记录，两步删库放同一
+    事务并校验提交；bind 失败时在事务内恢复域名行与原 id 解析记录，再尽力重写
+    named.conf。
+  - [domains.dao.php](data/kangle/nodewww/webftp/framework/dao/domains.dao.php)
+    新增 `domainRestore()`：固定字段白名单 `REPLACE INTO`，passwd 按库中 MD5
+    哈希原样转义写回，避免经 `FIELD_TYPE_MD5` 二次哈希导致恢复后无法登录 DNS API。
+  - 新增 [domain_delete_rollback_test.php](tests/php/domain_delete_rollback_test.php)
+    （14 PASS）动态覆盖成功、bind 失败恢复、域名删库失败/记录删库失败回滚，并
+    断言 bind 先写配置后删 zone 与 DAO 哈希原样恢复。
+  - 回归：`make php-test` 1951 PASS、`kangle-test.sh` 1469 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 记录写库后 zone 发布失败回滚，避免库与 zone 不一致：
   - [record.api.php](data/kangle/nodewww/webftp/framework/api/record.api.php) 与
     [records.dao.php](data/kangle/nodewww/webftp/framework/dao/records.dao.php)：

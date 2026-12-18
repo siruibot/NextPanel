@@ -12051,6 +12051,23 @@ grep -Fq '$snap = $this->snapshotRecords($arr);' "$RECAPI" \
   && ok "recordDel/recordUpdate 写 zone 失败按原快照恢复记录并重试 zone" \
   || bad "recordDel/recordUpdate 写 zone 失败后库与 zone 不一致"
 
+# ── 第 74 轮：域名删除回滚 + named.conf/zone 删除顺序 ──
+DOMAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/domain.api.php"
+BINDAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php"
+DOMDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/domains.dao.php"
+grep -Fq "daocall('domains', 'domainRestore', array(\$old))" "$DOMAPI" \
+  && grep -Fq "daocall('records', 'recordRestore', array(\$row))" "$DOMAPI" \
+  && grep -Fq "public function domainRestore(" "$DOMDAO" \
+  && grep -Fq "(is_scalar(\$row[\$f])" "$DOMDAO" \
+  && ok "域名删除 bind 失败时事务化恢复域名行（原 passwd 哈希）与原解析记录" \
+  || bad "域名删除 bind 失败后库中域名与解析记录已丢失，接口却报失败"
+bind_del_body=$(grep -A24 'public function domainDel(' "$BINDAPI" | grep -v '^--')
+wpos=$(printf '%s\n' "$bind_del_body" | grep -n 'writeDomainConfig()' | head -n1 | cut -d: -f1)
+upos=$(printf '%s\n' "$bind_del_body" | grep -n '@unlink(' | head -n1 | cut -d: -f1)
+[ -n "$wpos" ] && [ -n "$upos" ] && [ "$wpos" -lt "$upos" ] \
+  && ok "bind.domainDel 先写 named.conf 再删 zone（配置失败不再引用缺失 zone）" \
+  || bad "bind.domainDel 先删 zone 后写配置，配置失败会让 BIND reload 失败"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

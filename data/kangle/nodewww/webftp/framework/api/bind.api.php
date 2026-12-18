@@ -725,8 +725,14 @@ class BindAPI extends API
 		}
 
 		$domain_dir = $this->domain_config_dir . $this->getHashDir($domain);
+		/* 先重写 named.conf（域已从库删除，新配置不再引用该 zone）再删 zone 文件：
+		 * 原顺序先 unlink 后写配置，配置写入失败时 named.conf 仍引用刚被删掉的
+		 * zone，BIND reload 直接失败；反过来失败时旧 zone 仍在、旧配置仍可用。 */
+		if (!$this->writeDomainConfig()) {
+			return false;
+		}
 		@unlink($domain_dir . "/" . $domain);
-		return $this->writeDomainConfig();
+		return true;
 	}
 	public function rndcReload($zone = null, $view = null)
 	{
