@@ -185,6 +185,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：健康探测执行边界与运行锁统一释放：
+  - [healthprobe.api.php](data/kangle/nodewww/webftp/framework/api/healthprobe.api.php)：
+    `probePing()` 原先允许 host 以 `-` 开头（正则含 `-` 且未查首字符），即使
+    `escapeshellarg` 包成单参数，ping 的 getopt 仍会把它当选项解析（如 `-f`）；
+    现 `normalize()`、`probePing()`、`probeTcp()`、`probeHttp()` 统一拒绝 `-` 开头与
+    非法字符 host（同时移除宽泛的 `\x80-\xBF` 字符类），历史/直接改库数据在最终
+    执行前同样被拦截。
+  - `probeHttp()` 原先只检查 URL 长度：历史数据或直接改库中的换行/空白 URL、
+    `file://`/`ftp://`/`php://` 等显式非 http(s) 协议、空主机 URL 会直接进入
+    curl/fopen。现执行前拒绝控制字符/空白，显式 scheme 仅允许 http/https，且要求
+    带主机；`normalize()` 入库边界共用同一口径（无 scheme 的主机路径形式仍兼容）。
+  - `run()` 原在多个分支手动 `flock` 解锁，改为 `try/finally` 统一释放，提前返回、
+    单目标探测/状态处理异常或后续新增分支都不会漏放运行锁。
+  - 新增 [healthprobe_guard_test.php](tests/php/healthprobe_guard_test.php)（16 PASS）
+    动态覆盖：disabled/no target/正常轮次/探测异常/applyResult 异常均释放锁并正确
+    汇总，probeHttp 拒绝非法 URL 与 `-` 开头/含空白 host，probePing/probeTcp 拒绝
+    选项注入 host，normalize 接受合法 https/无 scheme/IPv6 host 并拒绝危险输入。
+  - 回归：`make php-test` 66 个单测文件全部通过（新增 16 PASS）、`kangle-test.sh`
+    1487 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：系统计划任务并发发布锁与 URL 任务执行边界校验：
   - [admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)：
     `sync()` 原先无并发锁，并发保存/停用/删除时后写者可能用较早 `getList` 快照

@@ -220,76 +220,71 @@ class HealthprobeApi extends API
 			return 'skipped: lock unavailable or previous run still in progress';
 		}
 
-		if (!$this->enabled()) {
-			flock($lock, LOCK_UN);
-			fclose($lock);
-			return 'disabled';
+		try {
+			if (!$this->enabled()) {
+				return 'disabled';
+			}
+
+			$targets = daocall('healthnode', 'listEnabled', array());
+
+			if (!is_array($targets) || empty($targets)) {
+				return 'no target';
+			}
+
+			$sum = array('checked' => 0, 'down' => 0, 'up' => 0, 'events' => 0, 'errors' => 0);
+
+			foreach ($targets as $t) {
+				if (!is_array($t) || !isset($t['name']) || $t['name'] === '') {
+					continue;
+				}
+
+				++$sum['checked'];
+				$result = null;
+
+				try {
+					$result = $this->checkTarget($t);
+				}
+				catch (Throwable $e) {
+					$result = array('ok' => false, 'latency' => 0, 'reason' => 'exception: ' . $e->getMessage());
+					++$sum['errors'];
+				}
+
+				try {
+					$flipped = $this->applyResult($t, $result);
+				}
+				catch (Throwable $e) {
+					$flipped = false;
+					++$sum['errors'];
+				}
+
+				if ($result['ok']) {
+					++$sum['up'];
+				}
+				else {
+					++$sum['down'];
+				}
+
+				if ($flipped) {
+					++$sum['events'];
+				}
+			}
+
+			// 事件表规模控制：抽样裁剪，与 audit.api 同一思路
+			if (mt_rand(1, 100) === 1) {
+				try {
+					daocall('healthnode', 'pruneEvents', array(self::MAX_EVENT_KEEP));
+				}
+				catch (Throwable $e) {
+				}
+			}
+
+			return $sum;
 		}
-
-		$targets = daocall('healthnode', 'listEnabled', array());
-
-		if (!is_array($targets) || empty($targets)) {
-			if ($lock) {
-				flock($lock, LOCK_UN);
-				fclose($lock);
-			}
-
-			return 'no target';
-		}
-
-		$sum = array('checked' => 0, 'down' => 0, 'up' => 0, 'events' => 0, 'errors' => 0);
-
-		foreach ($targets as $t) {
-			if (!is_array($t) || !isset($t['name']) || $t['name'] === '') {
-				continue;
-			}
-
-			++$sum['checked'];
-			$result = null;
-
-			try {
-				$result = $this->checkTarget($t);
-			}
-			catch (Throwable $e) {
-				$result = array('ok' => false, 'latency' => 0, 'reason' => 'exception: ' . $e->getMessage());
-				++$sum['errors'];
-			}
-
-			try {
-				$flipped = $this->applyResult($t, $result);
-			}
-			catch (Throwable $e) {
-				$flipped = false;
-				++$sum['errors'];
-			}
-
-			if ($result['ok']) {
-				++$sum['up'];
-			}
-			else {
-				++$sum['down'];
-			}
-
-			if ($flipped) {
-				++$sum['events'];
-			}
-		}
-
-		// 事件表规模控制：抽样裁剪，与 audit.api 同一思路
-		if (mt_rand(1, 100) === 1) {
-			try {
-				daocall('healthnode', 'pruneEvents', array(self::MAX_EVENT_KEEP));
-			}
-			catch (Throwable $e) {
-			}
-		}
-
-		if ($lock) {
+		finally {
+			/* 统一在 finally 释放：提前返回、循环异常或后续新增分支都不会漏放锁。 */
 			flock($lock, LOCK_UN);
 			fclose($lock);
 		}
-
-		return $sum;
 	}
 
 	/**
@@ -566,6 +561,10 @@ class HealthprobeApi extends API
 			return array('ok' => false, 'latency' => 0, 'reason' => 'empty host');
 		}
 
+		if ($host[0] === '-' || !preg_match('/^[A-Za-z0-9_.\-:]+$/', $host)) {
+			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid host');
+		}
+
 		$err_no = 0;
 		$err_str = '';
 		$start = microtime(true);
@@ -592,8 +591,22 @@ class HealthprobeApi extends API
 				return array('ok' => false, 'latency' => 0, 'reason' => 'empty url/host');
 			}
 
+			if ($host[0] === '-' || !preg_match('/^[A-Za-z0-9_.\-:]+$/', $host)) {
+				return array('ok' => false, 'latency' => 0, 'reason' => 'invalid host');
+			}
+
 			$scheme = ($port === 443) ? 'https' : 'http';
 			$url = $scheme . '://' . $this->bracketedHost($host) . ':' . $port . '/';
+		}
+
+		/* 执行边界校验：历史数据/直接改库可能绕过 normalize()，必须在 curl/fopen
+		 * 前拒绝空白与控制字符，并确保最终 URL 只有 http/https 且带主机。 */
+		if ($url === '' || strlen($url) > 512 || preg_match('/[\x00-\x20\x7F]/', $url)) {
+			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
+		}
+
+		if (preg_match('#^[A-Za-z][A-Za-z0-9+.\-]*://#', $url) && !preg_match('#^https?://#i', $url)) {
+			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
 		}
 
 		if (!preg_match('#^https?://#i', $url)) {
@@ -602,6 +615,10 @@ class HealthprobeApi extends API
 
 		if (strlen($url) > 512) {
 			return array('ok' => false, 'latency' => 0, 'reason' => 'url too long');
+		}
+
+		if (!preg_match('#^https?://[^/?\#\s]+#i', $url)) {
+			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
 		}
 
 		$expect = isset($t['expect']) ? trim(strval($t['expect'])) : '';
@@ -721,7 +738,9 @@ class HealthprobeApi extends API
 			return array('ok' => false, 'latency' => 0, 'reason' => 'empty host');
 		}
 
-		if (!preg_match('/^[A-Za-z0-9_.:\-\x80-\xBF]+$/', $host)) {
+		/* 拒绝以 '-' 开头的 host：即使 escapeshellarg 包成单参数，ping 的 getopt
+		 * 仍会把它当选项解析（如 -f 泛洪/改变行为），必须从字符边界挡掉。 */
+		if ($host[0] === '-' || !preg_match('/^[A-Za-z0-9_.:\-]+$/', $host)) {
 			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid host chars');
 		}
 
@@ -783,7 +802,7 @@ class HealthprobeApi extends API
 			return false;
 		}
 
-		if ($host !== '' && !preg_match('/^[A-Za-z0-9_.\-:]+$/', $host)) {
+		if ($host !== '' && ($host[0] === '-' || !preg_match('/^[A-Za-z0-9_.\-:]+$/', $host))) {
 			setLastError('主机地址字符非法');
 			return false;
 		}
@@ -813,6 +832,25 @@ class HealthprobeApi extends API
 		if ($type === 'http' && $url === '' && $host === '') {
 			setLastError('http 探测需填写 url 或主机');
 			return false;
+		}
+
+		if ($type === 'http' && $url !== '') {
+			if (preg_match('/[\x00-\x20\x7F]/', $url)) {
+				setLastError('url 不能包含空白或控制字符');
+				return false;
+			}
+
+			if (preg_match('#^[A-Za-z][A-Za-z0-9+.\-]*://#', $url) && !preg_match('#^https?://#i', $url)) {
+				setLastError('url 仅支持 http/https 协议');
+				return false;
+			}
+
+			$check_url = preg_match('#^https?://#i', $url) ? $url : 'http://' . $url;
+
+			if (!preg_match('#^https?://[^/?\#\s]+#i', $check_url)) {
+				setLastError('url 格式非法（仅支持 http/https 且需包含主机）');
+				return false;
+			}
 		}
 
 		$out['url'] = $url;

@@ -12159,6 +12159,29 @@ grep -Fq "php tests/php/admincron_sync_guard_test.php" "$ROOT/Makefile" \
   && ok "admincron_sync_guard_test 已注册到 Makefile 并覆盖并发锁/URL 边界" \
   || bad "admincron_sync_guard_test 未注册到 Makefile"
 
+# ── 第 79 轮：健康探测执行边界与运行锁统一释放 ──
+HEALTHAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php"
+grep -Fq "invalid host chars" "$HEALTHAPI" \
+  && ! grep -Fq 'A-Za-z0-9_.:\-\x80-\xBF' "$HEALTHAPI" \
+  && [ "$(grep -c "if (\$host\[0\] === '-' || !preg_match" "$HEALTHAPI")" -ge 3 ] \
+  && ok "健康探测拒绝 '-' 开头 host（阻断 ping 选项注入）并统一 host 校验" \
+  || bad "健康探测 host 仍允许 '-' 开头或缺少统一校验"
+grep -Fq "preg_match('/[\\x00-\\x20\\x7F]/', \$url)" "$HEALTHAPI" \
+  && grep -Fq '#^[A-Za-z][A-Za-z0-9+.\-]*://#' "$HEALTHAPI" \
+  && grep -Fq '#^https?://[^/?\#\s]+#i' "$HEALTHAPI" \
+  && grep -Fq 'url 仅支持 http/https 协议' "$HEALTHAPI" \
+  && grep -Fq 'url 不能包含空白或控制字符' "$HEALTHAPI" \
+  && ok "健康探测 URL 在入库与执行边界拒绝空白/控制字符与 file/ftp 等协议" \
+  || bad "probeHttp/normalize 仍放行非 http(s) 或含空白控制字符 URL"
+grep -A150 'public function run(' "$HEALTHAPI" | grep -Fq 'finally {' \
+  && grep -A150 'public function run(' "$HEALTHAPI" | grep -Fq 'flock($lock, LOCK_UN);' \
+  && ok "健康探测 run() 用 try/finally 统一释放运行锁" \
+  || bad "健康探测 run() 仍手动多分支解锁，异常/新增分支可能漏放锁"
+grep -Fq "php tests/php/healthprobe_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP healthprobe_guard_test: PASS=" "$ROOT/tests/php/healthprobe_guard_test.php" \
+  && ok "healthprobe_guard_test 已注册到 Makefile 并覆盖边界/锁释放" \
+  || bad "healthprobe_guard_test 未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
