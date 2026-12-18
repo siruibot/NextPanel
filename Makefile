@@ -175,7 +175,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/backup_ftp_guard_test.php && php tests/php/vhostinfo_addbind_test.php && \
 		php tests/php/node_config_guard_test.php && php tests/php/certtask_deltask_test.php && \
 		php tests/php/dns_credential_tx_test.php && php tests/php/filemanager_owner_test.php && php tests/php/template_cache_guard_test.php && \
-		php tests/php/vhost_delete_guard_test.php && \
+		php tests/php/vhost_delete_guard_test.php && php tests/php/dns_index_test.php && \
 		php tests/php/cron_control_feedback_test.php && php tests/php/admin_dns_js_escape_test.php && \
 		php tests/php/atomic_write_test.php && php tests/php/httpauth_feedback_test.php && \
 		php tests/php/vhostproduct_ref_test.php && php tests/php/notify_protocol_test.php && \

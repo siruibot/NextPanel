@@ -12030,6 +12030,12 @@ grep -Fq 'function ep_vhost_safe_name(' "$ROOT/data/kangle/nodewww/webftp/framew
   && ok "删除 phpini 前校验站点名白名单（阻断 ../ 越界删除）" \
   || bad "vhost.del 仍用未校验站点名拼 phpini 路径，可越界 unlink"
 
+# ── 第 72 轮：DNS 记录/域名表查询索引 ──
+grep -Fq "CREATE INDEX IF NOT EXISTS [idx_records_domain_view] ON [records] ([domain] ASC, [view] ASC)" "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && grep -Fq "CREATE INDEX IF NOT EXISTS [idx_domains_server] ON [domains] ([server] ASC)" "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && ok "DNS records(domain,view) 与 domains(server) 幂等补索引（避免解析记录全表扫描）" \
+  || bad "DNS 记录/域名按 domain/server 查询仍无索引，高并发解析生成会全表扫描"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

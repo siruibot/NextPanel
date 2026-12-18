@@ -185,6 +185,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 记录/域名表补查询索引（低负载 / 高性能 / 高并发）：
+  - [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php) 的
+    `createDnsDb()` 原来只建表不建索引：`records` 表仅有自增主键，而配额计数
+    `recordGetCount`、按域名/线路查询 `recordListByDomain`、zone 生成均按
+    `domain`（及 `view`）过滤，解析记录量增大后每次都是全表扫描。现以
+    `CREATE INDEX IF NOT EXISTS` 幂等补齐 `idx_records_domain_view(domain, view)`
+    与 `idx_domains_server(server)`，已有库在初始化/升级时自动获得索引且数据不受影响。
+  - 新增 [dns_index_test.php](tests/php/dns_index_test.php)（8 PASS）：用带旧数据
+    的无索引库动态验证升级后索引创建、旧数据保留、重复初始化幂等，并用
+    `EXPLAIN QUERY PLAN` 确认按 `domain+view` 查询命中索引而非全表扫描。
+  - 回归：`make php-test` 1919 PASS、`kangle-test.sh` 1465 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：站点删除事务化并收敛 phpini 清理路径穿越：
   - 站点删除一致性（[vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)）：
     `del()` 原忽略 `delAllInfo` / `delVhost` 返回结果，数据库异常时仍继续销毁
