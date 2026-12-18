@@ -15,23 +15,39 @@ class DockerApi extends API
 
 	/**
 	 * 取得当前面板所在容器 ID（用于二次排除自身）。
-	 * 优先从 /proc/self/cgroup 解析，回退到 /proc/self/mountinfo。
+	 * 依次从 /etc/hostname（容器内默认即短 ID）、/proc/self/cgroup、
+	 * /proc/self/mountinfo 解析。
 	 */
-	private function selfId()
+	protected function selfId()
 	{
 		$id = '';
-		if (is_readable('/proc/self/cgroup')) {
-			$c = @file_get_contents('/proc/self/cgroup');
-			if ($c && preg_match('/docker[\/\-]([0-9a-f]{64})/', $c, $m)) {
-				$id = $m[1];
+
+		/* 容器内 /etc/hostname 默认就是容器 ID（短 ID，12 位十六进制）。 */
+		if (is_readable('/etc/hostname')) {
+			$h = trim((string) @file_get_contents('/etc/hostname'));
+
+			if (preg_match('/^[0-9a-f]{12,64}$/i', $h)) {
+				$id = strtolower($h);
 			}
 		}
+
+		if ($id === '' && is_readable('/proc/self/cgroup')) {
+			$c = @file_get_contents('/proc/self/cgroup');
+			if ($c && preg_match('/docker[\/\-]([0-9a-f]{64})/i', $c, $m)) {
+				$id = strtolower($m[1]);
+			}
+		}
+
 		if ($id === '' && is_readable('/proc/self/mountinfo')) {
 			$c = @file_get_contents('/proc/self/mountinfo');
-			if ($c && preg_match('/[0-9a-f]{64}/', $c, $m)) {
-				$id = $m[0];
+
+			/* 只接受被斜杠包住的 64 位 hex 段（/docker/containers/<id>/ 挂载路径）。
+			 * 原实现裸匹配任意 64 位 hex，容易命中镜像层等无关 ID 而误排除正常容器。 */
+			if ($c && preg_match('/\/([0-9a-f]{64})\//i', $c, $m)) {
+				$id = strtolower($m[1]);
 			}
 		}
+
 		return $id;
 	}
 
@@ -42,7 +58,7 @@ class DockerApi extends API
 	 * 这里加 OS 级超时兜底（Linux 有 coreutils timeout 时生效），
 	 * 可用 EP_DOCKER_TIMEOUT 覆盖秒数。
 	 */
-	private function run($args, $seconds = 300)
+	protected function run($args, $seconds = 300)
 	{
 		$cmd = ep_cmd_timeout($this->docker_bin . ' ' . $args . ' 2>&1', $seconds, 'EP_DOCKER_TIMEOUT');
 		exec($cmd, $out, $code);
@@ -52,6 +68,61 @@ class DockerApi extends API
 	private function clean($s)
 	{
 		return trim(preg_replace('/\s+/', ' ', (string)$s));
+	}
+
+	/**
+	 * 容器 ID 是否指向面板自身容器。
+	 *
+	 * Docker 允许用唯一前缀（短 ID，如 12 位）指代容器，原实现
+	 * `strpos($id, $self) === 0` 方向写反：短 ID 永远不是完整自身 ID 的前缀，
+	 * 传短 ID 即可绕过「禁止操作面板自身容器」。这里双向按前缀比较。
+	 */
+	private function isSelfContainer($id, $self)
+	{
+		$id = strtolower(trim(is_scalar($id) ? strval($id) : ''));
+		$self = strtolower(trim(is_scalar($self) ? strval($self) : ''));
+
+		if ($id === '' || $self === '') {
+			return false;
+		}
+
+		return strpos($self, $id) === 0 || strpos($id, $self) === 0;
+	}
+
+	/**
+	 * 解析 docker ps 的 Labels 列（逗号分隔 key=value）是否含 infra 标签。
+	 */
+	private function hasInfraLabelText($labels)
+	{
+		foreach (explode(',', strval($labels)) as $item) {
+			if (strtolower(trim($item)) === $this->infra_label) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * 解析 docker inspect 的 JSON Labels，准确判断 com.nextpanel.role=infra。
+	 *
+	 * 旧实现对 `inspect -f '{{json .Config.Labels}}'` 的输出直接
+	 * stripos('com.nextpanel.role=infra')：JSON 实际是
+	 * {"com.nextpanel.role":"infra"}，永不命中，导致基础设施容器二次防护恒失效。
+	 */
+	private function hasInfraLabelJson($output)
+	{
+		$output = trim(is_scalar($output) ? strval($output) : '');
+		$labels = json_decode($output, true);
+
+		if (is_array($labels)) {
+			return isset($labels['com.nextpanel.role'])
+				&& strtolower(trim(strval($labels['com.nextpanel.role']))) === 'infra';
+		}
+
+		/* 非 JSON 输出（异常版本/错误文本）：兼容 key=value 与 JSON 两种形态兜底。 */
+		return stripos($output, $this->infra_label) !== false
+			|| stripos($output, '"com.nextpanel.role":"infra"') !== false;
 	}
 
 	/**
@@ -85,10 +156,10 @@ class DockerApi extends API
 			$id = $f[0];
 			// 排除基础设施容器（带 com.nextpanel.role=infra 标签）
 			$labels = isset($f[6]) ? $f[6] : '';
-			if (stripos($labels, $this->infra_label) !== false) {
+			if ($this->hasInfraLabelText($labels)) {
 				continue;
 			}
-			if ($self !== '' && strpos($id, $self) === 0) {
+			if ($self !== '' && $this->isSelfContainer($id, $self)) {
 				continue;
 			}
 			$list[] = array(
@@ -161,16 +232,16 @@ class DockerApi extends API
 		}
 
 		$self = $this->selfId();
-		if ($self !== '' && strpos($id, $self) === 0) {
+		if ($this->isSelfContainer($id, $self)) {
 			return array('success' => false, 'msg' => '禁止操作面板自身容器');
 		}
 
-		// 二次防护：带 infra 标签的容器不允许被操作
+		// 二次防护：带 infra 标签的容器不允许被操作（JSON Labels 精确解析）
 		$inspect = $this->run('inspect -f ' . escapeshellarg('{{json .Config.Labels}}') . ' ' . escapeshellarg($id));
 		if ($inspect['code'] !== 0) {
 			return array('success' => false, 'msg' => '容器不存在或无法访问：' . $this->clean($inspect['output']));
 		}
-		if (stripos($inspect['output'], $this->infra_label) !== false) {
+		if ($this->hasInfraLabelJson($inspect['output'])) {
 			return array('success' => false, 'msg' => '该容器属于基础设施，禁止操作');
 		}
 

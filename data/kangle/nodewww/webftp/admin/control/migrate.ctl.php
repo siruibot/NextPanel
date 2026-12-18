@@ -588,6 +588,12 @@ class MigrateControl extends Control
 	private function callWhm($callName, $arr = null)
 	{
 		$whm = apicall('nodes', 'makeEpanelWhm', array($this->migrate_host, $this->migrate_port, $this->migrate_skey));
+
+		/* makeEpanelWhm 在 host 非法或端口异常时返回 false，原实现直接 ->callEpanel() 在 PHP 8 致命。 */
+		if (!$whm) {
+			return false;
+		}
+
 		$whmCall = new WhmCall('api/', $callName);
 
 		if ($arr) {

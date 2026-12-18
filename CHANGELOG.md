@@ -185,6 +185,47 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：Docker 容器访问边界修复、节点 URL 构造校验与多节点/迁移/从节点守卫：
+  - [docker.api.php](data/kangle/nodewww/webftp/framework/api/docker.api.php)：
+    两处容器边界防护失效：
+    1) `doOpContainer()` 用 `inspect -f '{{json .Config.Labels}}'` 的输出直接
+    `stripos('com.nextpanel.role=infra')`，而 JSON 实际是
+    `{"com.nextpanel.role":"infra"}`，永不命中——基础设施容器（kangle/mysql/
+    php-fpm）二次防护形同虚设，管理员接口可直接启停；现由
+    `hasInfraLabelJson()` 用 `json_decode()` 精确判断 `com.nextpanel.role === 'infra'`
+    并保留非 JSON 兜底，列表过滤同步改为逗号项精确匹配 `hasInfraLabelText()`；
+    2) 排除面板自身容器写成 `strpos($id, $self) === 0`（方向写反）：Docker 允许
+    用 12 位短 ID 指代容器，短 ID 永远不是 64 位自身 ID 的前缀，传短 ID 即可
+    绕过检查重启/停止面板导致失联；现 `isSelfContainer()` 双向按前缀比较，且
+    `selfId()` 优先读取容器内 `/etc/hostname`（天然短 ID）、cgroup 正则不区分
+    大小写、mountinfo 只接受被 `/` 包住的 64 位 hex（不再误匹配镜像层 ID）。
+  - [nodes.api.php](data/kangle/nodewww/webftp/framework/api/nodes.api.php)：
+    `makeEpanelWhm()` 将 host 直接拼进 `http://<host>:<port>/`，原无任何格式
+    校验；现与 `CdnPrimaryAPI::nodeHosts()` 同口径白名单（域名/IPv4/裸 IPv6 冒号），
+    非法 host 触发日志并返回 false（调用方原有 `if (!$whm)` 守卫全部生效），
+    端口 0/越界统一回退 3312，杜绝畸形 URL 令节点连接永久失败。
+  - [migrate.ctl.php](data/kangle/nodewww/webftp/admin/control/migrate.ctl.php)：
+    `callWhm()` 未判 `makeEpanelWhm()` 返回 false 就直接 `->callEpanel()`，
+    PHP 8 下在非法迁移主机配置时直接致命错误 500；现返回 false 由上层统一
+    `!is_object($result)` 降级报错。
+  - [manynode.ctl.php](data/kangle/nodewww/webftp/admin/control/manynode.ctl.php)：
+    `add()` 主节点 host 补齐格式校验（原只校验 backup_host）、端口 0/负数/越界
+    归一 3312；`toggle()` 改为逐节点检查删除结果，失败节点如实列出（原实现
+    忽略 del 返回值仍提示「N 个辅节点已移除」），并防护历史行缺 name 的告警。
+  - [slave.api.php](data/kangle/nodewww/webftp/framework/api/slave.api.php)：
+    `slaveUpdate()` 缺失或非标量 `skey` 字段时归一为空串走「留空沿用旧值」分支，
+    消除 PHP 8 Undefined array key 告警与脏写入。
+  - 新增 [docker_container_guard_test.php](tests/php/docker_container_guard_test.php)
+    （33 PASS）：用可注入 `run()/selfId()` 的桩子类动态验证完整/短/大写自身 ID
+    拒绝、infra JSON 标签（纯/多标签/大小写）拒绝且不执行 docker 动作、标签值
+    `infrastructure` 不误伤、inspect 失败与非法 ID 拒绝、列表过滤（infra/自身短 ID/
+    `infra2` 标签不误伤）、`makeEpanelWhm` IPv4/IPv6/localhost/非法 host/端口回退，
+    并断言全部源码接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 85 轮 7 项静态断言。
+  - 回归：`make php-test` 76 个单测文件全部通过（新增 33 PASS）、
+    `kangle-test.sh` 1523 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：CDN 主从同步事务一致性、大载荷分片、批量预取与缓存清理 URL 校验加固：
   - [cdnSlave.api.php](data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php)：
     旧实现把 access/证书文件的 `rename` 与删除放在数据库事务内直接执行：`commit`

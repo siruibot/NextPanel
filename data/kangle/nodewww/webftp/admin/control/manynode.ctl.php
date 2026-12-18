@@ -146,8 +146,14 @@ class ManynodeControl extends control
 			exit('节点名称请用数字和字母的集合');
 		}
 
-		$host = ep_request_str('host');
+		$host = trim(ep_request_str('host'));
 		$port = intval(ep_request_str('port'));
+
+		/* 端口非法回退默认 3312：0/负数/越界端口拼进 http://host:port/ 会直接连接失败。 */
+		if ($port <= 0 || $port > 65535) {
+			$port = 3312;
+		}
+
 		$skey = ep_request_str('skey');
 		$mem = ep_request_str('mem');
 		$region = $this->normalizeRegion(ep_request_str('region'));
@@ -164,6 +170,12 @@ class ManynodeControl extends control
 
 		if (!$name || !$host) {
 			return $this->pageList();
+		}
+
+		/* 节点地址会拼进 http://<host>:<port>/ 与健康探测目标：与备用 IP 同口径白名单，
+		 * 阻断空白/斜杠/@/引号等脏值破坏 URL 或让节点连接永久失败。 */
+		if (!preg_match('/^[A-Za-z0-9_.\-:]{1,253}$/', $host)) {
+			exit('节点 IP 或域名格式不正确（仅允许字母、数字、点、横线、下划线与 IPv6 冒号）');
 		}
 
 		/* 编辑已有节点走 UPDATE：REPLACE 会整行重写，把版本、同步状态和
@@ -1055,15 +1067,38 @@ class ManynodeControl extends control
 		$nodes = daocall($this->daoname, 'get', array());
 
 		if (!empty($nodes)) {
+			$removed = 0;
+			$failed = array();
+
 			foreach ($nodes as $node) {
-				daocall($this->daoname, 'del', array($node['name']));
+				$node_name = (is_array($node) && isset($node['name']) && is_scalar($node['name'])) ? strval($node['name']) : '';
+				$deleted = ($node_name !== '') && daocall($this->daoname, 'del', array($node_name));
+
+				if ($deleted) {
+					$removed++;
+				}
+				else {
+					$failed[] = $node_name !== '' ? $node_name : '(未知节点)';
+				}
+
 				// 与单节点删除保持一致：清掉关联探测目标，避免停用后持续报 down。
-				$this->removeNodeProbes($node['name']);
+				if ($node_name !== '') {
+					$this->removeNodeProbes($node_name);
+				}
 			}
 			/* 节点清零后回收自动同步 cron，避免每 10 分钟空转 */
 			$cron_ok = apicall('cdnPrimary', 'install_cron', array());
-			$this->_tpl->assign('msg', '已停用多节点：' . count($nodes) . ' 个辅节点已移除。'
-				. ($cron_ok === false ? ' 但自动同步计划任务回收失败（/etc/cron.d 不可写），请手动检查。' : ''));
+			$msg = '已停用多节点：' . $removed . ' 个辅节点已移除。';
+
+			if (count($failed) > 0) {
+				$msg .= ' 以下节点删除失败：' . implode(', ', $failed) . '。';
+			}
+
+			if ($cron_ok === false) {
+				$msg .= ' 但自动同步计划任务回收失败（/etc/cron.d 不可写），请手动检查。';
+			}
+
+			$this->_tpl->assign('msg', $msg);
 		}
 		else {
 			$this->_tpl->assign('msg', '当前没有辅节点，多节点已处于停用状态。');

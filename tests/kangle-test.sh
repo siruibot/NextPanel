@@ -12358,6 +12358,49 @@ grep -Fq "php tests/php/cdn_sync_consistency_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 cdn_sync_consistency_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 85 轮：Docker 容器访问边界、节点 host 校验与迁移/从节点守卫 ───────
+R85_DOCKER="$ROOT/data/kangle/nodewww/webftp/framework/api/docker.api.php"
+R85_NODES="$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php"
+R85_MANYNODE="$ROOT/data/kangle/nodewww/webftp/admin/control/manynode.ctl.php"
+R85_MIGRATE="$ROOT/data/kangle/nodewww/webftp/admin/control/migrate.ctl.php"
+R85_SLAVE="$ROOT/data/kangle/nodewww/webftp/framework/api/slave.api.php"
+grep -Fq 'private function isSelfContainer($id, $self)' "$R85_DOCKER" \
+  && grep -Fq 'strpos($self, $id) === 0 || strpos($id, $self) === 0' "$R85_DOCKER" \
+  && grep -Fq "is_readable('/etc/hostname')" "$R85_DOCKER" \
+  && ! grep -Fq "if (\$self !== '' && strpos(\$id, \$self) === 0)" "$R85_DOCKER" \
+  && ok "Docker 自身容器识别修正前缀方向并支持短 ID（/etc/hostname），阻断重启面板容器" \
+  || bad "Docker 自身容器检查仍反向匹配，短 ID 可绕过重启/停止面板容器"
+grep -Fq 'private function hasInfraLabelJson($output)' "$R85_DOCKER" \
+  && grep -Fq 'json_decode($output, true)' "$R85_DOCKER" \
+  && grep -Fq "=== 'infra'" "$R85_DOCKER" \
+  && grep -Fq 'private function hasInfraLabelText($labels)' "$R85_DOCKER" \
+  && grep -Fq "\$this->hasInfraLabelJson(\$inspect['output'])" "$R85_DOCKER" \
+  && ! grep -Fq "stripos(\$inspect['output'], \$this->infra_label)" "$R85_DOCKER" \
+  && ok "Docker infra 标签按 JSON Labels 精确解析（原 key=value 子串匹配恒失效）" \
+  || bad "Docker infra 防护仍对 JSON Labels 做子串匹配，基础设施容器可被启停"
+grep -Fq "preg_match('/^[A-Za-z0-9_.\\-:]{1,253}$/', \$host)" "$R85_NODES" \
+  && grep -Fq 'makeEpanelWhm invalid host' "$R85_NODES" \
+  && grep -Fq 'if ($port <= 0 || $port > 65535) {' "$R85_NODES" \
+  && ok "NodesAPI makeEpanelWhm 统一校验 host 格式与端口范围（非法返回 false）" \
+  || bad "makeEpanelWhm 仍把任意 host/port 直接拼进节点 URL"
+grep -A5 "makeEpanelWhm', array(\$this->migrate_host" "$R85_MIGRATE" | grep -Fq 'if (!$whm)' \
+  && grep -Fq 'if (!$whm) {' "$R85_MIGRATE" \
+  && ok "迁移 callWhm 对 makeEpanelWhm 返回 false 判空（不再致命错误 500）" \
+  || bad "migrate callWhm 未判空，非法迁移主机触发 fatal"
+grep -Fq "if (!preg_match('/^[A-Za-z0-9_.\\-:]{1,253}$/', \$host))" "$R85_MANYNODE" \
+  && grep -Fq '节点 IP 或域名格式不正确' "$R85_MANYNODE" \
+  && grep -Fq 'if ($port <= 0 || $port > 65535) {' "$R85_MANYNODE" \
+  && grep -Fq '以下节点删除失败：' "$R85_MANYNODE" \
+  && ok "多节点保存校验 host 格式/端口回退 3312，停用多节点如实报告删除失败" \
+  || bad "多节点保存仍接受畸形 host/端口，停用删除失败仍提示全部移除"
+grep -Fq "if (!isset(\$arr['skey']) || !is_scalar(\$arr['skey'])) {" "$R85_SLAVE" \
+  && ok "slaveUpdate 缺失 skey 字段按空串处理（不再 Undefined array key 告警）" \
+  || bad "slaveUpdate 直接取 \$arr['skey'] 在缺字段时告警"
+grep -Fq "php tests/php/docker_container_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP docker_container_guard_test: PASS=" "$ROOT/tests/php/docker_container_guard_test.php" \
+  && ok "本轮新增 docker_container_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

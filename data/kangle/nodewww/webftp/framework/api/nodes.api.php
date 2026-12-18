@@ -128,6 +128,23 @@ class NodesAPI extends API
 	public function makeEpanelWhm($host, $port, $skey)
 	{
 		load_lib('pub:whm');
+
+		/* 防御纵深：host 会直接拼进 http://<host>:<port>/，空白/斜杠/@/引号
+		 * 等可改变 URL 目标或让节点连接永久失败；与
+		 * CdnPrimaryAPI::nodeHosts() 同口径白名单（允许域名/IPv4/裸 IPv6 的冒号）。 */
+		$host = is_scalar($host) ? trim(strval($host)) : '';
+
+		if ($host === '' || !preg_match('/^[A-Za-z0-9_.\-:]{1,253}$/', $host)) {
+			trigger_error('makeEpanelWhm invalid host');
+			return false;
+		}
+
+		$port = intval($port);
+
+		if ($port <= 0 || $port > 65535) {
+			$port = 3312;
+		}
+
 		$whm = new WhmClient();
 
 		if ($host == 'localhost') {

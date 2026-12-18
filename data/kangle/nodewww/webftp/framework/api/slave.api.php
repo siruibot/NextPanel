@@ -11,6 +11,12 @@ class SlaveAPI extends API
 			return false;
 		}
 
+		/* skey 可能缺失（修改提交未带该字段）：缺失时直接取下标会在 PHP 8 告警，
+		 * 按空串处理后再走「留空沿用旧值」分支。 */
+		if (!isset($arr['skey']) || !is_scalar($arr['skey'])) {
+			$arr['skey'] = '';
+		}
+
 		/* slavesGet() 只接受关联数组（server/slave 两个条件）；原实现传了
 		 * 「字符串 + 字符串」两个位置参数，DAO 会忽略并返回全部行的列表，
 		 * 随后 $slave['ns'] 读不到、比较恒为不等，每次保存都白跑一次 named 重建。
