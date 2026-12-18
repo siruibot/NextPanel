@@ -65,7 +65,7 @@
             <label>自定义正文模板（可选）:</label>
             <div class="controls">
               <textarea name="hook_body_template" rows="3" class="ep-mono" placeholder='留空使用默认载荷 {"title":"…","content":"…","source":"NextPanel","time":"…"}；对接钉钉/企微可写 {"msgtype":"text","text":{"content":"{content}"}}'>{{$channel.cfg.body_template|default:''|escape}}</textarea>
-              <span class="help-text">占位符：<code>{title}</code> / <code>{content}</code>；JSON 内需自行处理引号用 <code>{title_json}</code> / <code>{content_json}</code>。JSON 格式下模板解析失败会自动回落默认载荷。</span>
+              <span class="help-text">占位符：<code>{title}</code> / <code>{content}</code>；JSON 模板内会自动做 JSON 字符串转义，也可显式使用 <code>{title_json}</code> / <code>{content_json}</code>。JSON 格式下模板解析失败会自动回落默认载荷。</span>
             </div>
           </div>
           <div class="form-group">

@@ -12182,6 +12182,37 @@ grep -Fq "php tests/php/healthprobe_guard_test.php" "$ROOT/Makefile" \
   && ok "healthprobe_guard_test 已注册到 Makefile 并覆盖边界/锁释放" \
   || bad "healthprobe_guard_test 未注册到 Makefile"
 
+# ── 第 80 轮：通知 Webhook 模板转义/请求头/SMTP IPv6 边界 ──
+NOTIFYAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php"
+grep -Fq "strpos(\$template, '{title_json}') === false" "$NOTIFYAPI" \
+  && grep -Fq "strpos(\$template, '{content_json}') === false" "$NOTIFYAPI" \
+  && ok "Webhook 模板校验认可 _json 占位符（不再拒绝合法 JSON 模板）" \
+  || bad "validate 只认 {title}/{content}，仅用 _json 占位符的模板无法保存"
+grep -Fq '$title_json = $this->jsonString($title);' "$NOTIFYAPI" \
+  && grep -Fq '$content_json = $this->jsonString($text);' "$NOTIFYAPI" \
+  && grep -Fq '$rendered = strtr($template, array(' "$NOTIFYAPI" \
+  && ok "Webhook JSON 模板统一转义且 strtr 一次替换（防字段注入/二次展开）" \
+  || bad "Webhook JSON 模板仍裸插内容或可被二次替换，存在 JSON 注入风险"
+grep -Fq '[\x00-\x08\x0A-\x1F\x7F]' "$NOTIFYAPI" \
+  && grep -Fq '$k = preg_replace(' "$NOTIFYAPI" \
+  && ok "Webhook 请求头清理控制字符（含 NUL）且数组路径不拆行注入" \
+  || bad "parseHeaders 仍放行控制字符或数组值换行可拆出额外请求头"
+grep -Fq 'private function smtpRemote($cfg)' "$NOTIFYAPI" \
+  && grep -Fq '$remote = $this->smtpRemote($cfg);' "$NOTIFYAPI" \
+  && grep -Fq "\$host = '[' . \$host . ']';" "$NOTIFYAPI" \
+  && ok "SMTP IPv6 主机自动加方括号（validate 允许的 ::1 可连接）" \
+  || bad "SMTP IPv6 主机拼成 ssl://::1:465 无法解析"
+grep -Fq '$title = $this->utf8Safe($title);' "$NOTIFYAPI" \
+  && grep -Fq '$text = $this->utf8Safe($text);' "$NOTIFYAPI" \
+  && grep -Fq '$fragment = substr($url, $hash);' "$NOTIFYAPI" \
+  && grep -Fq 'JSON 模板内会自动做 JSON 字符串转义' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/notify/from.html" \
+  && ok "通知入口统一 UTF-8 清洗、GET 查询串避开 fragment，页面说明同步" \
+  || bad "通知正文非法字节仍可让 json_encode 返回 false 或 GET 参数落进 fragment"
+grep -Fq "php tests/php/notify_template_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP notify_template_guard_test: PASS=" "$ROOT/tests/php/notify_template_guard_test.php" \
+  && ok "notify_template_guard_test 已注册到 Makefile 并覆盖模板/头部/SMTP 边界" \
+  || bad "notify_template_guard_test 未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

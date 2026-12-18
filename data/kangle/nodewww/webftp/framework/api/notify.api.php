@@ -293,8 +293,11 @@ class NotifyApi extends API
 			$template = strval(isset($cfg['body_template']) ? $cfg['body_template'] : '');
 
 			if ($template !== '') {
-				// 模板里必须至少有一个占位符，否则每次发的都是同一坨常量
-				if (strpos($template, '{title}') === false && strpos($template, '{content}') === false) {
+				/* 模板里必须至少有一个占位符，否则每次发的都是同一坨常量。
+				 * 代码支持 {title_json}/{content_json} 预转义变体，校验必须一并认可，
+				 * 否则只使用 _json 占位符的合法 JSON 模板会被拒绝保存。 */
+				if (strpos($template, '{title}') === false && strpos($template, '{content}') === false
+					&& strpos($template, '{title_json}') === false && strpos($template, '{content_json}') === false) {
 					$out['msg'] = 'Webhook 自定义正文需包含 {title} 或 {content} 占位符';
 					return $out;
 				}
@@ -406,6 +409,16 @@ class NotifyApi extends API
 		$type = strval($channel['type']);
 		$cfg = $this->decodeConfig($channel);
 
+		/* 标题/正文可能混入 GBK 错误输出、文件名等非法 UTF-8 字节：json_encode 遇到
+		 * 非法字节会直接返回 false（webhook 默认载荷变空），SMTP/Telegram 也会发乱码。
+		 * 所有发送路径统一在入口洗成合法 UTF-8（合法字符串为快速返回）。 */
+		$title = $this->utf8Safe($title);
+		$text = $this->utf8Safe($text);
+
+		if ($html !== '') {
+			$html = $this->utf8Safe($html);
+		}
+
 		$result = array(
 			'id'        => $id,
 			'name'      => $name,
@@ -483,6 +496,21 @@ class NotifyApi extends API
 	}
 
 	/**
+	 * 组装 SMTP 连接 URL。validate() 允许 IPv6 字面量（含冒号），直接拼成
+	 * ssl://::1:465 无法解析，必须在 IPv6 地址外加方括号。
+	 */
+	private function smtpRemote($cfg)
+	{
+		$host = trim(strval($cfg['host']));
+
+		if (strpos($host, ':') !== false && substr($host, 0, 1) !== '[') {
+			$host = '[' . $host . ']';
+		}
+
+		return ($cfg['secure'] === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . intval($cfg['port']);
+	}
+
+	/**
 	 * SMTP：原生 socket 最小客户端
 	 *
 	 * @param array  $cfg   validate() 规范化后的配置
@@ -496,9 +524,9 @@ class NotifyApi extends API
 		$timeout = intval($cfg['timeout']) > 0 ? intval($cfg['timeout']) : self::DEFAULT_TIMEOUT;
 		$errno = 0;
 		$errstr = '';
+		$remote = $this->smtpRemote($cfg);
 
 		if ($cfg['secure'] === 'ssl') {
-			$remote = 'ssl://' . $cfg['host'] . ':' . $cfg['port'];
 			$context = stream_context_create(array('ssl' => array(
 				// SMTP 凭据随会话明文传输：必须校验证书，否则中间人可截获邮箱口令。
 				// 自签内网邮件服务器应导入受信 CA，而不是关闭校验。
@@ -508,7 +536,6 @@ class NotifyApi extends API
 			)));
 		}
 		else {
-			$remote = 'tcp://' . $cfg['host'] . ':' . $cfg['port'];
 			$context = stream_context_create();
 		}
 
@@ -1146,9 +1173,19 @@ class NotifyApi extends API
 		$payload = $this->buildWebhookBody($cfg, $title, $text);
 
 		if ($method === 'GET') {
-			// GET 语义：正文改为查询串（只带 title/content，避免超长 URL）
+			// GET 语义：正文改为查询串（只带 title/content，避免超长 URL）。
+			// 若 URL 带 #fragment，查询串必须插在 fragment 之前，否则会被接收端
+			// 当成 fragment 内容而丢失。
+			$fragment = '';
+			$hash = strpos($url, '#');
+
+			if ($hash !== false) {
+				$fragment = substr($url, $hash);
+				$url = substr($url, 0, $hash);
+			}
+
 			$connector = strpos($url, '?') === false ? '?' : '&';
-			$url .= $connector . http_build_query(array('title' => $title, 'content' => $text));
+			$url .= $connector . http_build_query(array('title' => $title, 'content' => $text)) . $fragment;
 			$payload = '';
 			$headers[] = 'Content-Length: 0';
 		}
@@ -1200,11 +1237,18 @@ class NotifyApi extends API
 
 		if ($cfg['body_type'] === 'json') {
 			if ($template !== '') {
-				$rendered = str_replace(
-					array('{title}', '{content}', '{title_json}', '{content_json}'),
-					array($title, $text, $this->jsonString($title), $this->jsonString($text)),
-					$template
-				);
+				/* strtr 一次性扫描替换：标题/正文里即使含 {content} 等字样也不会被
+				 * 二次展开；JSON 模板中的裸 {title}/{content} 与 _json 变体统一按
+				 * JSON 字符串转义（文本必须作为 JSON 字符串值），避免正文含引号时
+				 * 拼出非法 JSON 回退默认，或被构造出额外 JSON 字段（模板注入）。 */
+				$title_json = $this->jsonString($title);
+				$content_json = $this->jsonString($text);
+				$rendered = strtr($template, array(
+					'{title_json}' => $title_json,
+					'{content_json}' => $content_json,
+					'{title}' => $title_json,
+					'{content}' => $content_json,
+				));
 
 				// 模板必须仍是合法 JSON，否则回退默认载荷（照搬上游 custom_webhook 的兜底）
 				json_decode($rendered);
@@ -1225,7 +1269,7 @@ class NotifyApi extends API
 		if ($cfg['body_type'] === 'form') {
 			if ($template !== '') {
 				return http_build_query(array(
-					'title'   => str_replace('{title}', $title, $template),
+					'title'   => strtr($template, array('{title}' => $title)),
 					'content' => $text,
 				));
 			}
@@ -1235,7 +1279,7 @@ class NotifyApi extends API
 
 		// text
 		if ($template !== '') {
-			return str_replace(array('{title}', '{content}'), array($title, $text), $template);
+			return strtr($template, array('{title}' => $title, '{content}' => $text));
 		}
 
 		return $title . "\n\n" . $text;
@@ -1463,7 +1507,12 @@ class NotifyApi extends API
 
 		if (is_array($raw)) {
 			foreach ($raw as $key => $val) {
-				$line = trim(strval($key)) . ': ' . (is_scalar($val) ? trim(strval($val)) : '');
+				/* 数组路径来自已存库的 headers：键/值里若混入换行会被下面文本分支
+				 * 按行拆成额外请求头（直接改库即可注入），先抹掉控制字符再复用同一
+				 * 套 key 白名单/保留头过滤。 */
+				$k = preg_replace('/[\x00-\x1F\x7F]/', '', strval($key));
+				$v = is_scalar($val) ? preg_replace('/[\x00-\x08\x0A-\x1F\x7F]/', '', strval($val)) : '';
+				$line = trim($k) . ': ' . trim($v);
 
 				if (trim($line, ': ') === '') {
 					continue;
@@ -1507,7 +1556,9 @@ class NotifyApi extends API
 				continue;
 			}
 
-			$out[$key] = preg_replace('/[\r\n]/', '', $val);
+			// 去掉除 TAB 外的全部控制字符（含 NUL/CR/LF）：HTTP 头值中的 NUL 可能
+			// 被底层截断或造成请求走私式歧义。
+			$out[$key] = preg_replace('/[\x00-\x08\x0A-\x1F\x7F]/', '', $val);
 		}
 
 		return $out;

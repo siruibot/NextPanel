@@ -185,6 +185,33 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：通知 Webhook 模板转义、请求头控制字符与 SMTP IPv6 边界：
+  - [notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php)：
+    `validate()` 原先只认 `{title}`/`{content}`，而 `buildWebhookBody()` 支持
+    `{title_json}`/`{content_json}`，导致只使用 `_json` 占位符的合法 JSON 模板被拒绝
+    保存；现四种占位符均被认可。
+  - JSON 模板改用 `strtr` 一次扫描替换，裸 `{title}`/`{content}` 与 `_json` 变体统一
+    走 `jsonString()` 转义：正文含引号时不再拼出非法 JSON 回退默认，不能通过构造引号
+    注入额外 JSON 字段，标题含 `{content}` 字样也不会被二次展开；form/text 模板同样
+    改为 `strtr`。
+  - `parseHeaders()` 清理除 TAB 外的全部控制字符（含 NUL/CR/LF）；数组路径（已存库
+    headers）先抹掉键/值控制字符再复用白名单/保留头过滤，数组值含换行不再拆出额外
+    请求头。
+  - SMTP 连接地址抽出 `smtpRemote()`：validate 允许的 IPv6 字面量（`::1`）自动加
+    方括号，修复拼成 `ssl://::1:465` 无法解析的问题。
+  - `sendChannel()` 入口统一 `utf8Safe()` 清洗标题/正文/HTML：非法 UTF-8 字节不再让
+    `json_encode` 返回 false（webhook 默认载荷变空）；GET Webhook 查询串插在
+    `#fragment` 之前，避免参数落进 fragment 丢失。
+  - [from.html](data/kangle/nodewww/webftp/admin/view/default/notify/from.html) 同步
+    说明 JSON 模板自动转义与显式 `_json` 占位符。
+  - 新增 [notify_template_guard_test.php](tests/php/notify_template_guard_test.php)
+    （18 PASS）动态覆盖：`_json` 模板校验、裸占位符 JSON 转义与字段注入防护、
+    二次展开防护、非法 JSON 回退、form/text 模板、请求头控制字符与数组拆行、
+    SMTP IPv6 方括号、`utf8Safe` 清洗及静态接线。
+  - 回归：`make php-test` 67 个单测文件全部通过（新增 18 PASS）、`kangle-test.sh`
+    1493 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：健康探测执行边界与运行锁统一释放：
   - [healthprobe.api.php](data/kangle/nodewww/webftp/framework/api/healthprobe.api.php)：
     `probePing()` 原先允许 host 以 `-` 开头（正则含 `-` 且未查首字符），即使
