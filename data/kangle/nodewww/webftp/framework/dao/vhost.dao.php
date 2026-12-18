@@ -391,7 +391,7 @@ class VhostDAO extends DAO
 
 		if ($prefix != null) {
 			$len = strlen($prefix);
-			$where = ' substr(`name`,0,' . $len . ')=\'' . $prefix . '\'';
+			$where = ' substr(`name`,0,' . $len . ')=\'' . $this->daddslashes((string) $prefix) . '\'';
 		}
 
 		return $this->select($fields, $where, 'rows');

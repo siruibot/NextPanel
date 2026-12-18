@@ -185,6 +185,43 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：CDN 主从同步事务一致性、大载荷分片、批量预取与缓存清理 URL 校验加固：
+  - [cdnSlave.api.php](data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php)：
+    旧实现把 access/证书文件的 `rename` 与删除放在数据库事务内直接执行：`commit`
+    失败回滚后数据库里的站点仍然存在，但线上 access/证书文件已被覆盖或 unlink，
+    站点立即失联；失败站点只清理 `vhostinfo` 不清理主行，事务提交后留下残缺站点。
+    现新增暂存队列 `pending_ops`：事务内只写同目录临时文件并登记操作，`commit` 成功
+    后才由 `flushPendingOps()` 按序 rename/unlink，回滚或单站点失败由
+    `discardPendingOpsSince()` 只清理临时文件、旧文件原样保留；`sync_vhost()` 三条
+    失败路径统一走 `cleanupFailedVhost()` 清理 vhost 主行与半套域名，只有完整落库
+    的站点才进入 `reload_vh` 名单；`delVhost`/`delAllInfo` 返回 `false` 时显式抛错
+    整体回滚（影响 0 行仍视为成功，保持幂等）；`uid` 载荷只保留 `[A-Za-z0-9_.-]`
+    并截断，阻断数组拼接告警与脏账号名落库；缓存清理 URL 提前拒绝控制字符/空白，
+    避免坏 URL 进入错误消息后随 WHM XML 响应回传导致整份响应解析失败。
+  - [cdnPrimary.api.php](data/kangle/nodewww/webftp/framework/api/cdnPrimary.api.php)：
+    `sync_node_vhost()` 旧实现把一次同步的全部站点/证书打成一个 JSON POST，大量站点
+    或大证书时请求体超过辅节点 `post_max_size` 被整包丢弃，同步永远失败。现新增
+    `splitJsonBatches()` 按 100 条 / 4 MiB 分片（单条超限独立成批不丢数据），
+    `sync`/`del`/`url` 分段多次调用，协议字段不变、辅节点幂等；`sync()` 与
+    `sync_node_vhost()` 对 `~` 缓存清理 URL 同样拒绝控制字符与空白；`sync_node_vhost()`
+    改用 `vhostinfo.getAllMap()` 批量预取本批站点附加信息，`load_vhost_info()` 接收
+    预取映射，全量同步的 vhostinfo 查询从 N 次降为 ceil(N/500) 次（消除 N+1）。
+  - [vhostinfo.dao.php](data/kangle/nodewww/webftp/framework/dao/vhostinfo.dao.php)：
+    新增 `getAllMap(array $vhosts)`：500 站点/片 `IN` 查询按站点分组返回全部附加
+    信息，查询失败返回空数组不中断同步。
+  - [vhost.dao.php](data/kangle/nodewww/webftp/framework/dao/vhost.dao.php)：
+    `listCdnVhost()` 前缀参与 SQL 字符串比较，补齐 `daddslashes()` 纵深转义。
+  - 新增 [cdn_sync_consistency_test.php](tests/php/cdn_sync_consistency_test.php)
+    （47 PASS）：用真实临时 CDN 目录 + 事务快照桩动态验证提交失败时旧文件不被覆盖/
+    删除且无临时文件残留、提交成功才落盘、失败站点清理主行且不发布文件、混合批次只
+    reload 成功站点、删除写库失败/影响 0 行语义、uid 数组与非法字符清洗无告警、缓存
+    清理 URL 控制字符拒绝、`splitJsonBatches` 条数/字节/非法 UTF-8 边界、
+    `getAllMap` 分片与错误处理、`listCdnVhost` 前缀转义。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 84 轮 8 项静态断言。
+  - 回归：`make php-test` 75 个单测文件全部通过（新增 47 PASS）、
+    `kangle-test.sh` 1516 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：进程守护参数命令注入、清理缓存 URL 边界、CDN 辅助节点 XML 转义与首页/流量巡检低负载优化：
   - [process.api.php](data/kangle/nodewww/webftp/framework/api/process.api.php)：
     `daemon()` 生成的 `easypanel_shell.whm` 模板把 `${shell_call}` 与

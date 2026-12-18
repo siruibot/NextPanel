@@ -12313,6 +12313,51 @@ grep -Fq "php tests/php/daemon_shell_guard_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 4 个 PHP 测试已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 84 轮：CDN 同步事务一致性、大载荷分片与 DAO 前缀转义 ─────────────
+R84_SLAVE="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php"
+R84_PRIMARY="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnPrimary.api.php"
+R84_VDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/vhost.dao.php"
+R84_VIDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/vhostinfo.dao.php"
+grep -Fq 'private $pending_ops = array();' "$R84_SLAVE" \
+  && grep -Fq 'flushPendingOps()' "$R84_SLAVE" \
+  && grep -Fq 'discardPendingOpsSince($mark)' "$R84_SLAVE" \
+  && grep -Fq 'private function cleanupFailedVhost(' "$R84_SLAVE" \
+  && ok "cdnSlave 文件替换/删除延迟到事务提交后，失败站点清理 vhost 主行与半套域名" \
+  || bad "cdnSlave 仍在事务内直接落盘/删除，回滚后站点文件已丢或残留残缺站点"
+grep -Fq "if (daocall('vhost', 'delVhost', array(\$vh_name)) === false)" "$R84_SLAVE" \
+  && grep -Fq "if (daocall('vhostinfo', 'delAllInfo', array(\$vh_name)) === false)" "$R84_SLAVE" \
+  && grep -Fq "preg_replace('/[^A-Za-z0-9_.-]/', '', strval(\$v['uid']))" "$R84_SLAVE" \
+  && ok "cdnSlave 删除写库失败显式回滚报错且 uid 载荷清洗（阻断脏账号名/Array 告警）" \
+  || bad "cdnSlave 删除写库失败被吞或 uid 原样落库"
+! grep -Fq 'if (!@rename($tmp, $target))' "$R84_SLAVE" \
+  && grep -Fq "\$this->pending_ops[] = array('type' => 'rename'" "$R84_SLAVE" \
+  && grep -Fq "\$this->pending_ops[] = array('type' => 'unlink'" "$R84_SLAVE" \
+  && ok "cdnSlave 目标文件 rename/unlink 不再在事务内即时执行" \
+  || bad "cdnSlave 仍在事务内即时 rename/unlink 目标文件"
+grep -Fq 'const MAX_SYNC_BATCH_ITEMS = 100;' "$R84_PRIMARY" \
+  && grep -Fq 'const MAX_SYNC_BATCH_BYTES = 4194304;' "$R84_PRIMARY" \
+  && grep -Fq 'private function splitJsonBatches(' "$R84_PRIMARY" \
+  && grep -Fq 'foreach ($work as $batch)' "$R84_PRIMARY" \
+  && ok "cdnPrimary 按条数/字节分片推送，避免大批量同步超 post_max_size 整包失败" \
+  || bad "cdnPrimary 仍单请求推送全部站点/证书，大数据量同步失败"
+grep -Fq '$this->daddslashes((string) $prefix)' "$R84_VDAO" \
+  && ok "vhost.dao listCdnVhost 前缀统一 daddslashes 转义" \
+  || bad "vhost.dao listCdnVhost 前缀直接拼接 SQL"
+grep -Fq "preg_match('/[\x00-\x20\x7f]/', \$u)" "$R84_SLAVE" \
+  && grep -Fq "preg_match('/[\x00-\x20\x7f]/', \$target)" "$R84_PRIMARY" \
+  && grep -Fq "preg_match('/[\x00-\x20\x7f]/', \$u)" "$R84_PRIMARY" \
+  && ok "主/从两端缓存清理 URL 拒绝控制字符/空白（不污染 WHM XML 错误响应）" \
+  || bad "缓存清理 URL 仍可携带控制字符进入同步错误消息"
+grep -Fq 'public function getAllMap(array $vhosts)' "$R84_VIDAO" \
+  && grep -Fq "daocall('vhostinfo', 'getAllMap', array(\$wanted))" "$R84_PRIMARY" \
+  && grep -Fq 'load_vhost_info($name, $vhs, $info_map)' "$R84_PRIMARY" \
+  && ok "CDN 全量同步批量预取 vhostinfo（getAllMap 500/片 IN 查询，消除逐站点 N+1）" \
+  || bad "CDN 全量同步仍逐站点查询 vhostinfo（N+1）"
+grep -Fq "php tests/php/cdn_sync_consistency_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP cdn_sync_consistency_test: PASS=" "$ROOT/tests/php/cdn_sync_consistency_test.php" \
+  && ok "本轮新增 cdn_sync_consistency_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

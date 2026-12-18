@@ -12,6 +12,12 @@
 class CdnSlaveAPI extends API
 {
 	private $acess_dir;
+	/**
+	 * 事务内暂存的落盘操作（commit 成功后按序执行；回滚/失败则丢弃临时文件）。
+	 * 每项：array('type'=>'rename','from'=>tmp,'to'=>target) 或
+	 *       array('type'=>'unlink','path'=>file)。
+	 */
+	private $pending_ops = array();
 	/** 单次同步最多处理的虚拟主机数 */
 	const MAX_ITEMS = 5000;
 	/** 单个 xml/crt/key 解码后的最大字节数 */
@@ -58,6 +64,7 @@ class CdnSlaveAPI extends API
 		$del_count = 0;
 		$sync_count = 0;
 		$names = '';
+		$this->pending_ops = array();
 
 		if (count($del) > 0 || count($sync) > 0) {
 			try {
@@ -76,20 +83,33 @@ class CdnSlaveAPI extends API
 					}
 
 					$vh_name = '@' . $nodename . '_' . $name;
-					$names .= $vh_name . ',';
-					daocall('vhostinfo', 'delAllInfo', array($vh_name));
-					daocall('vhost', 'delVhost', array($vh_name));
+
+					if (daocall('vhostinfo', 'delAllInfo', array($vh_name)) === false) {
+						throw new Exception('删除站点域名信息失败: ' . $vh_name);
+					}
+
+					if (daocall('vhost', 'delVhost', array($vh_name)) === false) {
+						throw new Exception('删除站点失败: ' . $vh_name);
+					}
+
+					/* 文件删除延迟到事务提交成功后：commit 失败回滚时数据库里的
+					 * 站点仍然存在，提前 unlink 会让 access/证书永久丢失。 */
 					$this->unlink_cdn_files($nodename, $name);
+					$names .= $vh_name . ',';
 					$del_count++;
 				}
 
 				foreach ($sync as $vh) {
+					$mark = count($this->pending_ops);
 					$ret = $this->sync_vhost($nodename, $vh, $names);
 
 					if (!empty($ret['ok'])) {
 						$sync_count++;
 					}
 					else {
+						/* 失败站点丢弃自己暂存的落盘操作，避免 commit 后把未入库
+						 * 站点的 access/证书发布到 CDN 目录。 */
+						$this->discardPendingOpsSince($mark);
 						$errors[] = isset($ret['error']) ? $ret['error'] : '同步站点失败';
 					}
 				}
@@ -99,12 +119,19 @@ class CdnSlaveAPI extends API
 				}
 			}
 			catch (Throwable $e) {
+				$this->discardPendingOps();
 				try {
 					daocall('vhost', 'rollback');
 				}
 				catch (Throwable $e2) {
 				}
 				return $this->result(false, 0, 0, array('数据库事务失败: ' . $e->getMessage()));
+			}
+
+			/* 事务已提交，现在才落盘。单条 rename/unlink 失败不回滚已提交的
+			 * 数据库（主节点重试幂等），但必须在结果里显式报错让主节点重试。 */
+			foreach ($this->flushPendingOps() as $flush_error) {
+				$errors[] = $flush_error;
 			}
 
 			if ($names !== '' && !$this->noticeKangle($names)) {
@@ -116,7 +143,11 @@ class CdnSlaveAPI extends API
 
 		if (count($url) > 0) {
 			foreach ($url as $u) {
-				if (!is_string($u) || trim($u) === '' || strlen($u) > 2048) {
+				/* 控制字符会进入错误消息并随 WHM XML 响应回传：XML 1.0 不允许
+				 * \x00-\x1F，一个坏 URL 就会让整份同步响应解析失败。与
+				 * cleanCacheUrlAllowed() 同口径提前拒绝（空白含空格）。 */
+				if (!is_string($u) || trim($u) === '' || strlen($u) > 2048
+					|| preg_match('/[\x00-\x20\x7f]/', $u)) {
 					$errors[] = '忽略非法缓存清理 URL';
 					continue;
 				}
@@ -204,7 +235,20 @@ class CdnSlaveAPI extends API
 			}
 		}
 
-		$v['uid'] = 'cdn' . $nodename . '_' . (isset($v['uid']) ? $v['uid'] : '0');
+		/* uid 会被拼进 kangle/系统用户名：非标量直接拼接触发 Array to string
+		 * conversion，任意字符（空白/引号/斜杠）还会污染账号名；只保留安全字符。 */
+		$uid = '';
+
+		if (isset($v['uid']) && is_scalar($v['uid'])) {
+			$uid = preg_replace('/[^A-Za-z0-9_.-]/', '', strval($v['uid']));
+			$uid = substr($uid, 0, 64);
+		}
+
+		if ($uid === '') {
+			$uid = '0';
+		}
+
+		$v['uid'] = 'cdn' . $nodename . '_' . $uid;
 		$arr = $v;
 		$arr['name'] = $vh_name;
 		$arr['log_file'] = '/nolog';
@@ -242,12 +286,12 @@ class CdnSlaveAPI extends API
 		$arr['ip'] = $ip;
 		$arr['port'] = intval(isset($arr['port']) ? $arr['port'] : 0);
 
-		$names .= $vh_name . ',';
 		daocall('vhost', 'insertVhost', array($arr));
 
 		/* insertVhost 无论 REPLACE 是否成功都返回 uid，必须回查确认站点真的落库，
 		 * 否则主节点收到“成功”但本站点实际不存在。 */
 		if (!daocall('vhost', 'getVhost', array($vh_name))) {
+			$this->cleanupFailedVhost($vh_name);
 			return array('ok' => false, 'error' => '写入站点失败: ' . $vh_name);
 		}
 
@@ -272,26 +316,39 @@ class CdnSlaveAPI extends API
 			$multi = isset($info['multi']) ? (bool) $info['multi'] : true;
 			$id = isset($info['id']) ? intval($info['id']) : 1000;
 
-			/* 写入失败时清掉本站点已写入的半套域名，避免返回失败但事务提交后
+			/* 写入失败时清掉本站点已写入的半套域名/主行，避免返回失败但事务提交后
 			 * 留下残缺站点信息。 */
 			if (!daocall('vhostinfo', 'addInfo', array($vh_name, strval($info['name']), intval($info['type']), $infovalue, $multi, $id))) {
-				daocall('vhostinfo', 'delAllInfo', array($vh_name));
+				$this->cleanupFailedVhost($vh_name);
 				return array('ok' => false, 'error' => '写入站点域名失败: ' . $vh_name);
 			}
 		}
 
 		if (!empty($arr['port'])) {
 			if (!daocall('vhostinfo', 'addBind', array($vh_name, '', intval($arr['port'])))) {
-				daocall('vhostinfo', 'delAllInfo', array($vh_name));
+				$this->cleanupFailedVhost($vh_name);
 				return array('ok' => false, 'error' => '写入站点端口失败: ' . $vh_name);
 			}
 		}
 
+		/* 只有完整落库的站点才进入 reload_vh 名单。 */
+		$names .= $vh_name . ',';
 		return array('ok' => true, 'error' => '');
 	}
 
 	/**
-	 * 原子写入：同目录 tempnam(0600) → 写满 → rename 覆盖。
+	 * 清理同步失败站点的半套数据（vhostinfo + vhost 主行）。
+	 * 仅清理失败站点自身，不牵连同事务中其它已成功站点。
+	 */
+	private function cleanupFailedVhost($vh_name)
+	{
+		daocall('vhostinfo', 'delAllInfo', array($vh_name));
+		daocall('vhost', 'delVhost', array($vh_name));
+	}
+
+	/**
+	 * 准备原子写入：同目录 tempnam(0600) → 写满 → 暂存 rename（事务提交后
+	 * 由 flushPendingOps() 覆盖目标）。
 	 * 文件名必须是白名单内的单段文件名（xml/crt/key）。
 	 */
 	private function write_file_atomic($filename, $data)
@@ -343,11 +400,10 @@ class CdnSlaveAPI extends API
 
 		@chmod($tmp, 0600);
 
-		if (!@rename($tmp, $target)) {
-			@unlink($tmp);
-			return false;
-		}
-
+		/* 只暂存 rename，等数据库事务提交成功后再执行（flushPendingOps）：
+		 * 事务回滚时只丢弃临时文件，线上正在使用的 access/证书原样保留；失败
+		 * 站点则通过 discardPendingOpsSince() 回收。 */
+		$this->pending_ops[] = array('type' => 'rename', 'from' => $tmp, 'to' => $target);
 		return true;
 	}
 
@@ -374,13 +430,66 @@ class CdnSlaveAPI extends API
 			$this->get_certificate_key_file($nodename, $name),
 		);
 
+		/* 删除同样延迟到事务提交成功后，防止回滚时数据库站点仍在而文件已被删。 */
 		foreach ($files as $f) {
-			$path = $this->acess_dir . $f;
+			$this->pending_ops[] = array('type' => 'unlink', 'path' => $this->acess_dir . $f);
+		}
+	}
 
-			if (is_file($path)) {
-				@unlink($path);
+	/** 丢弃全部暂存操作（事务回滚/提交失败）：只清理临时文件，不触碰目标文件。 */
+	private function discardPendingOps()
+	{
+		$this->discardPendingOpsSince(0);
+	}
+
+	/** 丢弃从 $mark 起的暂存操作（单站点同步失败时回收该站点自己的临时文件）。 */
+	private function discardPendingOpsSince($mark)
+	{
+		$mark = intval($mark);
+
+		while (count($this->pending_ops) > $mark) {
+			$op = array_pop($this->pending_ops);
+
+			if (isset($op['type'], $op['from']) && $op['type'] === 'rename') {
+				@unlink($op['from']);
 			}
 		}
+	}
+
+	/**
+	 * 事务提交后按入队顺序真正落盘：rename 覆盖或 unlink。
+	 * @return array 失败描述列表（非空 = 本次同步部分落盘失败，需主节点重试）
+	 */
+	private function flushPendingOps()
+	{
+		$errors = array();
+		$ops = $this->pending_ops;
+		$this->pending_ops = array();
+
+		foreach ($ops as $op) {
+			if (!isset($op['type'])) {
+				continue;
+			}
+
+			if ($op['type'] === 'rename') {
+				if (!isset($op['from'], $op['to']) || !@rename($op['from'], $op['to'])) {
+					if (isset($op['from'])) {
+						@unlink($op['from']);
+					}
+
+					$errors[] = '替换文件失败: ' . basename(isset($op['to']) ? strval($op['to']) : '');
+				}
+			}
+			else if ($op['type'] === 'unlink') {
+				$path = isset($op['path']) ? strval($op['path']) : '';
+
+				if ($path !== '' && is_file($path) && !@unlink($path)) {
+					$errors[] = '删除文件失败: ' . basename($path);
+				}
+			}
+		}
+
+		return $errors;
 	}
 
 	private function noticeKangle($vhs)

@@ -28,6 +28,10 @@ class CdnPrimaryAPI extends API
 	const MAX_FILE_BYTES = 8388608;
 	/** 单次同步的虚拟主机/URL 上限，避免恶意请求构造超大 JSON */
 	const MAX_ITEMS = 5000;
+	/** 单个批次推送给辅节点的站点/删除/URL 条目上限（分片推送，降低单请求峰值） */
+	const MAX_SYNC_BATCH_ITEMS = 100;
+	/** 单批 JSON 载荷字节上限：留在 PHP post_max_size（常见 8M）以内 */
+	const MAX_SYNC_BATCH_BYTES = 4194304;
 	/** 虚拟主机名允许的最大长度 */
 	const MAX_NAME_LEN = 64;
 	/** 自动同步定时任务（容器重建后由 cronresync 重建） */
@@ -132,7 +136,10 @@ class CdnPrimaryAPI extends API
 			else if ($op === '~') {
 				$target = trim(substr($name, 1));
 
-				if ($target === '' || strlen($target) > 2048) {
+				/* 控制字符/空白与 cleanCacheUrlAllowed() 同口径拒绝：不进入
+				 * 载荷，避免辅节点错误消息回传 XML 非法字符导致整份响应解析失败。 */
+				if ($target === '' || strlen($target) > 2048
+					|| preg_match('/[\x00-\x20\x7f]/', $target)) {
 					$invalid[] = $name;
 					continue;
 				}
@@ -863,11 +870,13 @@ class CdnPrimaryAPI extends API
 
 	/**
 	 * 加载虚拟主机附加信息
-	 * @param  $name 虚拟主机名称
-	 * @param  $vhs  虚拟主机列表
+	 * @param  $name     虚拟主机名称
+	 * @param  $vhs      虚拟主机列表
+	 * @param  $info_map 可选的批量预取 vhostinfo 映射（[vhost => rows]），
+	 *                   传入后不再逐站点查询（消除全量同步 N+1）
 	 * @return array|false
 	 */
-	private function load_vhost_info($name, $vhs)
+	private function load_vhost_info($name, $vhs, $info_map = null)
 	{
 		if (isset($this->loaded_vhs_info[$name])) {
 			return $this->loaded_vhs_info[$name];
@@ -878,10 +887,16 @@ class CdnPrimaryAPI extends API
 		}
 
 		$vh = $vhs[$name];
-		$infos = daocall('vhostinfo', 'getAll', array($name));
 
-		if (!is_array($infos)) {
-			$infos = array();
+		if (is_array($info_map)) {
+			$infos = isset($info_map[$name]) && is_array($info_map[$name]) ? $info_map[$name] : array();
+		}
+		else {
+			$infos = daocall('vhostinfo', 'getAll', array($name));
+
+			if (!is_array($infos)) {
+				$infos = array();
+			}
 		}
 
 		$info2 = array();
@@ -1029,6 +1044,27 @@ class CdnPrimaryAPI extends API
 		$url = array();
 
 		if (is_array($sync_vhost)) {
+			/* 低负载：先一次性取回本批站点的 vhostinfo（500/片 IN 查询），
+			 * 循环内不再逐站点 getAll，全量同步时 SQL 次数 N → ceil(N/500)。 */
+			$info_map = null;
+
+			if (is_array($vhs) && count($sync_vhost) > 1) {
+				$wanted = array();
+
+				foreach ($sync_vhost as $wname) {
+					$wname = trim(strval($wname));
+
+					if ($wname !== '' && strpos($wname, '@') === false && isset($vhs[$wname])) {
+						$wanted[] = $wname;
+					}
+				}
+
+				if (count($wanted) > 1) {
+					$loaded = daocall('vhostinfo', 'getAllMap', array($wanted));
+					$info_map = is_array($loaded) ? $loaded : array();
+				}
+			}
+
 			foreach ($sync_vhost as $name) {
 				$name = trim(strval($name));
 
@@ -1041,7 +1077,7 @@ class CdnPrimaryAPI extends API
 					continue;
 				}
 
-				$vh = $this->load_vhost_info($name, $vhs);
+				$vh = $this->load_vhost_info($name, $vhs, $info_map);
 
 				if (!is_array($vh)) {
 					continue;
@@ -1066,7 +1102,7 @@ class CdnPrimaryAPI extends API
 			foreach ($remove_cache_url as $u) {
 				$u = trim(strval($u));
 
-				if ($u !== '') {
+				if ($u !== '' && strlen($u) <= 2048 && !preg_match('/[\x00-\x20\x7f]/', $u)) {
 					$url[] = $u;
 				}
 			}
@@ -1083,35 +1119,97 @@ class CdnPrimaryAPI extends API
 			return array('ok' => false, 'error' => '无法建立节点连接');
 		}
 
-		$whmCall = $this->newCdnCall('sync');
+		/* 大数据量（大量站点/证书）时单次 HTTP 请求体可能超过辅节点 PHP
+		 * post_max_size 被整包丢弃，主节点只看到 400 而永远无法完成同步。
+		 * 按条目数与 JSON 字节数分片多次推送，协议不变、辅节点幂等。 */
+		$sync_batches = $this->splitJsonBatches($sync, self::MAX_SYNC_BATCH_ITEMS, self::MAX_SYNC_BATCH_BYTES);
+		$del_batches = $this->splitJsonBatches($del, self::MAX_SYNC_BATCH_ITEMS, self::MAX_SYNC_BATCH_BYTES);
+		$url_batches = $this->splitJsonBatches($url, self::MAX_SYNC_BATCH_ITEMS, self::MAX_SYNC_BATCH_BYTES);
 
-		if (!$whmCall) {
-			$this->updateNodeStatus($node['name'], 2);
-			return array('ok' => false, 'error' => '本地节点名称未设置');
-		}
-
-		$syncJson = json_encode($sync);
-		$delJson = json_encode($del);
-		$urlJson = json_encode($url);
-
-		if ($syncJson === false || $delJson === false || $urlJson === false) {
+		if ($sync_batches === false || $del_batches === false || $url_batches === false) {
 			$this->updateNodeStatus($node['name'], 2);
 			return array('ok' => false, 'error' => '同步载荷 JSON 编码失败');
 		}
 
-		$whmCall->addParam('sync', $syncJson);
-		$whmCall->addParam('del', $delJson);
-		$whmCall->addParam('url', $urlJson);
-		$result = $whm->callEpanel($whmCall, 120);
+		$work = array();
 
-		if (is_object($result) && $result->getCode() == 200) {
-			$this->updateNodeStatus($node['name'], 1);
-			return array('ok' => true, 'error' => '');
+		foreach ($sync_batches as $batch) {
+			$work[] = array($batch, '[]', '[]');
 		}
 
-		$this->updateNodeStatus($node['name'], 2);
-		$code = is_object($result) ? $result->getCode() : '连接失败';
-		return array('ok' => false, 'error' => '同步请求失败（' . $code . '）');
+		foreach ($del_batches as $batch) {
+			$work[] = array('[]', $batch, '[]');
+		}
+
+		foreach ($url_batches as $batch) {
+			$work[] = array('[]', '[]', $batch);
+		}
+
+		foreach ($work as $batch) {
+			$whmCall = $this->newCdnCall('sync');
+
+			if (!$whmCall) {
+				$this->updateNodeStatus($node['name'], 2);
+				return array('ok' => false, 'error' => '本地节点名称未设置');
+			}
+
+			$whmCall->addParam('sync', $batch[0]);
+			$whmCall->addParam('del', $batch[1]);
+			$whmCall->addParam('url', $batch[2]);
+			$result = $whm->callEpanel($whmCall, 120);
+
+			if (!is_object($result) || $result->getCode() != 200) {
+				$this->updateNodeStatus($node['name'], 2);
+				$code = is_object($result) ? $result->getCode() : '连接失败';
+				return array('ok' => false, 'error' => '同步请求失败（' . $code . '）');
+			}
+		}
+
+		$this->updateNodeStatus($node['name'], 1);
+		return array('ok' => true, 'error' => '');
+	}
+
+	/**
+	 * 把条目数组编码并按条数/字节上限分片为多个 JSON 数组字符串。
+	 * 单条超过字节上限时仍单独成批（不拆单条，保证协议字段完整）。
+	 *
+	 * @param array $entries
+	 * @param int   $max_items
+	 * @param int   $max_bytes
+	 * @return array|false 编码失败返回 false
+	 */
+	private function splitJsonBatches($entries, $max_items, $max_bytes)
+	{
+		$batches = array();
+		$cur = array();
+		$cur_bytes = 0;
+		$max_items = max(1, intval($max_items));
+		$max_bytes = max(1, intval($max_bytes));
+
+		foreach ($entries as $entry) {
+			$part = json_encode($entry);
+
+			if ($part === false) {
+				return false;
+			}
+
+			$len = strlen($part) + 1;
+
+			if (count($cur) > 0 && ($cur_bytes + $len > $max_bytes || count($cur) >= $max_items)) {
+				$batches[] = '[' . implode(',', $cur) . ']';
+				$cur = array();
+				$cur_bytes = 0;
+			}
+
+			$cur[] = $part;
+			$cur_bytes += $len;
+		}
+
+		if (count($cur) > 0) {
+			$batches[] = '[' . implode(',', $cur) . ']';
+		}
+
+		return $batches;
 	}
 
 	private function updateNodeStatus($name, $status)

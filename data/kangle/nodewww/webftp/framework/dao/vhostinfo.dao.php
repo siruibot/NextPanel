@@ -48,6 +48,58 @@ class VhostinfoDAO extends DAO
 		return $this->select(null, $where);
 	}
 
+	/**
+	 * 批量取多个站点的全部附加信息（vhost_info），一次 SQL 分片查询。
+	 * 供 CDN 全量同步构建证书/域名载荷时替代逐站点 N+1 查询。
+	 *
+	 * @param array $vhosts 站点名列表
+	 * @return array [vhost => array(row, ...)]；查询失败返回空数组
+	 */
+	public function getAllMap(array $vhosts)
+	{
+		$map = array();
+		$quoted = array();
+
+		foreach ($vhosts as $vhost) {
+			$vhost = is_scalar($vhost) ? strval($vhost) : '';
+
+			if ($vhost === '') {
+				continue;
+			}
+
+			$quoted[$vhost] = '\'' . $this->daddslashes($vhost) . '\'';
+		}
+
+		if (count($quoted) === 0) {
+			return $map;
+		}
+
+		foreach (array_chunk(array_values($quoted), 500) as $chunk) {
+			$where = '`vhost` IN (' . implode(',', $chunk) . ')';
+			$rows = $this->select(null, $where, 'rows');
+
+			if (!is_array($rows)) {
+				continue;
+			}
+
+			foreach ($rows as $row) {
+				if (!is_array($row) || !isset($row['vhost'])) {
+					continue;
+				}
+
+				$vn = strval($row['vhost']);
+
+				if (!isset($map[$vn])) {
+					$map[$vn] = array();
+				}
+
+				$map[$vn][] = $row;
+			}
+		}
+
+		return $map;
+	}
+
 	public function selectExpireDomain($table, $field)
 	{
 		// $table / $field 会直接拼进 SQL 结构，必须白名单校验（当前唯一调用方传的是
