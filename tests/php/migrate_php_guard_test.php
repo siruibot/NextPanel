@@ -11,6 +11,7 @@
  */
 $root = dirname(__DIR__, 2);
 $webroot = $root . '/data/kangle/nodewww/webftp';
+require_once $webroot . '/framework/lib/pathguard.php';
 
 $pass = 0;
 $fail = 0;
