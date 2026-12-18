@@ -185,6 +185,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：响应过滤关键词批量导入、链重建失败恢复与 DAO 事务：
+  - [access.ctl.php](data/kangle/nodewww/webftp/admin/control/access.ctl.php)：
+    `readFile()` 原逐行调用 `insertResponse()`，每行 1 次全表查询 + 2 次 WHM 调用，
+    N 行即 N 次查询 + 2N 次 WHM 且链字符串总量 O(N²)，大文件导入会超时并长时间占住
+    kangle 配置写入。现收集全部非空关键词后调用 `applyFilterChanges()`：去重/去空白
+    后单次 `addMany` 写库，只执行一次 `mergeKeyword` + 一次 `delChain` + 一次
+    `addChain` 重建过滤链；重复关键词幂等成功、零写库零 WHM 调用。
+  - 新增 `writeFilterChain()` 统一链重建；重建失败时调用 `replaceAll($old_values)`
+    恢复旧关键词表并用旧关键词恢复原链，避免“报失败但新关键词已入库、旧链被删空”；
+    旧关键词为空时只删除链，不写入空 `content`（空分支会匹配全部响应）。
+  - [filter.dao.php](data/kangle/nodewww/webftp/framework/dao/filter.dao.php) 新增
+    `addMany()` / `replaceAll()`：单事务批量写入与整体替换，任一条失败/提交失败/事务
+    无法开启时整体回滚并返回 false，避免逐条自动提交放大 SQLite 写锁与 WAL sync。
+  - 新增 [filter_batch_chain_test.php](tests/php/filter_batch_chain_test.php)（20 PASS）
+    动态覆盖去重批量导入、单次链重建、重复幂等、写库失败不触碰链、链失败恢复旧值与
+    旧链、空旧值只删链、单条委托，以及 FilterDAO 事务成功/中途失败/提交失败/begin
+    失败/非字符串回滚/替换与清空/清空失败回滚。
+  - 回归：`make php-test` 64 个单测文件全部通过（新增 20 PASS）、`kangle-test.sh`
+    1480 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 空域名发布、主从清空与并发发布锁/zone 清理：
   - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)：
     `writeDomainConfig()` 原在域名列表为空时提前 `return true`，删除最后一个域名后

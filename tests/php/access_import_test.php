@@ -67,16 +67,17 @@ if ($body !== null) {
 
 	$rel_pos = strpos($body, 'ep_session_release_lock()');
 	$filter_pos = strpos($body, '$this->filterr()');
-	$insert_pos = strpos($body, '$this->insertResponse(');
+	$apply_pos = strpos($body, '$this->applyFilterChanges($values)');
 	access_import_check('readFile 释放文件会话锁', $rel_pos !== false);
-	access_import_check('释放锁先于 filterr/insertResponse 慢调用',
-		$rel_pos !== false && $filter_pos !== false && $insert_pos !== false
-		&& $rel_pos < $filter_pos && $rel_pos < $insert_pos);
+	access_import_check('释放锁先于 filterr/applyFilterChanges 慢调用',
+		$rel_pos !== false && $filter_pos !== false && $apply_pos !== false
+		&& $rel_pos < $filter_pos && $rel_pos < $apply_pos);
 
-	access_import_check('readFile 检查 insertResponse 失败返回值',
-		strpos($body, 'if (!$this->insertResponse($key))') !== false);
-	access_import_check('readFile 统计失败并在失败时提示用户',
-		strpos($body, '$failed') !== false && strpos($body, '导入完成') !== false
+	access_import_check('readFile 检查 applyFilterChanges 失败返回值且不再逐条 insertResponse',
+		strpos($body, 'if ($this->applyFilterChanges($values)) {') !== false
+		&& strpos($body, '$this->insertResponse(') === false);
+	access_import_check('readFile 失败时提示用户（不部分生效）',
+		strpos($body, '导入失败：共 ') !== false
 		&& strpos($body, "'msg.html'") !== false);
 }
 

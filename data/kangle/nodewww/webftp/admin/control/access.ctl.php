@@ -44,13 +44,11 @@ class AccessControl extends Control
 			exit('导入失败');
 		}
 
-		// 导入会按关键词重建访问链（WHM 调用可能耗时），只读会话：先释放文件会话锁。
+		// 导入会重建访问链（WHM 调用可能耗时），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 
-		// 建表/建链只需一次；放在循环里会随导入行数线性放大 WHM 调用。
-		$this->filterr();
+		$values = array();
 		$total = 0;
-		$failed = 0;
 
 		foreach ($lines as $key) {
 			$key = trim($key);
@@ -61,22 +59,28 @@ class AccessControl extends Control
 				continue;
 			}
 
+			$values[] = $key;
 			++$total;
-
-			// 入库或访问链写入失败不能静默跳过：逐条统计，结束时如实告知用户。
-			if (!$this->insertResponse($key)) {
-				++$failed;
-			}
 		}
 
-		if ($failed > 0) {
-			$this->assign('msg', '导入完成：成功 ' . ($total - $failed) . ' 条，失败 ' . $failed . ' 条（数据库或访问链写入异常）');
-			$this->assign('jump_url', '?c=access&a=filterFrom');
-			return $this->fetch('msg.html');
+		if ($total === 0) {
+			header('Location: ?c=access&a=filterFrom');
+			exit();
 		}
 
-		header('Location: ?c=access&a=filterFrom');
-		exit();
+		// 建表/建链只需一次；批量写入并只重建一次过滤链，避免 O(N²) 次 WHM 调用。
+		$this->filterr();
+
+		/* 批量新增与链重建作为一个整体：全部写库成功后只重建一次链；任一步失败
+		 * 回滚数据库并恢复旧链，不再出现前 N 条已生效、后续失败却提示部分成功。 */
+		if ($this->applyFilterChanges($values)) {
+			header('Location: ?c=access&a=filterFrom');
+			exit();
+		}
+
+		$this->assign('msg', '导入失败：共 ' . $total . ' 条关键词未生效（数据库或访问链写入异常，已恢复原过滤规则）');
+		$this->assign('jump_url', '?c=access&a=filterFrom');
+		return $this->fetch('msg.html');
 	}
 
 	public function emptyFilter()
@@ -160,18 +164,118 @@ class AccessControl extends Control
 
 		// 原实现忽略关键字入库与访问链写入结果，addfilter 仍跳回列表：用户以为
 		// 关键字已添加，实际库/链未变，过滤规则不生效。
-		if (!daocall('filter', 'add', array($filter))) {
+		return $this->applyFilterChanges(array($filter));
+	}
+
+	/**
+	 * 新增关键词并重建过滤链：去重、单事务写库、只重建一次链。
+	 *
+	 * 原 readFile() 对每一行都调用 insertResponse()：写入 1 条 → 查全表 →
+	 * 重建整条过滤链（每行 2 次 WHM 调用，且链内容/正则随行数线性增长），
+	 * N 行即 N 次全表查询 + 2N 次 WHM 调用、传输字符串总量 O(N²)，大文件导入
+	 * 直接超时并长时间占住 kangle 配置写入。现改为一次去重批量写入 + 单次
+	 * 重建（1 次 mergeKeyword、1 次 delChain、1 次 addChain）。
+	 *
+	 * 数据库写入成功但链重建失败时，先恢复旧关键词表再用旧关键词恢复原链，
+	 * 避免“返回失败但关键词已入库、过滤链却被删空”的静默失效。
+	 *
+	 * @param array $values 待新增关键词（可含重复/空白/前后空格）
+	 * @return bool
+	 */
+	private function applyFilterChanges($values)
+	{
+		if (!is_array($values)) {
 			return false;
 		}
 
-		$keyword = daocall('filter', 'listFilter', array());
+		$old_rows = daocall('filter', 'listFilter', array());
+
+		if (!is_array($old_rows)) {
+			return false;
+		}
+
+		$old_values = array();
+		$existing = array();
+
+		foreach ($old_rows as $row) {
+			if (!is_array($row) || !isset($row['value']) || !is_string($row['value'])) {
+				continue;
+			}
+
+			$v = trim($row['value']);
+
+			if ($v === '') {
+				continue;
+			}
+
+			$old_values[] = $v;
+			$existing[$v] = true;
+		}
+
+		$add = array();
+
+		foreach ($values as $value) {
+			if (!is_string($value)) {
+				continue;
+			}
+
+			$v = trim($value);
+
+			if ($v === '' || isset($existing[$v])) {
+				continue;
+			}
+
+			$existing[$v] = true;
+			$add[] = $v;
+		}
+
+		// 全部为空或已存在：幂等成功，不重复写库也不额外调用 WHM。
+		if (count($add) === 0) {
+			return true;
+		}
+
+		if (!daocall('filter', 'addMany', array($add))) {
+			return false;
+		}
+
+		if ($this->writeFilterChain(array_merge($old_values, $add))) {
+			return true;
+		}
+
+		/* 链写入失败：先恢复数据库旧值，再用旧关键词恢复原链（失败恢复本身也
+		 * 是尽力而为，但至少不会让已报失败的新关键词残留在库中）。 */
+		daocall('filter', 'replaceAll', array($old_values));
+		$this->writeFilterChain($old_values);
+		return false;
+	}
+
+	/**
+	 * 用给定关键词集合重建响应过滤链（单次 delChain + addChain）。
+	 *
+	 * @param array $values 已去重/去空的关键词列表
+	 * @return bool
+	 */
+	private function writeFilterChain($values)
+	{
+		$access = new Access(null, 'response');
+
+		if (count($values) === 0) {
+			// 旧状态没有关键词：只需确保链不存在，绝不能写入空 content（匹配全部）。
+			$access->delChain(DENY_FILTER_TABLE, 0);
+			return true;
+		}
+
+		$keyword = array();
+
+		foreach ($values as $value) {
+			$keyword[] = array('value' => $value);
+		}
+
 		$content = apicall('utils', 'mergeKeyword', array($keyword));
-		$arr['action'] = 'deny';
+		$arr = array('action' => 'deny');
 		$models['acl_header'] = array('header' => 'content-type', 'val' => 'text/*', 'regex' => 1);
 		$models['mark_content'] = array('content' => $content, 'charset' => 'utf-8');
-		$access = new Access(null, 'response');
 		$access->delChain(DENY_FILTER_TABLE, 0);
-
 		return (bool) $access->addChain(DENY_FILTER_TABLE, $arr, $models);
 	}
 

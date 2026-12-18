@@ -12112,6 +12112,33 @@ grep -Fq "php tests/php/dns_empty_publish_test.php" "$ROOT/Makefile" \
   && ok "dns_empty_publish_test 已注册到 Makefile 并覆盖空域名/主从/锁/清理" \
   || bad "dns_empty_publish_test 未注册到 Makefile"
 
+# ── 第 77 轮：响应过滤关键词批量导入 / 失败恢复 / DAO 事务 ──
+FILTERCTL="$ROOT/data/kangle/nodewww/webftp/admin/control/access.ctl.php"
+FILTERDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/filter.dao.php"
+grep -Fq '$this->applyFilterChanges($values)' "$FILTERCTL" \
+  && grep -Fq 'private function applyFilterChanges($values)' "$FILTERCTL" \
+  && ! grep -Fq 'if (!$this->insertResponse($key)) {' "$FILTERCTL" \
+  && grep -Fq '$this->writeFilterChain(array_merge($old_values, $add))' "$FILTERCTL" \
+  && grep -Fq "daocall('filter', 'addMany', array(\$add))" "$FILTERCTL" \
+  && grep -Fq "if (\$v === '' || isset(\$existing[\$v])) {" "$FILTERCTL" \
+  && ok "过滤关键词导入批量去重并只重建一次链（消除 O(N²) WHM 调用）" \
+  || bad "过滤关键词导入仍逐行重建链或未去重，大文件导入会超时"
+grep -Fq "daocall('filter', 'replaceAll', array(\$old_values))" "$FILTERCTL" \
+  && grep -Fq 'private function writeFilterChain($values)' "$FILTERCTL" \
+  && grep -Fq '旧状态没有关键词：只需确保链不存在，绝不能写入空 content（匹配全部）。' "$FILTERCTL" \
+  && ok "过滤链重建失败恢复旧关键词表与原链，空旧值只删链不写空 content" \
+  || bad "过滤链重建失败后关键词已入库且旧链被删空"
+grep -Fq 'public function addMany(' "$FILTERDAO" \
+  && grep -Fq 'public function replaceAll(' "$FILTERDAO" \
+  && grep -Fq '$this->safeRollback($in_tx);' "$FILTERDAO" \
+  && grep -Fq '$this->delData(null) === false' "$FILTERDAO" \
+  && ok "FilterDAO 批量写入/整体替换为单事务并失败回滚" \
+  || bad "FilterDAO 缺少事务化批量写入/整体替换，逐条提交放大写锁"
+grep -Fq "php tests/php/filter_batch_chain_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP filter_batch_chain_test: PASS=" "$ROOT/tests/php/filter_batch_chain_test.php" \
+  && ok "filter_batch_chain_test 已注册到 Makefile 并覆盖批量/恢复/事务" \
+  || bad "filter_batch_chain_test 未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
