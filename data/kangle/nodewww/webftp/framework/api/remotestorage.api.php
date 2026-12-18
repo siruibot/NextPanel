@@ -471,6 +471,35 @@ abstract class RemoteStorage
 
 		return $root . '/' . $path;
 	}
+
+	/**
+	 * 下载落点临时路径：先写同目录随机临时文件，完整下载成功再原子 rename，
+	 * 失败时删临时文件，绝不留下半截备份或误删已存在的本地文件。
+	 */
+	protected function downloadTempPath($local)
+	{
+		try {
+			$suffix = function_exists('random_bytes')
+				? bin2hex(random_bytes(8))
+				: str_replace('.', '', uniqid('', true));
+		}
+		catch (Exception $e) {
+			$suffix = str_replace('.', '', uniqid('', true));
+		}
+
+		return $local . '.part.' . $suffix;
+	}
+
+	protected function commitDownload($tmp, $local)
+	{
+		if (!@rename($tmp, $local)) {
+			@unlink($tmp);
+			$this->error = '下载文件落盘失败：' . $local;
+			return false;
+		}
+
+		return true;
+	}
 }
 
 /**
@@ -599,12 +628,15 @@ class FtpStorage extends RemoteStorage
 			return false;
 		}
 
-		if (!@ftp_get($this->conn, $local, $name, FTP_BINARY)) {
+		$tmp = $this->downloadTempPath($local);
+
+		if (!@ftp_get($this->conn, $tmp, $name, FTP_BINARY)) {
+			@unlink($tmp);
 			$this->error = 'FTP 下载失败：' . $remote;
 			return false;
 		}
 
-		return true;
+		return $this->commitDownload($tmp, $local);
 	}
 
 	public function listDirs($path)
@@ -1075,15 +1107,16 @@ class SftpStorage extends RemoteStorage
 			return false;
 		}
 
-		$ret = $this->request('get', $this->urlPath($full), array(), 0, $local);
+		$tmp = $this->downloadTempPath($local);
+		$ret = $this->request('get', $this->urlPath($full), array(), 0, $tmp);
 
 		if (!$ret['ok']) {
-			@unlink($local);
+			@unlink($tmp);
 			$this->error = $this->describe($ret['errno'], $ret['errmsg']);
 			return false;
 		}
 
-		return true;
+		return $this->commitDownload($tmp, $local);
 	}
 
 	/**
@@ -1470,19 +1503,20 @@ class WebdavStorage extends RemoteStorage
 
 	public function getFile($remote, $local)
 	{
-		$ret = $this->request('GET', $this->urlFor($remote), $this->timeout, null, $local);
+		$tmp = $this->downloadTempPath($local);
+		$ret = $this->request('GET', $this->urlFor($remote), $this->timeout, null, $tmp);
 
 		if ($ret['error'] !== '') {
 			$this->error = $ret['error'];
-			@unlink($local);
+			@unlink($tmp);
 			return false;
 		}
 
 		if ($ret['code'] == 200) {
-			return true;
+			return $this->commitDownload($tmp, $local);
 		}
 
-		@unlink($local);
+		@unlink($tmp);
 		return $this->fail($ret['code']);
 	}
 
@@ -2094,19 +2128,20 @@ class S3Storage extends RemoteStorage
 	public function getFile($remote, $local)
 	{
 		$key = $this->fullPath($remote);
-		$ret = $this->request('GET', $this->keyUri($key), array(), hash('sha256', ''), $this->timeout, null, $local);
+		$tmp = $this->downloadTempPath($local);
+		$ret = $this->request('GET', $this->keyUri($key), array(), hash('sha256', ''), $this->timeout, null, $tmp);
 
 		if ($ret['error'] !== '') {
 			$this->error = $ret['error'];
-			@unlink($local);
+			@unlink($tmp);
 			return false;
 		}
 
 		if ($ret['code'] == 200) {
-			return true;
+			return $this->commitDownload($tmp, $local);
 		}
 
-		@unlink($local);
+		@unlink($tmp);
 		return $this->failure($ret['code']);
 	}
 

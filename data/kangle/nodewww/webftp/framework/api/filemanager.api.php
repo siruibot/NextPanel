@@ -1426,9 +1426,16 @@ class FilemanagerApi extends API
 	private function zipEntriesSafe($zip)
 	{
 		$cmd = escapeshellarg(self::BIN_7Z) . ' l -slt ' . escapeshellarg($zip) . ' 2>&1';
+		$cmd = ep_cmd_timeout($cmd, 600, 'EP_FILE_TIMEOUT');
+		/* 海量条目 ZIP（每条 Path 行仅十余字节）可把 exec() 的 $lines 撑到数百 MB：
+		 * 经 head 限制 8MiB/20 万行，并用 pipefail 保留 7z/超时退出码；超限时
+		 * 上游收到 SIGPIPE 得到非零状态 → fail-closed 拒绝解压。 */
+		if (DIRECTORY_SEPARATOR !== '\\' && is_executable('/bin/bash')) {
+			$cmd = 'bash -o pipefail -c ' . escapeshellarg($cmd . ' | head -c 8388609 | head -n 200001');
+		}
 		$lines = array();
 		$code = 0;
-		@exec(ep_cmd_timeout($cmd, 600, 'EP_FILE_TIMEOUT'), $lines, $code);
+		@exec($cmd, $lines, $code);
 
 		if ($code !== 0) {
 			return false;

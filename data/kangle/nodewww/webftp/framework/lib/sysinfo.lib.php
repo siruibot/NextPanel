@@ -33,18 +33,20 @@ function sys_linux()
 	$str = implode('', $str);
 	preg_match_all('/MemTotal\\s{0,}\\:+\\s{0,}([\\d\\.]+).+?MemFree\\s{0,}\\:+\\s{0,}([\\d\\.]+).+?Cached\\s{0,}\\:+\\s{0,}([\\d\\.]+).+?SwapTotal\\s{0,}\\:+\\s{0,}([\\d\\.]+).+?SwapFree\\s{0,}\\:+\\s{0,}([\\d\\.]+)/s', $str, $buf);
 	preg_match_all('/Buffers\\s{0,}\\:+\\s{0,}([\\d\\.]+)/s', $str, $buffers);
-	$res['memTotal'] = round($buf[1][0] / 1024, 2);
-	$res['memFree'] = round($buf[2][0] / 1024, 2);
-	$res['memBuffers'] = round($buffers[1][0] / 1024, 2);
-	$res['memCached'] = round($buf[3][0] / 1024, 2);
+	/* /proc/meminfo 字段在极老内核/裁剪容器可能缺项；逐项兜底为 0，避免 PHP 8
+	 * 未定义下标告警，且 memCachedPercent 除零（memTotal=0）不再抛 DivisionByZeroError。 */
+	$res['memTotal'] = isset($buf[1][0]) ? round($buf[1][0] / 1024, 2) : 0;
+	$res['memFree'] = isset($buf[2][0]) ? round($buf[2][0] / 1024, 2) : 0;
+	$res['memBuffers'] = isset($buffers[1][0]) ? round($buffers[1][0] / 1024, 2) : 0;
+	$res['memCached'] = isset($buf[3][0]) ? round($buf[3][0] / 1024, 2) : 0;
 	$res['memUsed'] = $res['memTotal'] - $res['memFree'];
 	$res['memPercent'] = floatval($res['memTotal']) != 0 ? round($res['memUsed'] / $res['memTotal'] * 100, 2) : 0;
 	$res['memRealUsed'] = $res['memTotal'] - $res['memFree'] - $res['memCached'] - $res['memBuffers'];
 	$res['memRealFree'] = $res['memTotal'] - $res['memRealUsed'];
 	$res['memRealPercent'] = floatval($res['memTotal']) != 0 ? round($res['memRealUsed'] / $res['memTotal'] * 100, 2) : 0;
-	$res['memCachedPercent'] = floatval($res['memCached']) != 0 ? round($res['memCached'] / $res['memTotal'] * 100, 2) : 0;
-	$res['swapTotal'] = round($buf[4][0] / 1024, 2);
-	$res['swapFree'] = round($buf[5][0] / 1024, 2);
+	$res['memCachedPercent'] = floatval($res['memTotal']) != 0 ? round($res['memCached'] / $res['memTotal'] * 100, 2) : 0;
+	$res['swapTotal'] = isset($buf[4][0]) ? round($buf[4][0] / 1024, 2) : 0;
+	$res['swapFree'] = isset($buf[5][0]) ? round($buf[5][0] / 1024, 2) : 0;
 	$res['swapUsed'] = round($res['swapTotal'] - $res['swapFree'], 2);
 	$res['swapPercent'] = floatval($res['swapTotal']) != 0 ? round($res['swapUsed'] / $res['swapTotal'] * 100, 2) : 0;
 

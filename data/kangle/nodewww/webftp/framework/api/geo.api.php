@@ -104,11 +104,52 @@ class GeoAPI extends API
 			);
 		}
 
+		$lock = null;
+
 		if (!$refresh) {
-			$cached = $this->readCache();
+			$cached = $this->readCache(false);
 
 			if ($cached !== false) {
 				return $cached;
+			}
+
+			/* 低负载/高并发：vhost/index.php 每个页面都会调用 isSupported()，
+			 * 缓存过期瞬间可能有大量并发请求同时探测（46MB 内核 grep + WHM
+			 * list_chain）。这里用非阻塞文件锁做 single-flight：
+			 *   - 抢到锁的请求负责重新探测并写回缓存；
+			 *   - 没抢到锁的并发请求直接复用过期但格式有效的旧缓存
+			 *     （stale-while-revalidate），避免成倍 CPU/IO 抖动；
+			 *   - 冷启动且无任何旧缓存时返回瞬时降级结果 probe_busy，
+			 *     不阻塞页面等待探测完成。 */
+			$lock = $this->acquireProbeLock();
+
+			if ($lock === false) {
+				$stale = $this->readCache(true);
+
+				if ($stale !== false) {
+					$stale['stale'] = true;
+					return $stale;
+				}
+
+				return array(
+					'available' => false,
+					'kernel' => false,
+					'chain' => false,
+					'data' => false,
+					'hint' => 'probe_busy',
+					'geo_file' => $this->defaultDataFile(),
+					'checked_at' => time(),
+				);
+			}
+
+			if (is_resource($lock)) {
+				// 等锁/竞争间隙里其它请求可能刚写好新缓存，二次检查避免重复探测。
+				$cached = $this->readCache(false);
+
+				if ($cached !== false) {
+					$this->releaseProbeLock($lock);
+					return $cached;
+				}
 			}
 		}
 
@@ -146,6 +187,11 @@ class GeoAPI extends API
 		);
 
 		$this->writeCache($status);
+
+		if (is_resource($lock)) {
+			$this->releaseProbeLock($lock);
+		}
+
 		return $status;
 	}
 
@@ -395,11 +441,59 @@ class GeoAPI extends API
 	}
 
 	/**
+	 * 探测 single-flight 文件锁（仅在 safe_dir 可用且 flock 存在时启用）。
+	 *
+	 * @return resource|false|null 已加锁返回句柄；已被占用返回 false；
+	 *                            锁不可用（无目录/flock）返回 null 表示照常探测
+	 */
+	private function acquireProbeLock()
+	{
+		if (!function_exists('flock')) {
+			return null;
+		}
+
+		$base = isset($GLOBALS['safe_dir']) ? rtrim(strval($GLOBALS['safe_dir']), '/\\') : '';
+
+		if ($base === '') {
+			return null;
+		}
+
+		$dir = $base . '/.ep-cache';
+
+		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+			return null;
+		}
+
+		@chmod($dir, 0700);
+		$fp = @fopen($dir . '/geo_probe.lock', 'c');
+
+		if (!$fp) {
+			return null;
+		}
+
+		if (!@flock($fp, LOCK_EX | LOCK_NB)) {
+			fclose($fp);
+			return false;
+		}
+
+		return $fp;
+	}
+
+	private function releaseProbeLock($fp)
+	{
+		if (is_resource($fp)) {
+			@flock($fp, LOCK_UN);
+			fclose($fp);
+		}
+	}
+
+	/**
 	 * 读探测缓存；缺失/过期/畸形返回 false
 	 *
+	 * @param bool $allow_expired true=允许返回过期但格式有效的旧缓存（仅用于并发降级）
 	 * @return array|false
 	 */
-	private function readCache()
+	private function readCache($allow_expired = false)
 	{
 		$cached = daocall('setting', 'get', array(self::CACHE_KEY));
 
@@ -409,7 +503,7 @@ class GeoAPI extends API
 
 		$parts = explode(':', strval($cached));
 
-		if (count($parts) != 5 || (time() - intval($parts[0])) >= self::CACHE_TTL) {
+		if (count($parts) != 5 || (!$allow_expired && (time() - intval($parts[0])) >= self::CACHE_TTL)) {
 			return false;
 		}
 

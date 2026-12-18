@@ -533,7 +533,9 @@ class CertControl extends Control
 		if (stripos($ctype, 'application/json') === false) {
 			return;
 		}
-		$raw = @file_get_contents('php://input');
+		/* 与 api/index.php 同口径：多读 1 字节判超限，避免未声明 Content-Length
+		 * 或 chunked 的超大正文整包读入内存（本方法虽在验签后兜底，仍须有界）。 */
+		$raw = @file_get_contents('php://input', false, null, 0, 2097153);
 		if ($raw === false || $raw === '' || strlen($raw) > 2097152) {
 			return;
 		}

@@ -9,7 +9,6 @@ class BindAPI extends API
 	private $named_config = "named.conf";
 	private $bind_dir = "/vhs/bind/";
 	private $views;
-	private $key_tmp_dir = "/tmp/";
 	private $key_host = "cnc-key";
 	public function __construct()
 	{
@@ -775,26 +774,73 @@ class BindAPI extends API
 	}
 	private function getDnsKey()
 	{
-		$cmd = "/vhs/bind/sbin/dnssec-keygen -r /dev/urandom -K /tmp -a hmac-md5 -b 256 -n HOST " . $this->key_host;
-		$out = $this->runCmd($cmd);
-		if ($out === false || count($out) === 0) {
-			$this->setErrorMsg("rndc-confgen cmd is exec failed line " . 583);
-			return false;
-		}
-		foreach ($out as $o) {
-			if (substr($o, 0, 1) == "K") {
-				$file_text = file_get_contents($this->key_tmp_dir . $o . ".key");
-				if ($file_text === false) {
-					$this->setErrorMsg("file_get_contents file is failed line " . 590);
-					return false;
-				}
-				$file_arr = explode(" ", $file_text);
-				unlink($this->key_tmp_dir . $o . ".key");
-				unlink($this->key_tmp_dir . $o . ".private");
-				return trim($file_arr[6]);
+		/* 临时目录必须是随机名 + 0700：旧实现把 -K 指到 /tmp，dnssec-keygen
+		 * 生成的 .key/.private（含 TSIG 密钥材料）落在全局可写目录，同机用户可
+		 * 窥探或预置同名文件/软链干扰生成。改为私有随机目录，读完即清理。 */
+		$dir = '';
+		for ($i = 0; $i < 3; $i++) {
+			try {
+				$suffix = function_exists('random_bytes')
+					? bin2hex(random_bytes(8))
+					: str_replace('.', '', uniqid('', true));
+			}
+			catch (Exception $e) {
+				$suffix = str_replace('.', '', uniqid('', true));
+			}
+			$cand = rtrim(sys_get_temp_dir(), '/\\') . '/ep-dnskey-' . $suffix;
+			if (@mkdir($cand, 0700)) {
+				$dir = $cand;
+				break;
 			}
 		}
-		return false;
+		if ($dir === '') {
+			$this->setErrorMsg("无法创建 DNS 密钥临时目录");
+			return false;
+		}
+		@chmod($dir, 0700);
+		$cmd = "/vhs/bind/sbin/dnssec-keygen -r /dev/urandom -K " . escapeshellarg($dir)
+			. " -a hmac-md5 -b 256 -n HOST " . escapeshellarg($this->key_host);
+		$out = $this->runCmd($cmd);
+		$value = false;
+		$reported = false;
+		if ($out === false || count($out) === 0) {
+			$this->setErrorMsg("rndc-confgen cmd is exec failed line " . 583);
+			$reported = true;
+		}
+		else {
+			foreach ($out as $o) {
+				$o = trim(strval($o));
+				if (substr($o, 0, 1) != "K" || !preg_match('/^K[A-Za-z0-9+._-]{1,120}$/', $o)) {
+					continue;
+				}
+				$file_text = @file_get_contents($dir . '/' . $o . ".key");
+				if ($file_text === false) {
+					$this->setErrorMsg("file_get_contents file is failed line " . 590);
+					$reported = true;
+					break;
+				}
+				$file_arr = explode(" ", $file_text);
+				if (!isset($file_arr[6]) || trim($file_arr[6]) === '') {
+					$this->setErrorMsg("DNS 密钥内容格式异常");
+					$reported = true;
+					break;
+				}
+				$value = trim($file_arr[6]);
+				break;
+			}
+			if ($value === false && !$reported) {
+				$this->setErrorMsg("dnssec-keygen 未生成有效密钥");
+			}
+		}
+		@chmod($dir, 0700);
+		$leftovers = @glob($dir . '/*');
+		if (is_array($leftovers)) {
+			foreach ($leftovers as $left) {
+				@unlink($left);
+			}
+		}
+		@rmdir($dir);
+		return $value;
 	}
 	private function runCmd($cmd)
 	{

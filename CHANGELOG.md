@@ -185,6 +185,36 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：隔离 DNS TSIG 临时私钥、探测缓存 single-flight、远程下载原子化与归档清单内存上限：
+  - DNS 密钥生成（[bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)）：
+    `getDnsKey()` 不再把 `dnssec-keygen -K` 指向全局可写 `/tmp`，改为每次创建随机名
+    `0700` 私有目录（`ep-dnskey-<random>`），命令参数经 `escapeshellarg`，输出密钥文件名
+    以 `^K[A-Za-z0-9+._-]{1,120}$` 白名单校验后再读取，读完统一清理 `.key/.private`
+    并删除目录；避免 TSIG 私钥材料暴露或同名文件/软链干扰。
+  - 地区封禁探测缓存（[geo.api.php](data/kangle/nodewww/webftp/framework/api/geo.api.php)）：
+    `checkSource()` 缓存过期时通过 `safe_dir/.ep-cache/geo_probe.lock` 非阻塞文件锁做
+    single-flight，仅一个请求执行 46MB 内核 grep + WHM `list_chain` 探测；其余并发请求
+    复用过期但格式有效的旧缓存（stale-while-revalidate，带 `stale` 标记），冷启动无旧
+    缓存时立即返回 `hint=probe_busy` 不阻塞页面；`refresh=1` 仍强制重算并写回。
+    新增 `tests/php/geo_cache_test.php`（9 PASS）锁竞争/旧缓存/刷新行为实测。
+  - 远程备份存储下载（[remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)）：
+    FTP/SFTP/WebDAV/S3 的 `getFile()` 统一先下载到同目录随机临时文件（`downloadTempPath`），
+    成功后 `commitDownload` 原子 rename，失败只删临时文件；不再把半截内容写到最终路径，
+    也不会在下载失败时误删已存在的本地备份文件。
+  - 归档清单内存边界：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)
+    `ep_archive_list_safe` 与 [filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)
+    `zipEntriesSafe` 的 `7z l -slt` 输出经 `head -c 8388609 | head -n 200001` 限 8MiB/
+    20 万行，并用 `bash -o pipefail -c` 保留 7z/超时退出码；海量条目归档使上游收到
+    SIGPIPE 时状态非零，按不安全 fail-closed 拒绝，避免 `exec()` 行数组把 PHP 内存撑爆。
+  - API 与系统信息边界：[cert.ctl.php](data/kangle/nodewww/webftp/api/control/cert.ctl.php)
+    JSON 正文兜底读取改为 `file_get_contents('php://input', false, null, 0, 2097153)` 后判
+    超 2MiB（与 api/index.php 同口径，避免 chunked/缺 Content-Length 整包读内存）；
+    [sysinfo.lib.php](data/kangle/nodewww/webftp/framework/lib/sysinfo.lib.php) 对
+    `/proc/meminfo` 缺失字段逐项兜底为 0，并修正 `memCachedPercent` 在 `memTotal=0`
+    时的除零（PHP 8 DivisionByZeroError 导致首页 500）。
+  - 回归：`kangle-test.sh` 1438 PASS、`make php-test` 1693 PASS（含新增 geo_cache_test 9）、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：消除凭据 argv 泄露、PHP-FPM 加固 fail-open、进程管道死锁与无界输出内存风险：
   - 凭据注入（[entrypoint.sh](kangle/entrypoint.sh)）：`inject_secret_php` 移除误传入的
     `"$value"` 尾参（口令原先虽走 stdin 仍被重复放进 PHP argv，同容器进程可经

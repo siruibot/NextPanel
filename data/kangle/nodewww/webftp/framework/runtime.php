@@ -2350,6 +2350,14 @@ function ep_archive_list_safe($seven_zip, $archive, $base_dir = null)
 		$cmd = ep_cmd_timeout($cmd, 300, 'EP_ARCHIVE_TIMEOUT');
 	}
 
+	/* 低负载/安全：恶意归档可包含海量条目，exec() 会把 stdout 全部装进 $lines
+	 * 数组（8MiB 短行即可放大成数百 MB PHP 数组）。经 head 限制 8MiB 且 20 万行，
+	 * 并用 bash pipefail 保留 7z/超时退出码：任一上游失败或输出被截断（SIGPIPE）
+	 * 都会得到非零状态 → 这里按不安全 fail-closed 拒绝。 */
+	if (DIRECTORY_SEPARATOR !== '\\' && is_executable('/bin/bash')) {
+		$cmd = 'bash -o pipefail -c ' . escapeshellarg($cmd . ' | head -c 8388609 | head -n 200001');
+	}
+
 	@exec($cmd, $lines, $status);
 
 	if ($status !== 0) {

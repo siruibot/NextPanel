@@ -11810,6 +11810,38 @@ grep -Fq 'ep_write_file_atomic($whm_file_name, $str, 0644)' "$ROOT/data/kangle/n
   && ok "easypanel_shell.whm 首次并发生成走原子写（避免半截 XML）" \
   || bad "easypanel_shell.whm 并发首次生成仍可能互相截断"
 
+# ── 第 59 轮：DNS TSIG 私钥隔离 / Geo 探测缓存 single-flight / 远程下载原子化 / 输入与统计边界 ──
+grep -Fq 'ep-dnskey-' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq 'escapeshellarg($dir)' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && ! grep -Fq -- '-K /tmp' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && ! grep -Fq 'key_tmp_dir' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && ok "dnssec-keygen 改用随机 0700 私有目录并限制密钥文件名（TSIG 不落 /tmp）" \
+  || bad "dnssec-keygen 仍把 TSIG 私钥生成在全局可写 /tmp 或未校验输出文件名"
+grep -Fq 'stale-while-revalidate' "$ROOT/data/kangle/nodewww/webftp/framework/api/geo.api.php" \
+  && grep -Fq 'acquireProbeLock' "$ROOT/data/kangle/nodewww/webftp/framework/api/geo.api.php" \
+  && grep -Fq 'LOCK_EX | LOCK_NB' "$ROOT/data/kangle/nodewww/webftp/framework/api/geo.api.php" \
+  && grep -Fq 'probe_busy' "$ROOT/data/kangle/nodewww/webftp/framework/api/geo.api.php" \
+  && ok "Geo 缓存过期采用 single-flight + 过期旧缓存降级（避免并发全量探测）" \
+  || bad "Geo 探测缓存过期时并发请求会同时 grep 46MB 内核并调用 WHM"
+grep -Fq 'downloadTempPath' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && grep -Fq 'commitDownload' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && ! grep -Fq 'ftp_get($this->conn, $local' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && ! grep -Fq '@unlink($local)' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && ok "远程存储下载先写随机临时文件，成功后原子替换（失败不留半截/不误删旧文件）" \
+  || bad "远程存储下载失败仍会残留半截文件或删除既有本地文件"
+grep -Fq "file_get_contents('php://input', false, null, 0, 2097153)" "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+  && ok "cert API JSON 兜底读取限制 2MiB（先截断再判断）" \
+  || bad "cert API php://input 仍无界读入内存"
+grep -Fq "memCachedPercent'] = floatval(\$res['memTotal']) != 0" "$ROOT/data/kangle/nodewww/webftp/framework/lib/sysinfo.lib.php" \
+  && ok "系统信息 memCachedPercent 除零保护（/proc/meminfo 缺项不 500）" \
+  || bad "memCachedPercent 仍可能除零或访问缺失的 meminfo 字段"
+grep -Fq 'head -c 8388609 | head -n 200001' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && grep -Fq 'head -c 8388609 | head -n 200001' "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" \
+  && grep -Fq "bash -o pipefail -c" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && grep -Fq "bash -o pipefail -c" "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" \
+  && ok "7z 归档清单输出限 8MiB/20 万行且 pipefail 保留失败退出码（超限 fail-closed）" \
+  || bad "7z 清单仍无界进入 PHP 数组，海量条目归档可 OOM 或截断后误放行"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
