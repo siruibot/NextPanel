@@ -12003,6 +12003,18 @@ grep -Fq "\$marker = \$base . '/.last_sweep';" "$FMAPI" \
   && ok "分片上传残留目录清理每小时最多一次（大文件上传不再每片全量 glob）" \
   || bad "分片上传每片都全量扫描临时根目录，大文件上传放大磁盘 I/O"
 
+# ── 第 70 轮：模板缓存清理 view_dir 路径穿越 + 软链跟随删除防护 ──
+UTILSAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"
+grep -Fq "preg_match('/^[A-Za-z0-9_-]+$/', \$view_dir)" "$UTILSAPI" \
+  && grep -Fq "\$view_dir = ep_request_str('view_dir');" "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && grep -Fq "'view_dir' => \$view_dir," "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && ok "模板缓存清理与节点保存均校验 view_dir 单段目录名（阻断 ../../ 任意目录删除）" \
+  || bad "view_dir 可含 ../，root 清理缓存会递归删除任意目录"
+grep -Fq 'if (is_link($path)) {' "$UTILSAPI" \
+  && [ "$(grep -n 'if (is_link($path)) {' "$UTILSAPI" | head -n1 | cut -d: -f1)" -lt "$(grep -n 'if (is_dir($path)) {' "$UTILSAPI" | head -n1 | cut -d: -f1)" ] \
+  && ok "模板缓存递归清理先判软链只删链接，不跟随进入外部目录" \
+  || bad "delTempleteFile 仍可能跟随软链删除系统目录"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -190,7 +190,15 @@ class UtilsAPI extends API
 	{
 		if (!$temp_dir) {
 			$view_dir = daocall('setting', 'get', array('view_dir'));
-			$view_dir = $view_dir ? $view_dir : 'default';
+			$view_dir = is_string($view_dir) ? $view_dir : '';
+
+			/* view_dir 来自数据库设置（节点设置表单直接入库）：必须与 tpl.php
+			 * 同口径限定为单段目录名，否则 `../../../../etc` 会被拼进
+			 * templates_c 路径并在「清理缓存」时被 root 递归删除。 */
+			if ($view_dir === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $view_dir)) {
+				$view_dir = 'default';
+			}
+
 			$temp_dir = dirname(__FILE__) . '/../templates_c/' . $view_dir . '/';
 		}
 
@@ -213,6 +221,15 @@ class UtilsAPI extends API
 			}
 
 			$path = $temp_dir . $file;
+
+			/* 符号链接只删除链接本身，绝不 is_dir() 跟随进入目标目录：
+			 * 编译缓存目录若被放入指向 /etc 的软链，root 递归清理会删穿系统。 */
+			if (is_link($path)) {
+				if (!@unlink($path)) {
+					$ok = false;
+				}
+				continue;
+			}
 
 			if (is_dir($path)) {
 				$dir_r = (substr($path, 0 - 1) != '/' && substr($path, 0 - 1) != '\\') ? '/' : '';

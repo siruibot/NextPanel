@@ -185,6 +185,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：模板缓存清理收敛 view_dir 路径穿越并拒绝跟随符号链接删除：
+  - view_dir 路径穿越（[utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)、
+    [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)）：
+    「清理模板缓存」按 `templates_c/<setting.view_dir>/` 递归删除，而 view_dir 由
+    节点设置表单原样入库、旧实现未校验，`../../../../etc` 可让 root 清理任意目录。
+    现与 [tpl.php](data/kangle/nodewww/webftp/framework/tpl.php) 同口径在保存入口与
+    清理入口都收敛为单段 `^[A-Za-z0-9_-]+$`，非法回落 `default`。
+  - 符号链接跟随删除（[utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)）：
+    `delTempleteFile()` 递归时原直接 `is_dir($path)` 会跟随指向外部目录的软链，
+    root 递归清理可删穿系统；现先判 `is_link()` 只删除链接本身、绝不进入目标目录。
+  - 新增 [template_cache_guard_test.php](tests/php/template_cache_guard_test.php)（8 PASS）
+    动态验证含外部软链的缓存目录清理后外部文件完好，并静态断言 view_dir 白名单与
+    软链判定顺序。
+  - 回归：`make php-test` 1903 PASS、`kangle-test.sh` 1462 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：解压临时目录迁出站点可写目录防调包，分片上传清理按小时节流：
   - 解压临时目录隔离（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
     原临时目录建在 `$outDir/.ep_extract_<rand>`，而 `$outDir` 通常属于站点用户，

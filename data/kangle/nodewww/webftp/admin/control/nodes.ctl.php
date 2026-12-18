@@ -282,11 +282,19 @@ class NodesControl extends Control
 			exit();
 		}
 
+		/* view_dir 会拼进 templates_c/<view_dir>/ 路径并被清理缓存递归删除：
+		 * 与 tpl.php 同口径只接受单段安全目录名，非法回落 default。 */
+		$view_dir = ep_request_str('view_dir');
+
+		if ($view_dir === '' || !preg_match('/^[A-Za-z0-9_-]+$/', $view_dir)) {
+			$view_dir = 'default';
+		}
+
 		// 逐项检查写入结果：原实现忽略所有 daocall 返回值，数据库异常时仍跳转
 		// 「更新成功」，实际设置仍是旧值。
 		$settings = array(
 			'logs_day' => intval(ep_request_str('logs_day')),
-			'view_dir' => ep_request_str('view_dir'),
+			'view_dir' => $view_dir,
 			'domain_note' => ep_request_str('domain_note', '', null, false),
 			'footer' => ep_request_str('footer', '', null, false),
 			/* 这两个值会拼进 /etc/init.d/pureftpd 启动脚本：统一归一化为数字端口
