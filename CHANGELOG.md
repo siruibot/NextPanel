@@ -185,6 +185,19 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：收敛 SMTP 应答读取边界，防止恶意/异常邮件服务器拖死通知 worker：
+  - [notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php) 的
+    `smtpReadLine()` 原 `while (!feof($fp))` 会把服务器返回的 `250-...` 续行无限
+    拼接进 `$data`，单行无换行时也会持续读取 fgets 分块：被控/异常 SMTP 服务端可借
+    持续续行或超长行打爆 FPM 内存、永久占住通知/计划任务 worker。现设置硬上限：
+    累计 64KiB、最多 128 行，且 `fgets` 返回 2047 字节仍无换行按畸形应答直接拒绝
+    （fail-closed 返回 false）；正常多行 EHLO/AUTH 能力应答保持完整解析。
+  - [notify_protocol_test.php](tests/php/notify_protocol_test.php) 新增动态方法提取
+    探针（10→15 PASS）：验证正常多行解析、超多行洪泛、无换行超长行与续行超上限均
+    有界拒绝且不卡滞。
+  - 回归：`make php-test` 1710 PASS、`kangle-test.sh` 1441 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：收敛迁移账号名与 PHP 模块路径参数白名单，阻断 root 侧 WHM 模板命令注入：
   - 迁移账号名（[migrate.ctl.php](data/kangle/nodewww/webftp/admin/control/migrate.ctl.php)、
     [migrate.api.php](data/kangle/nodewww/webftp/framework/api/migrate.api.php)）：

@@ -788,6 +788,13 @@ class NotifyApi extends API
 	private function smtpReadLine($fp)
 	{
 		$data = '';
+		$lines = 0;
+		/* 有界读取：被控/异常 SMTP 服务器可不断发送 "250-..." 续行或在单行里
+		 * 不换行灌数据，原实现 while(!feof) 会无限累积 $data 直到打爆 FPM 内存
+		 * 或永久占住 worker。按 RFC 5321 行宽（1000）与合理续行数设硬上限，
+		 * 超限按协议异常 fail-closed 返回 false。 */
+		$max_bytes = 65536;
+		$max_lines = 128;
 
 		while (!feof($fp)) {
 			$chunk = fgets($fp, 2048);
@@ -796,7 +803,18 @@ class NotifyApi extends API
 				break;
 			}
 
+			// 单行超过 2047 字节仍无换行：fgets 截断返回，按畸形应答拒绝。
+			if (substr($chunk, -1) !== "\n" && strlen($chunk) >= 2047) {
+				return false;
+			}
+
 			$data .= $chunk;
+			$lines++;
+
+			if (strlen($data) > $max_bytes || $lines > $max_lines) {
+				return false;
+			}
+
 			$line = rtrim($chunk, "\r\n");
 
 			// 末行：长度不足 4（裸状态码）或第 4 个字符不是 '-'
