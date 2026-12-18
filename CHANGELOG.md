@@ -185,6 +185,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：文件管理 root 产物继承站点属主，解压覆盖改可回滚事务式搬移：
+  - 属主/权限继承（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
+    面板文件管理以 root 运行，`move_uploaded_file`/`fopen`/`7z` 解压/`mkdir`/
+    `copy` 产生的新文件默认属主 root（PHP 上传临时文件还常为 0600），站点
+    PHP-FPM/FTP 以站点 uid 运行时读写失败；原实现只有 `writeFile` 覆盖已有文件
+    时沿用旧属主，新建文件、上传、建目录、复制、打包、解压均未处理。新增
+    `adoptMeta()` / `adoptTreeMeta()`：覆盖已有目标时沿用旧目标属主与权限，
+    新建时继承父目录属主，目录树逐项继承且不跟随符号链接；接入 `writeFile`
+    （含新建）、上传单分片与分片合并、`mkdir`、`copy`（文件/目录树）、
+    `compress` 输出包、`extract` 解压产物。
+  - 解压覆盖可回滚（[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)）：
+    原先逐项 `rename` 覆盖目标，中途任一项失败只返回失败，已搬入的新项留在
+    目标目录、被覆盖的旧文件不可恢复。现先把已有同名目标挪进临时随机备份目录
+    再放入新产物；任一步失败按逆序删除已搬入新项并恢复旧目标，全部成功后随
+    临时目录统一清理备份；失败回滚辅助 `removeEntry()` 不跟随符号链接。
+  - 新增 [filemanager_owner_test.php](tests/php/filemanager_owner_test.php)（12 PASS）
+    动态验证权限继承、符号链接拒绝、缺失目标安全跳过，并静态覆盖全部接线与
+    解压回滚路径。
+  - 回归：`make php-test` 1893 PASS、`kangle-test.sh` 1458 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 凭据默认值/主密钥并发事务化，修复删除默认凭据后自动签发失效：
   - DNS 凭据并发写入（[dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)）：
     - 首个凭据「SELECT COUNT → INSERT」原先两条自动提交语句，并发首次保存都读到 0

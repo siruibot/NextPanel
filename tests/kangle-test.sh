@@ -11975,6 +11975,22 @@ grep -Fq 'DELETE FROM dns_credential WHERE id=?' "$DNSAPI" \
   && ok "删除默认凭据自动回填新默认，主密钥首次并发生成短暂重试" \
   || bad "删除默认凭据后无默认可用或主密钥并发首次生成失败"
 
+# ── 第 68 轮：文件管理 root 产物继承站点属主 + 解压覆盖失败回滚 ──
+FMAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php"
+grep -Fq 'private function adoptMeta(' "$FMAPI" \
+  && grep -Fq 'private function adoptTreeMeta(' "$FMAPI" \
+  && grep -Fq '$this->adoptMeta($tmp, $meta_ref, $old_mode);' "$FMAPI" \
+  && [ "$(grep -c '$this->adoptMeta($target, $meta_ref, $meta_mode);' "$FMAPI")" -ge 2 ] \
+  && grep -Fq '$this->adoptMeta($target, dirname($target));' "$FMAPI" \
+  && grep -Fq '$this->adoptMeta($out, dirname($out), 0644);' "$FMAPI" \
+  && ok "文件写入/上传/建目录/打包/复制均继承站点属主（root 产物不再让站点不可读写）" \
+  || bad "文件管理 root 产物仍归 root，站点用户上传后读不到/改不了"
+grep -Fq '$prevDir = $tmp . '"'"'/.ep_prev_'"'"' . $this->randToken();' "$FMAPI" \
+  && grep -Fq '$this->removeEntry($m['"'"'to'"'"']);' "$FMAPI" \
+  && grep -Fq '@rename($m['"'"'prev'"'"'], $m['"'"'to'"'"']);' "$FMAPI" \
+  && ok "解压覆盖先备份旧项，失败逆序清理新项并恢复旧项" \
+  || bad "解压中途失败仍留下半套覆盖且旧文件无法恢复"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

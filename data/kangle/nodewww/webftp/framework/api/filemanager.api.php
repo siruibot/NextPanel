@@ -664,29 +664,20 @@ class FilemanagerApi extends API
 		}
 
 		$old_mode = 0644;
+		$meta_ref = dirname($target);
 
 		if (file_exists($target)) {
+			$meta_ref = $target;
 			$perms = @fileperms($target);
 
 			if ($perms !== false) {
 				$old_mode = $perms & 0777;
 			}
-
-			/* 面板常以 root 运行，rename 会把文件属主变成 root，导致站点
-			 * 进程随后无法读写。尽量沿用原文件的属主/属组。 */
-			$uid = @fileowner($target);
-			$gid = @filegroup($target);
-
-			if ($uid !== false) {
-				@chown($tmp, $uid);
-			}
-
-			if ($gid !== false) {
-				@chgrp($tmp, $gid);
-			}
 		}
 
-		@chmod($tmp, $old_mode);
+		/* 面板常以 root 运行，rename 会把文件属主变成 root，导致站点进程
+		 * 随后无法读写：覆盖时沿用旧文件属主/权限，新建时继承父目录属主。 */
+		$this->adoptMeta($tmp, $meta_ref, $old_mode);
 
 		if (!@rename($tmp, $target)) {
 			@unlink($tmp);
@@ -758,10 +749,25 @@ class FilemanagerApi extends API
 
 		// 单分片：直接落盘，无需临时目录中转
 		if ($totalChunks === 1) {
+			$meta_ref = dirname($target);
+			$meta_mode = 0644;
+
+			if (file_exists($target)) {
+				$meta_ref = $target;
+				$perms = @fileperms($target);
+
+				if ($perms !== false) {
+					$meta_mode = $perms & 0777;
+				}
+			}
+
 			if (!@move_uploaded_file($f['tmp_name'], $target)) {
 				return $this->fail('保存失败：' . $this->lastError());
 			}
 
+			/* PHP 上传临时文件属主为 root 且常为 0600：直接 move 会让站点
+			 * 用户读不到/改不了上传文件，落盘后立即继承旧文件或父目录属主。 */
+			$this->adoptMeta($target, $meta_ref, $meta_mode);
 			$size = @filesize($target);
 			$this->auditFile('upload', $target, 'success', array('bytes' => $size));
 
@@ -860,12 +866,25 @@ class FilemanagerApi extends API
 			return $this->fail('合并文件落盘失败（磁盘空间不足？）');
 		}
 
+		$meta_ref = dirname($target);
+		$meta_mode = 0644;
+
+		if (file_exists($target)) {
+			$meta_ref = $target;
+			$perms = @fileperms($target);
+
+			if ($perms !== false) {
+				$meta_mode = $perms & 0777;
+			}
+		}
+
 		if (!@rename($tmpOut, $target)) {
 			@unlink($tmpOut);
 			$this->cleanupDir($tmpDir);
 			return $this->fail('合并完成但写入目标失败：' . $this->lastError());
 		}
 
+		$this->adoptMeta($target, $meta_ref, $meta_mode);
 		$this->cleanupDir($tmpDir);
 
 		$this->auditFile('upload', $target, 'success', array('bytes' => $bytes, 'chunks' => $totalChunks));
@@ -1025,6 +1044,8 @@ class FilemanagerApi extends API
 			return $this->fail('创建失败：' . $this->lastError());
 		}
 
+		// root 新建目录默认属主 root 0755，站点用户无法在其中建文件：继承父目录属主。
+		$this->adoptMeta($target, dirname($target));
 		$this->auditFile('mkdir', $target, 'success', array());
 
 		return array('success' => true, 'msg' => '目录已创建', 'path' => $this->relOf($target));
@@ -1119,6 +1140,16 @@ class FilemanagerApi extends API
 			}
 
 			return $this->fail('复制失败：' . $this->lastError());
+		}
+
+		/* root 复制出的文件/目录默认属主 root：继承源文件属主与权限，
+		 * 否则站点用户无法修改复制出来的文件。 */
+		if (is_dir($src)) {
+			$this->adoptTreeMeta($dst, $src);
+		}
+		else {
+			$perms = @fileperms($src);
+			$this->adoptMeta($dst, $src, $perms !== false ? ($perms & 0777) : 0644);
 		}
 
 		$this->auditFile('copy', $src, 'success', array('to' => $dst, 'count' => $count));
@@ -1407,6 +1438,8 @@ class FilemanagerApi extends API
 			return $this->fail('打包失败：' . implode(' ', array_slice($lines, -3)));
 		}
 
+		// 7z 以 root 创建的压缩包继承目标目录属主，站点用户可正常管理/删除。
+		$this->adoptMeta($out, dirname($out), 0644);
 		$size = @filesize($out);
 		$this->auditFile('compress', $out, 'success', array('items' => count($args), 'bytes' => $size));
 
@@ -1583,6 +1616,10 @@ class FilemanagerApi extends API
 			return $this->fail('压缩包包含符号链接，已拒绝解压');
 		}
 
+		/* 逐项搬移到目标目录：先把已有同名目标挪进临时备份目录再放新产物，
+		 * 任一步失败按逆序删除已放入的新项并恢复旧项（避免半个包覆盖到一半、
+		 * 旧文件已被删却无法还原）；全部成功后 cleanupDir($tmp) 一并清掉备份。
+		 * 同时把 root 解压产物属主继承为旧目标或目标目录属主，站点用户可读写。 */
 		$ok = true;
 		$dh = @opendir($tmp);
 
@@ -1591,6 +1628,10 @@ class FilemanagerApi extends API
 			return $this->fail('解压产物无法读取');
 		}
 
+		$moved = array();
+		$prevDir = $tmp . '/.ep_prev_' . $this->randToken();
+		$have_prev = false;
+
 		while (($f = readdir($dh)) !== false) {
 			if ($f === '.' || $f === '..') {
 				continue;
@@ -1598,19 +1639,58 @@ class FilemanagerApi extends API
 
 			$from = $tmp . '/' . $f;
 			$to = $outDir . '/' . $f;
+			$had_prev = false;
+			$prev_path = $prevDir . '/' . $f;
+
+			if (file_exists($to) || is_link($to)) {
+				if (!$have_prev) {
+					if (!@mkdir($prevDir, 0700, true)) {
+						$ok = false;
+						break;
+					}
+					$have_prev = true;
+				}
+
+				if (!@rename($to, $prev_path)) {
+					$ok = false;
+					break;
+				}
+
+				$had_prev = true;
+			}
 
 			if (!@rename($from, $to)) {
+				if ($had_prev) {
+					@rename($prev_path, $to);
+				}
+
 				$ok = false;
 				break;
 			}
+
+			$meta_ref = ($had_prev && !is_link($prev_path)) ? $prev_path : $outDir;
+			$this->adoptTreeMeta($to, $meta_ref);
+
+			$moved[] = array('to' => $to, 'prev' => $had_prev ? $prev_path : '');
 		}
 
 		closedir($dh);
-		$this->cleanupDir($tmp);
 
 		if (!$ok) {
+			for ($i = count($moved) - 1; $i >= 0; --$i) {
+				$m = $moved[$i];
+				$this->removeEntry($m['to']);
+
+				if ($m['prev'] !== '') {
+					@rename($m['prev'], $m['to']);
+				}
+			}
+
+			$this->cleanupDir($tmp);
 			return $this->fail('解压产物写入目标目录失败');
 		}
+
+		$this->cleanupDir($tmp);
 
 		$this->auditFile('extract', $src, 'success', array('to' => $this->relOf($outDir)));
 
@@ -1630,6 +1710,109 @@ class FilemanagerApi extends API
 	private function fail($msg)
 	{
 		return array('success' => false, 'msg' => $msg);
+	}
+
+	/**
+	 * 让 root 创建/替换的文件继承站点属主与权限。
+	 *
+	 * 面板文件管理以 root 运行，move_uploaded_file / fopen / 7z 解压 / mkdir
+	 * 产生的新文件默认属主 root（临时上传文件还常是 0600），站点 PHP-FPM/FTP
+	 * 以站点 uid 运行会读不到或改不了。覆盖已有文件时沿用旧文件属主与权限；
+	 * 新建时继承父目录属主（即站点用户），避免上传/建目录/复制/解压后站点失效。
+	 *
+	 * @param string   $path      目标路径
+	 * @param string   $reference 属主参考（旧目标或父目录）
+	 * @param int|null $mode      可选权限
+	 * @return void
+	 */
+	private function adoptMeta($path, $reference, $mode = null)
+	{
+		if (!is_string($path) || $path === '' || is_link($path)) {
+			return;
+		}
+
+		if (!file_exists($path)) {
+			return;
+		}
+
+		if (is_string($reference) && $reference !== '') {
+			$uid = @fileowner($reference);
+			$gid = @filegroup($reference);
+
+			if ($uid !== false) {
+				@chown($path, intval($uid));
+			}
+
+			if ($gid !== false) {
+				@chgrp($path, intval($gid));
+			}
+		}
+
+		if ($mode !== null) {
+			$m = intval($mode) & 0777;
+
+			if ($m > 0) {
+				@chmod($path, $m);
+			}
+		}
+	}
+
+	/**
+	 * 目录树逐项继承属主（解压/复制目录用，不跟随符号链接）。
+	 */
+	private function adoptTreeMeta($path, $reference, $mode = null)
+	{
+		if (!is_string($path) || $path === '') {
+			return;
+		}
+
+		$this->adoptMeta($path, $reference, $mode);
+
+		if (!is_dir($path) || is_link($path)) {
+			return;
+		}
+
+		try {
+			$it = new RecursiveIteratorIterator(
+				new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+				RecursiveIteratorIterator::SELF_FIRST
+			);
+
+			foreach ($it as $f) {
+				if ($f->isLink()) {
+					continue;
+				}
+
+				$this->adoptMeta($f->getPathname(), $reference);
+			}
+		}
+		catch (Exception $e) {
+		}
+	}
+
+	/**
+	 * 删除单个文件/目录（解压失败回滚用；不跟随符号链接）。
+	 */
+	private function removeEntry($path)
+	{
+		if (!is_string($path) || $path === '') {
+			return;
+		}
+
+		if (is_link($path) || is_file($path)) {
+			@unlink($path);
+			return;
+		}
+
+		if (is_dir($path)) {
+			if (function_exists('myrmdir')) {
+				$count = 0;
+				@myrmdir($path, $count);
+			}
+			else {
+				$this->cleanupDir($path);
+			}
+		}
 	}
 
 	/**
