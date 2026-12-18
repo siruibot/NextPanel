@@ -158,8 +158,8 @@ if ($p !== false) {
 	}
 }
 $wpos = strpos($del, '$this->writeDomainConfig()');
-$upos = strpos($del, '@unlink(');
-dd_check('bind.domainDel 先写 named.conf 再删 zone 文件',
+$upos = strpos($del, 'removeZoneDir(');
+dd_check('bind.domainDel 先写 named.conf 再清理 zone 目录',
 	$wpos !== false && $upos !== false && $wpos < $upos);
 
 $dao = (string) @file_get_contents($web . '/framework/dao/domains.dao.php');

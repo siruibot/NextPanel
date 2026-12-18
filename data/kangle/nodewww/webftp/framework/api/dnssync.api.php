@@ -258,10 +258,13 @@ class DnssyncAPI extends API
 		$whmCall = $this->getWhmUrl($a);
 		$info['domains'] = daocall('domains', 'domainList', array());
 
-		if (!is_array($info['domains']) || count($info['domains']) <= 0) {
-			return true;
+		if (!is_array($info['domains'])) {
+			trigger_error('读取域名列表失败，终止从节点同步');
+			return false;
 		}
 
+		/* 空数组也必须下发：主节点删除最后一个域名后，从节点需要把 named.conf
+		 * 重写为不含 zone 的配置并 reload，否则已删除域名在从节点继续解析。 */
 		$info = base64_encode(json_encode($info));
 		$whmCall->addParam('info', $info);
 		$result = $whm->callEpanel($whmCall, 5);

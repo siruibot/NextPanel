@@ -185,6 +185,31 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 空域名发布、主从清空与并发发布锁/zone 清理：
+  - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)：
+    `writeDomainConfig()` 原在域名列表为空时提前 `return true`，删除最后一个域名后
+    `record.conf` 仍引用已删 zone，BIND reload/重启失败；现将空列表同样生成仅含
+    key/view 的合法配置、经临时文件写入并语法校验后原子替换并 reload、同步从节点。
+    `$domains == null` / `$master == null` 改为严格 `=== null` 并归一空 `$master`，
+    显式空域名数组不再回读本地域名表。新增 `acquirePublishLock()` /
+    `releasePublishLock()`（`domain_config_dir/.publish_locks` 下 md5 命名锁文件的
+    flock 排他锁），`writeZoneFile()` 与 `writeDomainConfig()` 用 try/finally 把
+    “读数据库快照→生成→rename”串行化，避免高并发用旧快照覆盖新配置；reload 移到
+    锁外。`domainDel()` 由新增 `removeZoneDir()` 清理真实 zone 目录
+    `zonedir/<hash>/<domain>/<view>`（原按 `domain_config_dir/<hash>/<domain>/<domain>`
+    删除，路径与文件名均不存在，解析文件永久残留），不跟随软链、不递归异常子目录。
+  - [dnssync.api.php](data/kangle/nodewww/webftp/framework/api/dnssync.api.php)：
+    `syncNodeDns()` 原在 `domainList` 为空时直接跳过下发，从节点保留已删除域名继续
+    解析；现查询失败才返回 false，空数组仍下发 `sync_record` 让从节点重写不含 zone
+    的 named.conf 并 reload。
+  - 新增 [dns_empty_publish_test.php](tests/php/dns_empty_publish_test.php)（19 PASS）
+    动态覆盖空域名发布、显式空数组不回读、从节点 slave 空配置、查询失败保留旧配置、
+    发布锁释放、zone 写入/非法域名、`domainDel` 真实目录清理/软链安全/异常子目录、
+    从节点空列表下发与查询失败不误发。
+  - 回归：`make php-test` 63 个单测文件全部通过（新增 19 PASS）、`kangle-test.sh`
+    1476 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 域名更新 zone 失败回滚与入口校验：
   - [domain.api.php](data/kangle/nodewww/webftp/framework/api/domain.api.php) 的
     `domainUpdate()`：原写库成功即返回 `writeZoneFile()` 结果，zone 重写失败时

@@ -266,33 +266,52 @@ class BindAPI extends API
 			return false;
 		}
 
-		$views = daocall("views", "viewsList", array());
-		$this->views = $views;
-		if (!is_array($views) || count($views) <= 0) {
-			$this->setErrorMsg("views 读取失败或为空 line " . 227);
+		$domain_dir = $this->zonedir . $this->getHashDir($domain);
+
+		if (!is_dir($domain_dir) && !@mkdir($domain_dir, 0700, true) && !is_dir($domain_dir)) {
+			$this->setErrorMsg("无法创建域名 zone 目录:" . $domain_dir);
 			return false;
 		}
-		$zones = $this->getDomainZones($domain);
-		if (!is_array($zones)) {
-			$this->setErrorMsg("读取域名解析记录失败:" . $domain);
-			return false;
-		}
-		foreach ($views as $v) {
-			// view 同时作为 zone 文件名，必须与管理端白名单同口径，防止
-			// 外部同步数据通过 ../ 穿越目录。
-			if (!ep_dns_view_name_valid(isset($v["name"]) ? $v["name"] : null)) {
-				$this->setErrorMsg("DNS 线路名称非法");
+
+		/* 并发发布保护：从读取解析记录到写出各 view 的 zone 文件全程持有域名级
+		 * 排他锁。并发保存同一域名时，后写者若基于较早的数据库快照生成 zone，
+		 * 会把先写者的新记录覆盖回去；锁内重读保证总是以最新已提交数据生成。
+		 * reload 放在锁外，避免 rndc 慢/超时拖住同域名其它请求。 */
+		$lock = $this->acquirePublishLock('zone:' . strtolower($domain));
+
+		try {
+			$views = daocall("views", "viewsList", array());
+			$this->views = $views;
+			if (!is_array($views) || count($views) <= 0) {
+				$this->setErrorMsg("views 读取失败或为空 line " . 227);
 				return false;
 			}
-			$zone = isset($zones[$v["name"]]) && is_array($zones[$v["name"]]) ? $zones[$v["name"]] : array();
-			if (!$zone) {
-				$zone = $zones["any"];
-			}
-			if (!$this->domainWriteConf($domain, $v["name"], $zone)) {
-				$this->setErrorMsg("write domain conf failed line:" . 237);
+			$zones = $this->getDomainZones($domain);
+			if (!is_array($zones)) {
+				$this->setErrorMsg("读取域名解析记录失败:" . $domain);
 				return false;
 			}
+			foreach ($views as $v) {
+				// view 同时作为 zone 文件名，必须与管理端白名单同口径，防止
+				// 外部同步数据通过 ../ 穿越目录。
+				if (!ep_dns_view_name_valid(isset($v["name"]) ? $v["name"] : null)) {
+					$this->setErrorMsg("DNS 线路名称非法");
+					return false;
+				}
+				$zone = isset($zones[$v["name"]]) && is_array($zones[$v["name"]]) ? $zones[$v["name"]] : array();
+				if (!$zone) {
+					$zone = $zones["any"];
+				}
+				if (!$this->domainWriteConf($domain, $v["name"], $zone)) {
+					$this->setErrorMsg("write domain conf failed line:" . 237);
+					return false;
+				}
+			}
 		}
+		finally {
+			$this->releasePublishLock($lock);
+		}
+
 		if ($reload) {
 			return $this->rndcReload();
 		}
@@ -421,22 +440,68 @@ class BindAPI extends API
 	 */
 	public function writeDomainConfig($master = null, $domains = null)
 	{
+		// 空串按「未指定主节点」归一，避免与 === null 判定不一致。
+		if ($master === '') {
+			$master = null;
+		}
+
 		// $master 会拼进 named.conf 的 server 指令（同步时取自远端地址）；
 		// 非 null 时必须是 IP 或合法主机名，避免闭合语句注入配置。
-		if ($master !== null && $master !== '' && !ep_dns_address_valid($master)) {
+		if ($master !== null && !ep_dns_address_valid($master)) {
 			$this->setErrorMsg("主 DNS 服务器地址非法");
 			return false;
 		}
 
-		if ($domains == null) {
+		$record_file = $this->domain_config_dir . $this->include_file;
+
+		/* 并发发布保护：从数据库取域名/线路快照到生成并原子替换 record.conf
+		 * 全程持有记录级排他锁，避免并发请求用较早快照覆盖较新配置（丢失刚
+		 * 添加/删除的域名）。锁在 rename 后、reload 前释放，重载与从节点同步
+		 * 不占用锁。 */
+		$lock = $this->acquirePublishLock('record.conf');
+
+		try {
+			$renamed = $this->writeDomainConfigBody($master, $domains, $record_file);
+		}
+		finally {
+			$this->releasePublishLock($lock);
+		}
+
+		if ($renamed !== true) {
+			return false;
+		}
+
+		// 配置已改写但 reload 失败时，named 仍按旧配置运行，界面却提示成功。
+		if (!$this->rndcReload()) {
+			return false;
+		}
+
+		if ($master === null) {
+			// 主节点配置成功但下发从节点失败时，从节点解析长期停留在旧记录。
+			if (!apicall("dnssync", "syncAllNOdeDns", array())) {
+				$this->setErrorMsg("主节点配置已更新，但从节点同步失败");
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * 生成并原子替换 record.conf（调用方已持发布锁）。
+	 * @return bool 写文件并 rename 成功返回 true
+	 */
+	private function writeDomainConfigBody($master, $domains, $record_file)
+	{
+		if ($domains === null) {
 			$domains = daocall("domains", "domainList", array());
 			if (!is_array($domains)) {
 				$this->setErrorMsg("读取域名列表失败");
 				return false;
 			}
-			if (count($domains) <= 0) {
-				return true;
-			}
+			/* 空域名列表不能提前 return true：删除最后一个域名后必须把
+			 * record.conf 重写为不含任何 zone 的合法配置并 reload，否则旧
+			 * include 仍引用已删 zone，BIND reload/重启失败。 */
 		}
 		if (!is_array($domains)) {
 			$this->setErrorMsg("待同步域名列表格式错误");
@@ -447,7 +512,7 @@ class BindAPI extends API
 			$this->setErrorMsg("读取 DNS 线路失败或线路为空");
 			return false;
 		}
-		if ($master == null) {
+		if ($master === null) {
 			$slaves = daocall("slaves", "slavesGet", array());
 			if (!is_array($slaves)) {
 				$this->setErrorMsg("读取从 DNS 服务器列表失败");
@@ -480,7 +545,7 @@ class BindAPI extends API
 			}
 			$string .= "view \"" . $view["name"] . "\" {\n";
 			$string .= "\tmatch-clients { " . $match_key . $view["name"] . ";};\n";
-			if ($master == null) {
+			if ($master === null) {
 				$string .= "\tserver 127.0.0.1 {\n";
 				$string .= "\t\tkeys { " . $view["name"] . "_key; };\n";
 				$string .= "\t};\n";
@@ -515,7 +580,7 @@ class BindAPI extends API
 					return false;
 				}
 				$string .= "\tzone \"" . $do["name"] . "\" IN {\n";
-				if ($master == null) {
+				if ($master === null) {
 					$string .= "\t\ttype master;\n";
 					$string .= "\t\tfile \"" . $this->getDoaminFile($do["name"]) . "/" . $view["name"] . "\";\n";
 				} else {
@@ -529,7 +594,6 @@ class BindAPI extends API
 			}
 			$string .= "};\n";
 		}
-		$record_file = $this->domain_config_dir . $this->include_file;
 		/* 先写同目录临时文件并做语法校验，通过后再 rename 覆盖：原实现直接
 		 * 截断目标文件，写入中途失败/进程被杀会留下半截 record.conf，named
 		 * 重启时整份配置不可解析，DNS 将无法启动。 */
@@ -557,19 +621,6 @@ class BindAPI extends API
 			@unlink($tmp_file);
 			$this->setErrorMsg("替换 zone 配置失败" . $record_file . " line " . 429);
 			return false;
-		}
-
-		// 配置已改写但 reload 失败时，named 仍按旧配置运行，界面却提示成功。
-		if (!$this->rndcReload()) {
-			return false;
-		}
-
-		if ($master == null) {
-			// 主节点配置成功但下发从节点失败时，从节点解析长期停留在旧记录。
-			if (!apicall("dnssync", "syncAllNOdeDns", array())) {
-				$this->setErrorMsg("主节点配置已更新，但从节点同步失败");
-				return false;
-			}
 		}
 
 		return true;
@@ -689,6 +740,103 @@ class BindAPI extends API
 		return $domain;
 	}
 
+	/**
+	 * 获取发布排他锁（flock）。
+	 *
+	 * 锁文件统一放在 domain_config_dir/.publish_locks/ 下（以 md5 命名）：
+	 * 不随域名 zone 目录清理而消失，避免持锁期间删除锁文件造成两把锁
+	 * 指向不同 inode。目录不可建/无法加锁时返回 false，调用方按无锁
+	 * 降级继续，不让锁基础设施异常阻断 DNS 发布本身。
+	 *
+	 * @param string $name 锁标识（如 record.conf / zone:<domain>）
+	 * @return resource|false
+	 */
+	private function acquirePublishLock($name)
+	{
+		$dir = $this->domain_config_dir . '.publish_locks';
+
+		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+			return false;
+		}
+
+		$fp = @fopen($dir . '/' . md5(strval($name)) . '.lock', 'c');
+
+		if ($fp === false) {
+			return false;
+		}
+
+		if (!@flock($fp, LOCK_EX)) {
+			@fclose($fp);
+			return false;
+		}
+
+		return $fp;
+	}
+
+	private function releasePublishLock($fp)
+	{
+		if (is_resource($fp)) {
+			@flock($fp, LOCK_UN);
+			@fclose($fp);
+		}
+	}
+
+	/**
+	 * 删除域名 zone 目录（真实 zone 文件位于 zonedir/<hash>/<domain>/<view>）。
+	 *
+	 * 不跟随软链与子目录：只 unlink 目录内的直接文件/软链本身，最后尝试
+	 * rmdir。返回 false 仅表示有残留未清理，不影响已完成的 named.conf
+	 * 删除结果（由调用方记录，不据此回滚数据库）。
+	 *
+	 * @param string $domain 已通过 validDomain() 的域名
+	 * @return bool
+	 */
+	private function removeZoneDir($domain)
+	{
+		$dir = $this->zonedir . $this->getHashDir($domain);
+
+		if (!file_exists($dir) && !is_link($dir)) {
+			return true;
+		}
+
+		if (is_link($dir) || !is_dir($dir)) {
+			return @unlink($dir);
+		}
+
+		$ok = true;
+		$dh = @opendir($dir);
+
+		if ($dh === false) {
+			return false;
+		}
+
+		while (($file = readdir($dh)) !== false) {
+			if ($file === '.' || $file === '..') {
+				continue;
+			}
+
+			$path = $dir . '/' . $file;
+
+			if (is_link($path) || is_file($path)) {
+				if (!@unlink($path)) {
+					$ok = false;
+				}
+			}
+			else {
+				// 异常子目录保留不递归，避免被目录结构诱导越界清理
+				$ok = false;
+			}
+		}
+
+		closedir($dh);
+
+		if ($ok && !@rmdir($dir)) {
+			$ok = false;
+		}
+
+		return $ok;
+	}
+
 	public function domainAdd($domain)
 	{
 		$domain = $this->validDomain($domain);
@@ -724,14 +872,29 @@ class BindAPI extends API
 			return false;
 		}
 
-		$domain_dir = $this->domain_config_dir . $this->getHashDir($domain);
-		/* 先重写 named.conf（域已从库删除，新配置不再引用该 zone）再删 zone 文件：
+		/* 先重写 named.conf（域已从库删除，新配置不再引用该 zone）再清理 zone：
 		 * 原顺序先 unlink 后写配置，配置写入失败时 named.conf 仍引用刚被删掉的
 		 * zone，BIND reload 直接失败；反过来失败时旧 zone 仍在、旧配置仍可用。 */
 		if (!$this->writeDomainConfig()) {
 			return false;
 		}
-		@unlink($domain_dir . "/" . $domain);
+
+		/* 真实 zone 文件位于 zonedir/<hash>/<domain>/<view>（每条线路一个文件）。
+		 * 原实现按 domain_config_dir/<hash>/<domain>/<domain> 删除，路径与文件名
+		 * 都不存在，域名删除后 zone 文件长期残留。清理失败只记录不回滚配置：
+		 * 数据库与 named.conf 已完成删除，反向回滚反而会让缺文件的 zone 重新
+		 * 被引用。 */
+		if (!$this->removeZoneDir($domain)) {
+			error_log('NextPanel: 清理域名 zone 目录不完整 ' . $this->zonedir . $this->getHashDir($domain));
+		}
+
+		// 兼容清理旧版本 domainAdd 在 domain_config_dir 下创建的空占位目录
+		$legacy_dir = $this->domain_config_dir . $this->getHashDir($domain);
+
+		if (is_dir($legacy_dir) && !is_link($legacy_dir)) {
+			@rmdir($legacy_dir);
+		}
+
 		return true;
 	}
 	public function rndcReload($zone = null, $view = null)

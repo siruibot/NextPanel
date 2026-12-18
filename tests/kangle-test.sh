@@ -1197,7 +1197,7 @@ $p1 = strpos($add, '$this->validDomain(');
 $p2 = strpos($add, 'mkdir(');
 if ($p1 === false || $p2 === false || $p1 > $p2) $bad[] = 'add_order';
 $q1 = strpos($del, '$this->validDomain(');
-$q2 = strpos($del, '@unlink(');
+$q2 = strpos($del, 'removeZoneDir(');
 if ($q1 === false || $q2 === false || $q1 > $q2) $bad[] = 'del_order';
 printf("dns_domain_path %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
 exit($bad ? 1 : 0);
@@ -12061,11 +12061,11 @@ grep -Fq "daocall('domains', 'domainRestore', array(\$old))" "$DOMAPI" \
   && grep -Fq "(is_scalar(\$row[\$f])" "$DOMDAO" \
   && ok "域名删除 bind 失败时事务化恢复域名行（原 passwd 哈希）与原解析记录" \
   || bad "域名删除 bind 失败后库中域名与解析记录已丢失，接口却报失败"
-bind_del_body=$(grep -A24 'public function domainDel(' "$BINDAPI" | grep -v '^--')
+bind_del_body=$(grep -A48 'public function domainDel(' "$BINDAPI" | grep -v '^--')
 wpos=$(printf '%s\n' "$bind_del_body" | grep -n 'writeDomainConfig()' | head -n1 | cut -d: -f1)
-upos=$(printf '%s\n' "$bind_del_body" | grep -n '@unlink(' | head -n1 | cut -d: -f1)
+upos=$(printf '%s\n' "$bind_del_body" | grep -n 'removeZoneDir(' | head -n1 | cut -d: -f1)
 [ -n "$wpos" ] && [ -n "$upos" ] && [ "$wpos" -lt "$upos" ] \
-  && ok "bind.domainDel 先写 named.conf 再删 zone（配置失败不再引用缺失 zone）" \
+  && ok "bind.domainDel 先写 named.conf 再清理 zone（配置失败不再引用缺失 zone）" \
   || bad "bind.domainDel 先删 zone 后写配置，配置失败会让 BIND reload 失败"
 
 # ── 第 75 轮：域名更新 zone 失败回滚 + 主键/改密入口校验 ──
@@ -12075,6 +12075,42 @@ grep -Fq "daocall('domains', 'domainRestore', array(\$old))" "$DOMAPI" \
   && grep -Fq "if (\$domain === false || !is_scalar(\$passwd))" "$DOMAPI" \
   && ok "domainUpdate 写 zone 失败恢复旧行且禁止顺手改主键/数组口令" \
   || bad "domainUpdate 失败后库已改或可被改主键，changePasswd 未校验入口"
+
+# ── 第 76 轮：DNS 空域名发布 / 主从清空 / 发布锁 / zone 清理 ──
+DNSSYNCAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/dnssync.api.php"
+grep -Fq "if (\$domains === null) {" "$BINDAPI" \
+  && grep -Fq "if (\$master === null) {" "$BINDAPI" \
+  && ! grep -Fq "if (\$domains == null) {" "$BINDAPI" \
+  && ! grep -Fq "if (\$master == null) {" "$BINDAPI" \
+  && ok "DNS 发布用严格 null 判定，显式空域名数组不再错误回读本地表" \
+  || bad "DNS 发布仍用 == null，显式空数组会被当成未传而回读本地表"
+grep -Fq "空域名列表不能提前 return true" "$BINDAPI" \
+  && ! grep -A12 'private function writeDomainConfigBody' "$BINDAPI" | grep -Fq 'count($domains) <= 0' \
+  && grep -Fq "if (!is_array(\$views) || count(\$views) <= 0) {" "$BINDAPI" \
+  && ok "删除最后一个域名仍重写空 record.conf 并 reload（不再提前返回）" \
+  || bad "空域名列表提前 return true，record.conf 残留已删 zone 引用"
+grep -Fq "\$lock = \$this->acquirePublishLock('record.conf');" "$BINDAPI" \
+  && grep -Fq "\$lock = \$this->acquirePublishLock('zone:' . strtolower(\$domain));" "$BINDAPI" \
+  && grep -Fq "flock(\$fp, LOCK_EX)" "$BINDAPI" \
+  && grep -Fq "releasePublishLock(\$lock);" "$BINDAPI" \
+  && grep -Fq "finally {" "$BINDAPI" \
+  && ok "zone/named.conf 发布持 flock 排他锁并 try/finally 释放，避免旧快照覆盖新配置" \
+  || bad "DNS 发布缺少并发锁或释放保障，高并发下可能丢失刚保存的域名"
+grep -Fq "空数组也必须下发" "$DNSSYNCAPI" \
+  && ! grep -Fq "count(\$info['domains']) <= 0" "$DNSSYNCAPI" \
+  && grep -Fq "if (!is_array(\$info['domains'])) {" "$DNSSYNCAPI" \
+  && ok "主节点空域名列表仍向从节点下发清空配置，查询失败才中止同步" \
+  || bad "主节点空域名列表跳过同步，从节点保留已删除域名继续解析"
+grep -Fq "private function removeZoneDir(" "$BINDAPI" \
+  && grep -Fq "if (!\$this->removeZoneDir(\$domain)) {" "$BINDAPI" \
+  && grep -Fq "if (is_link(\$path) || is_file(\$path)) {" "$BINDAPI" \
+  && grep -Fq "真实 zone 文件位于 zonedir/<hash>/<domain>/<view>" "$BINDAPI" \
+  && ok "domainDel 清理真实 zone 目录且不跟随软链/异常子目录" \
+  || bad "domainDel 仍按错误路径删 zone，真实解析文件永久残留"
+grep -Fq "php tests/php/dns_empty_publish_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP dns_empty_publish_test: PASS=" "$ROOT/tests/php/dns_empty_publish_test.php" \
+  && ok "dns_empty_publish_test 已注册到 Makefile 并覆盖空域名/主从/锁/清理" \
+  || bad "dns_empty_publish_test 未注册到 Makefile"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
