@@ -531,11 +531,46 @@ class SecurityControl extends Control
 		@chmod($crt_tmp, 0644);
 		@chmod($key_tmp, 0600);
 
-		if (!@rename($crt_tmp, $crtfile) || !@rename($key_tmp, $keyfile)) {
+		/* 证书与私钥必须成对切换：原实现先 rename 证书再 rename 私钥，后者失败时
+		 * 新证书配旧私钥直接导致面板 TLS 握手失败且旧证书已被覆盖。先把旧文件移到
+		 * 随机备份名，任一步失败按逆序恢复旧证书/私钥，成功后清理备份。 */
+		$bak_suffix = '.' . getmypid() . '.' . random_int(1000, 999999);
+		$crt_bak = $crtfile . '.bak' . $bak_suffix;
+		$key_bak = $keyfile . '.bak' . $bak_suffix;
+		$has_crt = is_file($crtfile);
+		$has_key = is_file($keyfile);
+		$pair_ok = true;
+
+		if ($has_crt && !@rename($crtfile, $crt_bak)) {
+			$pair_ok = false;
+		}
+		else if ($has_key && !@rename($keyfile, $key_bak)) {
+			if ($has_crt) {
+				@rename($crt_bak, $crtfile);
+			}
+			$pair_ok = false;
+		}
+
+		if ($pair_ok && (!@rename($crt_tmp, $crtfile) || !@rename($key_tmp, $keyfile))) {
+			@unlink($crtfile);
+			@unlink($key_tmp);
+			if ($has_crt) {
+				@rename($crt_bak, $crtfile);
+			}
+			if ($has_key) {
+				@rename($key_bak, $keyfile);
+			}
+			$pair_ok = false;
+		}
+
+		if (!$pair_ok) {
 			@unlink($crt_tmp);
 			@unlink($key_tmp);
-			exit("<script language='javascript'>alert('证书替换失败，请检查目录权限');history.go(-1);</script>");
+			exit("<script language='javascript'>alert('证书替换失败，已恢复原证书，请检查目录权限');history.go(-1);</script>");
 		}
+
+		@unlink($crt_bak);
+		@unlink($key_bak);
 
 		// 证书已落盘但 kangle 没重启时，新证书不会生效；原实现无条件提示保存成功。
 		$reboot_ok = apicall('nodes', 'reboot', array('localhost'));

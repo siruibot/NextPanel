@@ -185,6 +185,25 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 线路同步改单事务原子替换，面板证书/私钥成对回滚：
+  - DNS 线路原子替换（[views.dao.php](data/kangle/nodewww/webftp/framework/dao/views.dao.php)、
+    [dnssync.api.php](data/kangle/nodewww/webftp/framework/api/dnssync.api.php)）：
+    `DnsSyncAPI::syncViewAndIp()` 原在校验后先 `daocall('views','viewsDel')` 再逐条
+    `viewsAdd()` 自动提交，中途写库失败会留下空表或半套线路，`bindInit` 随之生成残缺
+    named.conf。新增 `ViewsDAO::viewsReplace()`：整个 delete + 逐条 insert + commit 放入
+    单事务，任一步失败/异常立即回滚全部并返回 false；事务无法开启时拒绝执行（不退回无事务
+    的删旧写新），调用方显式记录「数据库无法原子更新 view」并中止同步。
+  - 面板证书成对切换（[security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php)）：
+    `ssl()` 原先 rename 新证书再 rename 新私钥，后者失败时新证书配旧私钥导致面板 TLS
+    握手失败且旧证书已被覆盖。现为旧证书/私钥创建 pid + `random_int` 随机备份名，先备份
+    crt 再备份 key（key 备份失败立即恢复 crt）；成对替换任一 rename 失败按逆序恢复旧
+    crt/key 并清理临时文件；成功后删除备份，失败提示明确已恢复原证书。
+  - 新增 [dns_views_atomic_test.php](tests/php/dns_views_atomic_test.php)（26 PASS）覆盖
+    非数组拒绝、成功事务顺序、中途写失败/删除失败/提交失败/异常/事务不可用回滚路径，
+    以及 DnssyncAPI 接线与 security.ctl 成对回滚静态断言。
+  - 回归：`make php-test` 1746 PASS、`kangle-test.sh` 1445 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：站点上传原子落盘防原文件截断，XML 解析统一禁外部实体/网络访问：
   - 站点上传落盘（[webftp.lib.php](data/kangle/nodewww/webftp/framework/lib/webftp.lib.php)）：
     `my_copy_upfile()` 原直接 `fopen($dest,'wb')` 先截断旧文件再拷贝，磁盘满/配额

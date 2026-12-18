@@ -54,13 +54,11 @@ class DnssyncAPI extends API
 					return false;
 				}
 
-				daocall('views', 'viewsDel', array());
-
-				foreach ($views as $view) {
-					if (!daocall('views', 'viewsAdd', array($view))) {
-						trigger_error('数据库无法更新 view');
-						return false;
-					}
+				/* 单事务原子替换：delete 与逐条 insert 任一步失败整体回滚，
+				 * 不再出现「旧线路已清空/只导入一半」的半套 DNS 配置。 */
+				if (!daocall('views', 'viewsReplace', array($views))) {
+					trigger_error('数据库无法原子更新 view');
+					return false;
 				}
 			}
 

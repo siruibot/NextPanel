@@ -31,6 +31,67 @@ class ViewsDAO extends DAO
 		return $this->delData($where);
 	}
 
+	/**
+	 * 原子替换全部 DNS 线路（外部同步导入用）。
+	 *
+	 * 原实现先 viewsDel() 再逐条 viewsAdd() 自动提交：中途写库失败会留下空表或
+	 * 半套线路，bindInit 随之生成残缺 named.conf。这里放进单事务，delete/任一条
+	 * insert/commit 任一步失败都整体回滚并返回 false；事务无法开启时拒绝执行，
+	 * 避免退回无事务的「删旧写新」。调用方需先完成数据校验。
+	 *
+	 * @param array $views 已校验的线路数组
+	 * @return bool
+	 */
+	public function viewsReplace($views)
+	{
+		if (!is_array($views)) {
+			return false;
+		}
+
+		try {
+			if (!$this->begin()) {
+				return false;
+			}
+		}
+		catch (Throwable $e) {
+			return false;
+		}
+
+		$ok = true;
+
+		try {
+			if ($this->viewsDel() === false) {
+				$ok = false;
+			}
+
+			if ($ok) {
+				foreach ($views as $view) {
+					if ($this->viewsAdd($view) === false) {
+						$ok = false;
+						break;
+					}
+				}
+			}
+
+			if ($ok && $this->commit() === false) {
+				$ok = false;
+			}
+		}
+		catch (Throwable $e) {
+			$ok = false;
+		}
+
+		if (!$ok) {
+			try {
+				$this->rollback();
+			}
+			catch (Throwable $e) {
+			}
+		}
+
+		return $ok;
+	}
+
 	public function viewsList($where_arr = null, $fields = null)
 	{
 		$where = '1=1 order by id desc';

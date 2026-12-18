@@ -984,7 +984,7 @@ if ($method === '') {
 }
 $syncfn = ep_probe_extract($sync, 'public function syncViewAndIp(');
 $p1 = strpos($syncfn, '$this->filterSyncViews(');
-$p2 = strpos($syncfn, "daocall('views', 'viewsDel'");
+$p2 = strpos($syncfn, "daocall('views', 'viewsReplace'");
 if ($p1 === false || $p2 === false || $p1 > $p2) $bad[] = 'order_sync';
 $initfn = ep_probe_extract($ctl, 'public function sync_init(');
 $c1 = strpos($initfn, 'ep_dns_view_name_valid($vname)');
@@ -11870,6 +11870,22 @@ grep -Fq 'LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING' "$ROOT/data/kangle/n
   && [ "$(grep -c "simplexml_load_string(.*LIBXML_NONET" "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php")" -ge 4 ] \
   && ok "节点/商店/对象存储 XML 解析统一 LIBXML_NONET（禁止外部实体/DTD 网络请求）" \
   || bad "仍有 XML 解析未限制外部实体/网络访问"
+
+# ── 第 63 轮：DNS 线路原子替换 + 面板证书/私钥成对回滚 ──
+grep -Fq 'public function viewsReplace($views)' "$ROOT/data/kangle/nodewww/webftp/framework/dao/views.dao.php" \
+  && grep -Fq "daocall('views', 'viewsReplace', array(\$views))" "$ROOT/data/kangle/nodewww/webftp/framework/api/dnssync.api.php" \
+  && ! grep -Fq "daocall('views', 'viewsDel'" "$ROOT/data/kangle/nodewww/webftp/framework/api/dnssync.api.php" \
+  && ! grep -Fq "daocall('views', 'viewsAdd'" "$ROOT/data/kangle/nodewww/webftp/framework/api/dnssync.api.php" \
+  && ok "DNS 线路同步改为单事务原子替换（不再先删除后逐条自动提交）" \
+  || bad "syncViewAndIp 仍非原子替换 view，失败会留下空表/半套线路"
+grep -Fq '随机备份名' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && grep -Fq 'random_int(1000, 999999)' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && grep -Fq '@rename($crt_bak, $crtfile)' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && grep -Fq '@rename($key_bak, $keyfile)' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && grep -Fq '已恢复原证书' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && ! grep -Fq '证书替换失败，请检查目录权限' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && ok "面板证书与私钥成对切换，失败按备份逆序恢复原文件" \
+  || bad "security.ctl ssl 仍可能新证书配旧私钥导致面板 TLS 中断"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
