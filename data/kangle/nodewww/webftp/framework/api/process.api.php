@@ -61,8 +61,19 @@ class ProcessApi extends API
 		}
 
 		if (is_array($args)) {
+			/* 安全：easypanel_shell.whm 模板把 ${arg1}..${arg5} 原样替换进
+			 * <command>，由节点 shell 解析；旧实现原样传入，调用方（如 cacheclean
+			 * 的清理 URL、站点名）含 ;、$()、反引号等即可在 system 权限下注入命令。
+			 * 这里只接受 arg1..arg5 并统一 escapeshellarg：shell 解析后 shell.php
+			 * 仍收到未加引号的原值，功能不变。 */
+			static $arg_keys = array('arg1', 'arg2', 'arg3', 'arg4', 'arg5');
+
 			foreach ($args as $k => $v) {
-				$whmCall->addParam($k, $v);
+				if (!is_string($k) || !in_array($k, $arg_keys, true)) {
+					continue;
+				}
+
+				$whmCall->addParam($k, escapeshellarg(is_scalar($v) ? strval($v) : ''));
 			}
 		}
 

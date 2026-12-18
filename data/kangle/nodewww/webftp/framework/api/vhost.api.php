@@ -403,10 +403,6 @@ class VhostAPI extends API
 	 */
 	public function cleanCacheUrlAllowed($url, $vh)
 	{
-		if ($vh === null || $vh === '') {
-			return true;
-		}
-
 		if (!is_scalar($url)) {
 			return false;
 		}
@@ -414,8 +410,14 @@ class VhostAPI extends API
 		$url = trim(strval($url));
 
 		// 控制字符与空白会破坏后续匹配语义（例如换行后接另一行 URL）。
+		// 即使 $vh 为空（管理员/节点内部调用）也必须先做这一步，避免数组/
+		// 空白 URL 进入后续 daemon_sync 拼接触发 TypeError 或异常参数。
 		if ($url === '' || preg_match('/[\x00-\x20\x7f]/', $url)) {
 			return false;
+		}
+
+		if ($vh === null || $vh === '') {
+			return true;
 		}
 
 		// daemon_sync 用 '~' 前缀广播清理，取主机名时先剥掉。

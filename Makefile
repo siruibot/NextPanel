@@ -180,6 +180,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/admincron_sync_guard_test.php && php tests/php/healthprobe_guard_test.php && php tests/php/notify_template_guard_test.php && \
 		php tests/php/remotestorage_path_guard_test.php && \
 		php tests/php/config_input_guard_test.php && php tests/php/audit_schema_test.php && \
+		php tests/php/daemon_shell_guard_test.php && php tests/php/cdn_xml_guard_test.php && php tests/php/checkflow_batch_test.php && php tests/php/vhost_index_cache_test.php && \
 		php tests/php/cron_control_feedback_test.php && php tests/php/admin_dns_js_escape_test.php && \
 		php tests/php/atomic_write_test.php && php tests/php/httpauth_feedback_test.php && \
 		php tests/php/vhostproduct_ref_test.php && php tests/php/notify_protocol_test.php && \

@@ -185,6 +185,57 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：进程守护参数命令注入、清理缓存 URL 边界、CDN 辅助节点 XML 转义与首页/流量巡检低负载优化：
+  - [process.api.php](data/kangle/nodewww/webftp/framework/api/process.api.php)：
+    `daemon()` 生成的 `easypanel_shell.whm` 模板把 `${shell_call}` 与
+    `${arg1}`..`${arg5}` 原样替换进 `<command>` 由节点 shell（`runas='system'`）解析。
+    旧实现仅白名单校验 `$shell_call`，`$args` 原样 `addParam`：`cdnPrimary::daemon_sync()`
+    会传入站点名或 `'~' . $url`（清理缓存 URL 由站点用户在 `cacheclean` 入口提交，
+    仅校验域名归属与空白，`: /path` 中的 `;`、`$()`、反引号均可通过），可在 root
+    权限下注入任意命令。现只接受 `arg1`..`arg5` 并统一 `escapeshellarg()`，shell
+    解析后 `shell.php` 仍收到未加引号的原值；非标量降级为空串、未知键丢弃。
+  - [vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)：
+    `cleanCacheUrlAllowed()` 原先在 `$vh` 为空（管理员/节点内部调用）时提前
+    `return true`，跳过 `is_scalar`/空白/控制字符校验，数组 URL 会在后续
+    `'~' . $url` 触发 TypeError、空白 URL 会污染参数。现标量与空白/控制字符校验
+    前置到空 `$vh` 早退之前，所有调用方同一边界。
+  - [api/control/cdn.ctl.php](data/kangle/nodewww/webftp/api/control/cdn.ctl.php)：
+    `build_vh()` 输出会被主节点 `cdn.api::sync()` 原样落盘为 kangle
+    `vh.d/<节点>.xml` 并加载；原实现直接拼接站点名/状态/域名/回源串到单引号属性
+    且不做转义，历史脏数据含 `'` 或 `&` 可破坏整个辅节点 XML 或闭合属性注入节点。
+    现与 [shell.api.php](data/kangle/nodewww/webftp/framework/api/shell.api.php)
+    同口径使用 `utils.xmlencode()`，并补齐缺失 `status`/畸形域名行/CLI 下
+    `SERVER_NAME` 缺失的守卫（不再产生告警或 TypeError）。
+  - [shell.api.php](data/kangle/nodewww/webftp/framework/api/shell.api.php)：
+    `check_flow()` 原先已调用 `getListflow('flow_month', $t)` 取出本月全部站点流量，
+    却在循环内逐站点再调 `getMonthFlow($name, $t)`（N+1 次 SQLite 查询，且前一次
+    结果闲置）。现按 `name` 预建索引，循环内 O(1) 查表，查询次数由 N+1 降为 1；
+    流量行缺字段安全按 0 处理，缺记录站点仍按原日志语义跳过、不误放开超流量站点。
+  - [index.ctl.php](data/kangle/nodewww/webftp/vhost/control/index.ctl.php)（用户首页）：
+    `main()` 每次刷新都串行调用 `core.whm info`、`core.whm list_tvh`（5s 超时）与
+    `get_quota`，并全程持有文件会话锁。现新增 `kangleInfoCached()`（默认 60s 会话缓存）
+    与 `subTempleteListCached()`（按「节点:主模板」缓存 300s），WHM 失败时回退旧值并
+    约 10s 后再试；渲染前 `ep_session_release_lock()` 释放会话锁，降低高频刷新/多标签
+    页的 WHM 压力并提升控制台抖动时的可用性。
+  - 新增 [daemon_shell_guard_test.php](tests/php/daemon_shell_guard_test.php)（13 PASS）：
+    用桩 WhmCall/Whm 动态验证非法 `shell_call` 拒绝、注入载荷参数被 `escapeshellarg`
+    包裹且未知键丢弃，并用真实 `/bin/sh` 解析拼出的命令片段确认参数还原原值且未执行
+    注入命令；动态覆盖 `cleanCacheUrlAllowed` 域名/通配/空 vh 标量与空白边界。
+  - 新增 [cdn_xml_guard_test.php](tests/php/cdn_xml_guard_test.php)（5 PASS）：动态渲染
+    `build_vh` 并用 SimpleXML 解析验证含引号/尖括号/`&` 的站点名、状态、域名、回源串
+    转义后可还原，畸形行跳过、缺字段/缺 `SERVER_NAME` 无告警。
+  - 新增 [checkflow_batch_test.php](tests/php/checkflow_batch_test.php)（6 PASS）：
+    验证 `check_flow` 仅 1 次 `getListflow`、0 次 `getMonthFlow`，超流量关停/恢复/
+    跳过语义不变，缺 `flow` 字段与查询失败场景安全处理。
+  - 新增 [vhost_index_cache_test.php](tests/php/vhost_index_cache_test.php)（12 PASS）：
+    通过桩 `apicall` 验证 kangle 信息/子模板列表缓存命中、过期刷新、WHM 失败回退与
+    10s 节流，无缓存失败降级，以及 `main()` 使用缓存方法并在渲染前释放会话锁。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 83 轮 6 项静态断言，并更新
+    旧产品流量探针的 `getListflow` 桩为生产口径 `name+flow` 行。
+  - 回归：`make php-test` 74 个单测文件全部通过（新增 13+5+6+12 PASS）、
+    `kangle-test.sh` 1508 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：管理端 gzip 配置注入、CDN 封禁 IP 严格校验、审计表探测快路径与重型动作会话锁补齐：
   - [admin/control/response.ctl.php](data/kangle/nodewww/webftp/admin/control/response.ctl.php)：
     `addGzip()` 原先将请求 gzip 值原样作为 `acl_header val` 下发，而 kangle 生成 XML

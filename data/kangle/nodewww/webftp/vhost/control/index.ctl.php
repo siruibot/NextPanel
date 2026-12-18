@@ -184,12 +184,9 @@ class IndexControl extends Control
 		}
 
 		if (is_array($user) && $user) {
-			$info = apicall('nodes', 'getKangleInfo', array('localhost'));
-			// 控制台不可达时返回 false，直接 ->get() 会让用户首页 500。
-			if (is_object($info) && method_exists($info, 'get')) {
-				$_SESSION['kangle_info']['kangle_version'] = (string) $info->get('version');
-				$_SESSION['kangle_info']['kangle_type'] = (string) $info->get('type');
-			}
+			// 低负载/可用性：kangle 版本与模板列表缓存到会话，同一用户短时间
+			// 刷新首页不再每次串行等待多次 WHM 往返；WHM 异常时回退旧缓存。
+			$this->kangleInfoCached();
 			if (0 < $user['db_quota'] && $user['db_type'] != 'sqlsrv') {
 				/*
 				 * 统一走面板内的 SSO 入口（?c=index&a=dbadmin），不再直连 :3313。
@@ -229,8 +226,11 @@ class IndexControl extends Control
 			$flow = is_array($flow) ? $flow : array();
 			$flow += array('flow' => 0, 'flow_cache' => 0);
 			$this->_tpl->assign('flow', $flow);
-			$subtempletes = apicall('nodes', 'listSubTemplete', array($user['node'], $user['templete']));
-			// 节点调用失败会返回 null；模板里 count($subtempletes) 在 PHP 8 下会抛
+			$subtempletes = $this->subTempleteListCached(
+				$user['node'],
+				isset($user['templete']) ? $user['templete'] : ''
+			);
+			// 节点调用失败会返回空数组；模板里 count($subtempletes) 在 PHP 8 下会抛
 			// TypeError 导致主机信息页 500，这里统一降级为空数组。
 			$subtempletes = is_array($subtempletes) ? $subtempletes : array();
 			$ssl = 0;
@@ -265,7 +265,97 @@ class IndexControl extends Control
 		$this->_tpl->assign('quota', $quota);
 		$this->_tpl->assign('msg', '');
 		$this->_tpl->assign('user', $user);
+		/* 会话数据已全部写入，模板渲染只读：提前释放文件会话锁，避免
+		 * 渲染/输出阶段继续阻塞同浏览器其它标签页请求。 */
+		ep_session_release_lock();
 		return $this->_tpl->fetch('kfinfo.html');
+	}
+
+	/**
+	 * 缓存 kangle 版本信息（默认 60 秒）。
+	 *
+	 * 首页每次刷新都会调用 core.whm info（本机 HTTP 往返）；版本信息极少变化，
+	 * 缓存 60 秒可显著减少高频刷新/多标签页下的 WHM 压力。WHM 失败时若已有
+	 * 旧缓存继续使用并把时间戳前移（约 10 秒后再试），避免控制台抖动拖慢首页。
+	 *
+	 * @param int $ttl 秒
+	 * @return array array('kangle_version'=>string,'kangle_type'=>string)
+	 */
+	private function kangleInfoCached($ttl = 60)
+	{
+		$cached = isset($_SESSION['kangle_info']) && is_array($_SESSION['kangle_info'])
+			? $_SESSION['kangle_info'] : array();
+		$ts = isset($cached['ts']) ? intval($cached['ts']) : 0;
+
+		if ($ts > 0 && (time() - $ts) <= $ttl
+			&& isset($cached['kangle_version'], $cached['kangle_type'])) {
+			return array(
+				'kangle_version' => $cached['kangle_version'],
+				'kangle_type' => $cached['kangle_type'],
+			);
+		}
+
+		$info = apicall('nodes', 'getKangleInfo', array('localhost'));
+
+		if (is_object($info) && method_exists($info, 'get')) {
+			$version = (string) $info->get('version');
+			$type = (string) $info->get('type');
+			$_SESSION['kangle_info'] = array(
+				'kangle_version' => $version,
+				'kangle_type' => $type,
+				'ts' => time(),
+			);
+			return array('kangle_version' => $version, 'kangle_type' => $type);
+		}
+
+		if (isset($cached['kangle_version'])) {
+			$_SESSION['kangle_info']['ts'] = time() - max(0, intval($ttl) - 10);
+			return array(
+				'kangle_version' => $cached['kangle_version'],
+				'kangle_type' => isset($cached['kangle_type']) ? $cached['kangle_type'] : '',
+			);
+		}
+
+		return array('kangle_version' => '', 'kangle_type' => '');
+	}
+
+	/**
+	 * 缓存节点子模板列表（默认 300 秒）。
+	 *
+	 * listSubTemplete 走 core.whm list_tvh（本机 HTTP 往返，5s 超时）；模板集合
+	 * 仅在管理员安装模板时变化，按「节点:主模板」缓存可消除首页刷新的大量 WHM
+	 * 请求。查询失败时回退旧缓存并推迟约 10 秒重试；无缓存返回空数组（与旧行为
+	 * 一致，模板 count() 不会收到 null）。
+	 *
+	 * @return array
+	 */
+	private function subTempleteListCached($node, $templete, $ttl = 300)
+	{
+		$node = is_scalar($node) ? strval($node) : '';
+		$templete = is_scalar($templete) ? strval($templete) : '';
+		$key = $node . ':' . $templete;
+		$cache = isset($_SESSION['subtempletes_cache']) && is_array($_SESSION['subtempletes_cache'])
+			? $_SESSION['subtempletes_cache'] : array();
+		$entry = isset($cache[$key]) && is_array($cache[$key]) ? $cache[$key] : null;
+
+		if (is_array($entry) && isset($entry['ts'], $entry['list'])
+			&& is_array($entry['list']) && (time() - intval($entry['ts'])) <= $ttl) {
+			return $entry['list'];
+		}
+
+		$list = apicall('nodes', 'listSubTemplete', array($node, $templete));
+
+		if (is_array($list)) {
+			$_SESSION['subtempletes_cache'][$key] = array('ts' => time(), 'list' => $list);
+			return $list;
+		}
+
+		if (is_array($entry) && isset($entry['list']) && is_array($entry['list'])) {
+			$_SESSION['subtempletes_cache'][$key]['ts'] = time() - max(0, intval($ttl) - 10);
+			return $entry['list'];
+		}
+
+		return array();
 	}
 
 	public function changeSubtemplete()

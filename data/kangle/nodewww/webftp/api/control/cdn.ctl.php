@@ -620,19 +620,37 @@ class CdnControl extends Control
 	 */
 	private function build_vh($vh)
 	{
-		$self_ip = gethostbyname($_SERVER['SERVER_NAME']);
-		$domains = daocall('vhostinfo', 'getDomain', array($vh['name']));
-		echo '<vh name=\'@' . $self_ip . ':' . $vh['name'] . '\' doc_root=\'www\' status=\'' . $vh['status'] . "' inherit='off'>\n";
+		$self_host = isset($_SERVER['SERVER_NAME']) ? strval($_SERVER['SERVER_NAME']) : strval(gethostname());
+
+		if ($self_host === '') {
+			$self_host = 'localhost';
+		}
+
+		$self_ip = gethostbyname($self_host);
+		$vh_name = isset($vh['name']) && is_scalar($vh['name']) ? strval($vh['name']) : '';
+		$vh_status = isset($vh['status']) && is_scalar($vh['status']) ? strval($vh['status']) : '0';
+		$domains = daocall('vhostinfo', 'getDomain', array($vh_name));
+		/* 该输出会被主节点原样落成 kangle vh.d 配置并解析：与 shell.api.php
+		 * 的 build_vh 同口径做 XML 转义，历史脏数据/含 & 或引号的值不再破坏 XML
+		 * 或闭合属性注入额外节点。 */
+		$name_attr = '@' . apicall('utils', 'xmlencode', array($self_ip))
+			. ':' . apicall('utils', 'xmlencode', array($vh_name));
+		echo '<vh name=\'' . $name_attr . '\' doc_root=\'www\' status=\'' . apicall('utils', 'xmlencode', array($vh_status)) . "' inherit='off'>\n";
 
 		if (is_array($domains)) {
 			foreach ($domains as $domain) {
-				$value = $domain['value'];
+				if (!is_array($domain) || !isset($domain['value'], $domain['name'])) {
+					continue;
+				}
+
+				$value = strval($domain['value']);
 
 				if (strncasecmp($value, 'http://', 7) != 0) {
 					$value = 'http://' . $self_ip . '/';
 				}
 
-				echo '	<host dir=\'' . $value . '\'>' . $domain['name'] . "</host>\n";
+				echo '\t<host dir=\'' . apicall('utils', 'xmlencode', array($value))
+					. '\'>' . apicall('utils', 'xmlencode', array(strval($domain['name']))) . "</host>\n";
 			}
 		}
 

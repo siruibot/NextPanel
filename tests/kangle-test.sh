@@ -8351,7 +8351,7 @@ function apicall($name, $method, $args = array())
         return $api->check_flow();
     }
     if ($name === 'flow' && $method === 'getListflow') {
-        return array(array('month' => date('Ym')));
+        return array(array('name' => 'victim', 'flow' => 1048576));
     }
     if ($name === 'flow' && $method === 'getMonthFlow') {
         return array('flow' => 1048576);
@@ -12269,6 +12269,49 @@ grep -Fq "array('vhost/control/index.ctl.php', 'dbadmin'" "$ROOT/tests/php/polli
   && grep -Fq "array('admin/control/index.ctl.php', 'rebootSystem'" "$ROOT/tests/php/polling_session_lock_test.php" \
   && ok "重型操作 dbadmin/php 切换/模板环境/备份恢复/改密/重启已纳入会话锁释放回归" \
   || bad "本轮新增会话锁释放未纳入 polling_session_lock_test"
+
+
+# ── 第 83 轮：daemon 参数 shell 注入、缓存清理边界、CDN XML 转义与流量巡检批量化 ──
+R83_PROCAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/process.api.php"
+R83_VHOSTAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php"
+R83_CDNCTL="$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php"
+R83_SHELLAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php"
+R83_VINDEX="$ROOT/data/kangle/nodewww/webftp/vhost/control/index.ctl.php"
+grep -Fq "static \$arg_keys = array('arg1', 'arg2', 'arg3', 'arg4', 'arg5');" "$R83_PROCAPI" \
+  && grep -Fq "escapeshellarg(is_scalar(\$v) ? strval(\$v) : '')" "$R83_PROCAPI" \
+  && ok "daemon 模板参数白名单 + escapeshellarg（阻断清理 URL/站点名触发 root 命令注入）" \
+  || bad "process.daemon 仍原样传参，URL 中 ;/\$() 可在 system 权限注入命令"
+R83_CS_LINE="$(grep -n 'if (!is_scalar($url))' "$R83_VHOSTAPI" | head -1 | cut -d: -f1)"
+R83_NULL_LINE="$(grep -nF "if (\$vh === null || \$vh === '')" "$R83_VHOSTAPI" | head -1 | cut -d: -f1)"
+[[ -n "$R83_CS_LINE" && -n "$R83_NULL_LINE" && "$R83_CS_LINE" -lt "$R83_NULL_LINE" ]] \
+  && ok "cleanCacheUrlAllowed 先校验标量/空白再放行内部空 vh 调用" \
+  || bad "cleanCacheUrlAllowed 空 vh 早退跳过校验，数组 URL 可触发 TypeError"
+grep -Fq "apicall('utils', 'xmlencode'" "$R83_CDNCTL" \
+  && grep -Fq "isset(\$_SERVER['SERVER_NAME'])" "$R83_CDNCTL" \
+  && grep -Fq "!isset(\$domain['value'], \$domain['name'])" "$R83_CDNCTL" \
+  && ok "辅节点 build_vh 对站点/域名/回源串 XML 转义并防护缺失字段" \
+  || bad "api cdn.ctl build_vh 仍原样拼 XML，脏数据可破坏整节点 vh.d 配置"
+grep -Fq '$flow_by_name' "$R83_SHELLAPI" \
+  && ! grep -Fq "apicall('flow', 'getMonthFlow'" "$R83_SHELLAPI" \
+  && grep -Fq "apicall('flow', 'getListflow'" "$R83_SHELLAPI" \
+  && ok "check_flow 用 getListflow 建索引消除逐站点 getMonthFlow N+1 查询" \
+  || bad "shell.api check_flow 仍逐站点查询流量（N+1）"
+grep -Fq 'private function kangleInfoCached($ttl = 60)' "$R83_VINDEX" \
+  && grep -Fq 'private function subTempleteListCached($node, $templete, $ttl = 300)' "$R83_VINDEX" \
+  && grep -Fq '$this->kangleInfoCached();' "$R83_VINDEX" \
+  && grep -Fq '$this->subTempleteListCached(' "$R83_VINDEX" \
+  && ok "用户首页缓存 kangle 版本/子模板列表并失败回退，减少首页 WHM 往返" \
+  || bad "用户首页仍每次刷新请求 core.whm info/list_tvh"
+grep -Fq "php tests/php/daemon_shell_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP daemon_shell_guard_test: PASS=" "$ROOT/tests/php/daemon_shell_guard_test.php" \
+  && grep -Fq "php tests/php/cdn_xml_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP cdn_xml_guard_test: PASS=" "$ROOT/tests/php/cdn_xml_guard_test.php" \
+  && grep -Fq "php tests/php/checkflow_batch_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP checkflow_batch_test: PASS=" "$ROOT/tests/php/checkflow_batch_test.php" \
+  && grep -Fq "php tests/php/vhost_index_cache_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP vhost_index_cache_test: PASS=" "$ROOT/tests/php/vhost_index_cache_test.php" \
+  && ok "本轮新增 4 个 PHP 测试已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
