@@ -509,58 +509,26 @@ class SslControl extends Control
 	 */
 	private function replaceCertPair($crt_file, $key_file, $certificate, $certificate_key)
 	{
-		$crt_tmp = $crt_file . '.tmp.' . getmypid();
-		$key_tmp = $key_file . '.tmp.' . getmypid();
-		$written = @file_put_contents($crt_tmp, $certificate);
+		/* 成对原子写入证书与私钥（调用方已 change_to_user）。
+		 * 统一交给 ep_replace_cert_pair()：同目录随机临时文件写满校验 + 权限收紧，
+		 * 先随机备份旧文件对，任一步失败立即恢复旧证书对并清理临时/备份；原实现
+		 * 直接 'wb' 截断线上文件，磁盘满或目录不可写时旧证书已丢、新证书不完整。 */
+		$err = ep_replace_cert_pair($crt_file, $key_file, $certificate, $certificate_key);
 
-		if ($written === false || $written !== strlen($certificate)) {
-			@unlink($crt_tmp);
-			@unlink($key_tmp);
-			return '证书写入失败（目录权限或磁盘空间不足），原证书已保留';
-		}
-
-		$written = @file_put_contents($key_tmp, $certificate_key);
-
-		if ($written === false || $written !== strlen($certificate_key)) {
-			@unlink($crt_tmp);
-			@unlink($key_tmp);
-			return '私钥写入失败（目录权限或磁盘空间不足），原证书已保留';
-		}
-
-		@chmod($crt_tmp, 0644);
-
-		// 私钥位于站点根目录且可能被 Web 直接访问，必须仅属主可读；
-		// chmod 失败会保持默认 0644，原实现忽略后仍提示保存成功。
-		if (!@chmod($key_tmp, 0600)) {
-			@unlink($crt_tmp);
-			@unlink($key_tmp);
-			return '设置私钥权限失败（私钥可能被其他用户读取），原证书已保留';
-		}
-
-		$crt_bak = $crt_file . '.bak.' . getmypid();
-		$key_bak = $key_file . '.bak.' . getmypid();
-		$have_crt = @rename($crt_file, $crt_bak);
-		$have_key = @rename($key_file, $key_bak);
-		$ok_crt = @rename($crt_tmp, $crt_file);
-		$ok_key = @rename($key_tmp, $key_file);
-
-		if ($ok_crt && $ok_key) {
-			@unlink($crt_bak);
-			@unlink($key_bak);
+		if ($err === '') {
 			return '';
 		}
 
-		@unlink($crt_file);
-		@unlink($key_file);
-		@unlink($crt_tmp);
-		@unlink($key_tmp);
-
-		if ($have_crt) {
-			@rename($crt_bak, $crt_file);
+		if ($err === 'write_crt') {
+			return '证书写入失败（目录权限或磁盘空间不足），原证书已保留';
 		}
 
-		if ($have_key) {
-			@rename($key_bak, $key_file);
+		if ($err === 'write_key') {
+			return '私钥写入失败（目录权限或磁盘空间不足），原证书已保留';
+		}
+
+		if ($err === 'chmod_key') {
+			return '设置私钥权限失败（私钥可能被其他用户读取），原证书已保留';
 		}
 
 		return '替换证书文件失败（目录权限或磁盘空间不足），已恢复原证书';

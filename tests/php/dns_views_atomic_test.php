@@ -185,6 +185,78 @@ if (method_exists($dao, 'viewsReplace')) {
 		$dao->calls === array('begin', 'del', 'add:v1', 'rollback'));
 }
 
+/* 9b. viewsAddMany()：sync_init 批量导入线路的单事务原子写入 */
+views_atomic_check('ViewsDAO 提供 viewsAddMany()', method_exists($dao, 'viewsAddMany'));
+
+if (method_exists($dao, 'viewsAddMany')) {
+	$views3 = array(
+		array('name' => 'v1', 'key' => 'k1'),
+		array('name' => 'v2', 'key' => 'k2'),
+		array('name' => 'v3', 'key' => 'k3'),
+	);
+
+	$dao->reset();
+	views_atomic_check('viewsAddMany 非数组返回 false', $dao->viewsAddMany('bad') === false);
+	views_atomic_check('viewsAddMany 非数组不产生事务调用', count($dao->calls) === 0);
+
+	$dao->reset();
+	$ret = $dao->viewsAddMany(array());
+	views_atomic_check('viewsAddMany 空列表返回 true', $ret === true);
+	views_atomic_check('viewsAddMany 空列表不产生事务调用', count($dao->calls) === 0);
+
+	$dao->reset();
+	$ret = $dao->viewsAddMany($views3);
+	views_atomic_check('viewsAddMany 全部成功返回 true', $ret === true);
+	views_atomic_check('viewsAddMany 成功顺序为 begin→逐条 add→commit',
+		$dao->calls === array('begin', 'add:v1', 'add:v2', 'add:v3', 'commit'));
+	views_atomic_check('viewsAddMany 成功不回滚',
+		count(array_keys($dao->calls, 'rollback', true)) === 0);
+
+	$dao->reset();
+	$dao->add_fail_index = 1;
+	$ret = $dao->viewsAddMany($views3);
+	views_atomic_check('viewsAddMany 中途失败返回 false', $ret === false);
+	views_atomic_check('viewsAddMany 中途失败停止并回滚不提交',
+		$dao->calls === array('begin', 'add:v1', 'add:v2', 'rollback'));
+
+	$dao->reset();
+	$dao->begin_mode = 'false';
+	$ret = $dao->viewsAddMany($views3);
+	views_atomic_check('viewsAddMany 事务无法开启返回 false',
+		$ret === false && $dao->calls === array('begin'));
+
+	$dao->reset();
+	$dao->begin_mode = 'throw';
+	$ret = $dao->viewsAddMany($views3);
+	views_atomic_check('viewsAddMany 开启事务抛异常安全返回 false',
+		$ret === false && $dao->calls === array('begin'));
+
+	$dao->reset();
+	$dao->commit_mode = 'false';
+	$ret = $dao->viewsAddMany($views3);
+	views_atomic_check('viewsAddMany 提交失败返回 false 并回滚',
+		$ret === false
+		&& $dao->calls === array('begin', 'add:v1', 'add:v2', 'add:v3', 'commit', 'rollback'));
+
+	$dao->reset();
+	$dao->add_throw_index = 0;
+	$ret = $dao->viewsAddMany($views3);
+	views_atomic_check('viewsAddMany 写入抛异常回滚且返回 false',
+		$ret === false && $dao->calls === array('begin', 'add:v1', 'rollback'));
+
+	$dao->reset();
+	$ret = $dao->viewsAddMany(array(array('name' => 'ok'), 'not-array'));
+	views_atomic_check('viewsAddMany 拒绝非数组元素并回滚',
+		$ret === false && $dao->calls === array('begin', 'add:ok', 'rollback'));
+}
+
+$dnsctl = (string) @file_get_contents($web . '/api/control/dns.ctl.php');
+views_atomic_check('sync_init 改调 viewsAddMany 单事务写入',
+	strpos($dnsctl, "daocall('views', 'viewsAddMany', array(\$views))") !== false
+	&& strpos($dnsctl, "daocall('views', 'viewsAdd', array(\$view))") === false);
+views_atomic_check('sync_init 将 json_decode 的 stdClass 线路转数组',
+	strpos($dnsctl, 'if (is_object($view))') !== false);
+
 /* 10. DnssyncAPI 接线：改调 viewsReplace，不残留非事务的 del/add 调用 */
 $dnssync = (string) @file_get_contents($web . '/framework/api/dnssync.api.php');
 views_atomic_check('dnssync.api.php 调用 viewsReplace',

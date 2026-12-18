@@ -185,57 +185,22 @@ while (($entry = readdir($dh)) !== false) {
     $crt_target = $docRoot . '/ssl.crt';
     $key_target = $docRoot . '/ssl.key';
 
-    // 先写临时文件再 rename：历史实现先 unlink 旧证书/私钥再写入，若写入失败
-    // （磁盘满 / 目录只读），站点会立刻变成「证书没了 / 私钥没了」而 HTTPS 中断，
-    // 且旧文件已不可恢复。临时文件写完整、权限设好后再原子替换。
-    $crt_tmp = $crt_target . '.tmp.' . getmypid();
-    $key_tmp = $key_target . '.tmp.' . getmypid();
-    if (false === @file_put_contents($crt_tmp, $certificate)
-        || false === @file_put_contents($key_tmp, $certificate_key)) {
-        @unlink($crt_tmp);
-        @unlink($key_tmp);
-        echo "[apply_all_acme_certs] skip {$domain}: write temp cert/key failed\n";
-        $notify_failures[] = "{$domain}: 写入证书临时文件失败（磁盘或权限）";
-        continue;
-    }
-
-    @chown($crt_tmp, intval($user['uid']));
-    @chgrp($crt_tmp, intval($user['gid']));
-    @chown($key_tmp, intval($user['uid']));
-    @chgrp($key_tmp, intval($user['gid']));
-    /* 证书私钥落在站点根目录下，必须与面板侧部署（vhost.api::setSystemFile 的 0600）
-     * 保持一致。此处若沿用 file_put_contents 的默认 0644（受 umask 影响），
-     * 每日续期都会把私钥重新变成同机其它站点用户可读，属于权限回退。 */
-    @chmod($crt_tmp, 0644);
-    @chmod($key_tmp, 0600);
-
     // 成对切换：证书与私钥必须同时生效。逐个 rename 时若第二次失败（磁盘 / 权限），
-    // 会留下「新私钥 + 旧证书」，TLS 握手直接失败直到下一次续期。先备份旧文件，
-    // 全部替换成功才清理备份；任一步失败立即恢复原证书对。
-    // 旧文件不存在（首次部署 / 文件被手工删除）时备份 rename 会失败，不能因此
-    // 判定整次替换失败，否则首次签发永远部署不上证书。
-    $crt_bak = $crt_target . '.bak.' . getmypid();
-    $key_bak = $key_target . '.bak.' . getmypid();
-    $have_crt = @rename($crt_target, $crt_bak);
-    $have_key = @rename($key_target, $key_bak);
-    $ok_crt = @rename($crt_tmp, $crt_target);
-    $ok_key = @rename($key_tmp, $key_target);
-    $swapped = $ok_crt && $ok_key;
-    if ($swapped) {
-        @unlink($crt_bak);
-        @unlink($key_bak);
-    } else {
-        @unlink($crt_target);
-        @unlink($key_target);
-        @unlink($crt_tmp);
-        @unlink($key_tmp);
-        if ($have_crt) {
-            @rename($crt_bak, $crt_target);
-        }
-        if ($have_key) {
-            @rename($key_bak, $key_target);
-        }
-        echo "[apply_all_acme_certs] skip {$domain}: replace cert/key failed\n";
+    // 会留下「新私钥 + 旧证书」，TLS 握手直接失败直到下一次续期。统一交给
+    // ep_replace_cert_pair()：随机临时名写满校验 + 随机备份旧文件对，任一步失败
+    // 立即恢复原证书对；旧文件不存在（首次部署）时直接放入新证书对。
+    // 临时文件归属通过回调 chown/chgrp 给站点用户；私钥权限固定 0600，
+    // 与面板侧部署（vhost.api::setSystemFile 的 0600）保持一致。
+    $pair_err = ep_replace_cert_pair($crt_target, $key_target, $certificate, $certificate_key, 0644, 0600,
+        function ($crt_tmp, $key_tmp) use ($user) {
+            @chown($crt_tmp, intval($user['uid']));
+            @chgrp($crt_tmp, intval($user['gid']));
+            @chown($key_tmp, intval($user['uid']));
+            @chgrp($key_tmp, intval($user['gid']));
+        });
+
+    if ($pair_err !== '') {
+        echo "[apply_all_acme_certs] skip {$domain}: replace cert/key failed ({$pair_err})\n";
         $notify_failures[] = "{$domain}: 替换证书/私钥失败（已回滚旧证书）";
         continue;
     }

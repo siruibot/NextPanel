@@ -358,14 +358,29 @@ class DnsControl extends Control
 		$info_b64 = base64_decode(ep_request_str('info', '', null, false));
 		$info = is_string($info_b64) ? (array) json_decode($info_b64) : array();
 		// views 缺失时原实现直接 count(null)（PHP 8 TypeError）且 $info['ip'] 未定义告警。
-		$views = isset($info['views']) ? (array) $info['views'] : array();
+		// json_decode 未带 true 时元素是 stdClass：统一转成数组后再校验/写库，
+		// 否则 is_array($view) 恒 false 会把合法同步数据全部误判为非法。
+		$views = array();
+
+		if (isset($info['views']) && is_array($info['views'])) {
+			foreach ($info['views'] as $view) {
+				if (is_object($view)) {
+					$view = (array) $view;
+				}
+
+				$views[] = $view;
+			}
+		}
 
 		if (0 < count($views)) {
 			/* 先整体校验再写库：name/key 会进入 named.conf 与 zone 路径，
 			 * 非法值落库后 bindInit 会永久失败；原实现还忽略了 viewsAdd
 			 * 的返回值，写库失败也照常返回 200。 */
 			foreach ($views as $view) {
-				$view = is_array($view) ? $view : array();
+				if (!is_array($view)) {
+					whm_return(500);
+				}
+
 				$vname = isset($view['name']) && is_string($view['name']) ? $view['name'] : '';
 				$vkey = isset($view['key']) && is_string($view['key']) ? $view['key'] : '';
 
@@ -374,12 +389,10 @@ class DnsControl extends Control
 				}
 			}
 
-			foreach ($views as $view) {
-				$view = (array) $view;
-
-				if (!daocall('views', 'viewsAdd', array($view))) {
-					whm_return(500);
-				}
+			/* 单事务批量写入：任一条失败整体回滚，避免只导入半套线路导致本机
+			 * named.conf 与主节点不一致。 */
+			if (!daocall('views', 'viewsAddMany', array($views))) {
+				whm_return(500);
 			}
 		}
 

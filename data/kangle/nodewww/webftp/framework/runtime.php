@@ -7,6 +7,8 @@ require_once __DIR__ . '/lib/pathguard.php';
 require_once __DIR__ . '/lib/urlguard.php';
 // MySQL 口令经 0600 option file 传递，避免进入 sh/客户端 argv。
 require_once __DIR__ . '/lib/mysqlcnf.php';
+// 证书/私钥成对原子替换（随机临时/备份名 + 失败恢复旧证书对）。
+require_once __DIR__ . '/lib/certpair.php';
 require_once __DIR__ . '/lib/httpclient.php';
 
 /**

@@ -185,6 +185,34 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 批量线路改单事务入库，证书/私钥成对替换统一随机备份名与失败回滚：
+  - DNS 批量线路原子写入（[views.dao.php](data/kangle/nodewww/webftp/framework/dao/views.dao.php)、
+    [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)）：
+    `sync_init()` 原逐条 `viewsAdd()` 自动提交，中途写库失败会留下半套线路，
+    `bindInit` 生成的 named.conf 与主节点不一致；且 `json_decode` 返回的线路元素是
+    stdClass，新增校验用 `is_array()` 会把合法同步数据全部误判为非法。现统一将
+    stdClass 转数组后先整体校验，再交给新增的 `ViewsDAO::viewsAddMany()` 单事务
+    批量写入：任一条失败/异常/非数组元素立即回滚全部并返回 false，事务无法开启时
+    拒绝执行。
+  - 证书成对替换收敛（[certpair.php](data/kangle/nodewww/webftp/framework/lib/certpair.php)、
+    [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)）：
+    新增零依赖 `ep_replace_cert_pair()` 统一 [acmessl.ctl.php](data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php)、
+    [cert.ctl.php](data/kangle/nodewww/webftp/api/control/cert.ctl.php)、
+    [ssl.ctl.php](data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php) 与
+    [apply_all_acme_certs.php](data/kangle/bin/apply_all_acme_certs.php) 的证书落盘：
+    临时/备份文件名由 pid-only 改为 pid + 随机串（避免 FPM worker pid 复用或并发
+    请求互相覆盖）；写满校验覆盖证书与私钥（修复续期脚本只判 false 漏掉短写）；
+    区分「旧文件不存在」与「备份失败」，旧文件存在但备份失败立即中止且不触碰目标，
+    切换任一步失败按备份逆序恢复旧证书对并清理临时文件；续期脚本通过回调保留
+    chown/chgrp 给站点用户的语义。
+  - 新增 [cert_pair_atomic_test.php](tests/php/cert_pair_atomic_test.php)（35 PASS）
+    动态覆盖首次部署、覆盖替换、权限 0600/0644、回调时机、目录缺失/私钥写入失败
+    清理与旧证书保留、无残留、四处接线与随机名/回滚静态断言；扩展
+    [dns_views_atomic_test.php](tests/php/dns_views_atomic_test.php)（26→43 PASS）
+    覆盖 viewsAddMany 成功/中途失败/提交失败/异常/事务不可用回滚。
+  - 回归：`make php-test` 1798 PASS、`kangle-test.sh` 1448 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 线路同步改单事务原子替换，面板证书/私钥成对回滚：
   - DNS 线路原子替换（[views.dao.php](data/kangle/nodewww/webftp/framework/dao/views.dao.php)、
     [dnssync.api.php](data/kangle/nodewww/webftp/framework/api/dnssync.api.php)）：

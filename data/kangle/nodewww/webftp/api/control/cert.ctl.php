@@ -1057,67 +1057,28 @@ class CertControl extends Control
 		change_to_user($vh['uid'], $vh['gid']);
 		$crt_target = $docRoot . '/ssl.crt';
 		$key_target = $docRoot . '/ssl.key';
-		/* 同目录临时文件 + rename：不再先 unlink 旧证书，写入失败时旧证书仍可用。 */
-		$crt_tmp = $crt_target . '.tmp.' . getmypid();
-		$key_tmp = $key_target . '.tmp.' . getmypid();
-
-		// 磁盘满时 file_put_contents 返回已写字节数而非 false，必须比对长度。
-		$written = @file_put_contents($crt_tmp, $certificate);
-
-		if ($written !== strlen($certificate)) {
-			@unlink($crt_tmp);
-			change_to_super();
-			return '写入 ssl.crt 失败（磁盘空间或目录权限）';
-		}
-
-		$written = @file_put_contents($key_tmp, $certificate_key);
-
-		if ($written !== strlen($certificate_key)) {
-			@unlink($crt_tmp);
-			@unlink($key_tmp);
-			change_to_super();
-			return '写入 ssl.key 失败（磁盘空间或目录权限）';
-		}
-		/* 私钥仅属主可读：默认 umask 下 0644 会让同机其它站点用户读到私钥。 */
-		@chmod($crt_tmp, 0644);
-
-		if (!@chmod($key_tmp, 0600)) {
-			@unlink($crt_tmp);
-			@unlink($key_tmp);
-			change_to_super();
-			return '设置 ssl.key 权限失败（私钥可能被其他用户读取）';
-		}
 
 		/* 成对切换：证书与私钥必须同时生效。逐个 rename 时若第二次失败（磁盘 / 权限），
-		 * 会留下「新证书 + 旧私钥」，TLS 握手直接失败直到下一次续期。先备份旧文件，
-		 * 全部替换成功才清理备份；任一步失败立即恢复原证书对。旧文件不存在（首次
-		 * 部署）时备份 rename 失败不算致命，否则首次签发会永远部署不上。 */
-		$crt_bak = $crt_target . '.bak.' . getmypid();
-		$key_bak = $key_target . '.bak.' . getmypid();
-		$have_crt = @rename($crt_target, $crt_bak);
-		$have_key = @rename($key_target, $key_bak);
-		$ok_crt = @rename($crt_tmp, $crt_target);
-		$ok_key = @rename($key_tmp, $key_target);
+		 * 会留下「新证书 + 旧私钥」，TLS 握手直接失败直到下一次续期。统一交给
+		 * ep_replace_cert_pair()：同目录随机临时名写入并校验长度/权限，先随机备份
+		 * 旧文件对，任一步失败立即恢复原证书对并清理临时/备份。 */
+		$pair_err = ep_replace_cert_pair($crt_target, $key_target, $certificate, $certificate_key);
 
-		if ($ok_crt && $ok_key) {
-			@unlink($crt_bak);
-			@unlink($key_bak);
-		}
-		else {
-			@unlink($crt_target);
-			@unlink($key_target);
-			@unlink($crt_tmp);
-			@unlink($key_tmp);
-
-			if ($have_crt) {
-				@rename($crt_bak, $crt_target);
-			}
-
-			if ($have_key) {
-				@rename($key_bak, $key_target);
-			}
-
+		if ($pair_err !== '') {
 			change_to_super();
+
+			if ($pair_err === 'write_crt') {
+				return '写入 ssl.crt 失败（磁盘空间或目录权限）';
+			}
+
+			if ($pair_err === 'write_key') {
+				return '写入 ssl.key 失败（磁盘空间或目录权限）';
+			}
+
+			if ($pair_err === 'chmod_key') {
+				return '设置 ssl.key 权限失败（私钥可能被其他用户读取）';
+			}
+
 			return '替换证书文件失败，请检查目录权限';
 		}
 

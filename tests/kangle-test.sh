@@ -988,7 +988,7 @@ $p2 = strpos($syncfn, "daocall('views', 'viewsReplace'");
 if ($p1 === false || $p2 === false || $p1 > $p2) $bad[] = 'order_sync';
 $initfn = ep_probe_extract($ctl, 'public function sync_init(');
 $c1 = strpos($initfn, 'ep_dns_view_name_valid($vname)');
-$c2 = strpos($initfn, "daocall('views', 'viewsAdd'");
+$c2 = strpos($initfn, "daocall('views', 'viewsAddMany'");
 if ($c1 === false || $c2 === false || $c1 > $c2) $bad[] = 'order_sync_init';
 if (strpos($bind, 'ep_dns_view_name_valid') === false || strpos($bind, 'ep_dns_view_key_valid') === false) $bad[] = 'bind_dedupe';
 if (strpos($viewsctl, 'ep_dns_view_name_valid') === false || strpos($viewsctl, 'ep_dns_view_key_valid') === false) $bad[] = 'viewsctl_dedupe';
@@ -3714,10 +3714,16 @@ has data/kangle/nodewww/webftp/framework/api/filemanager.api.php 'function sweep
   && has data/kangle/nodewww/webftp/framework/api/filemanager.api.php '$this->sweepChunkDirs($dir, $current)' \
   && ok "分片上传清理超期残留目录" || bad "分片上传残留目录永不回收"
 # ── 私钥文件权限：仅属主可读（写临时文件时收紧，再原子替换）──
-has data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php 'chmod($key_tmp, 0600)' && ok "ACME 私钥 0600" || bad "ACME 私钥权限未收紧"
-has data/kangle/nodewww/webftp/api/control/cert.ctl.php 'chmod($key_tmp, 0600)' && ok "证书上传私钥 0600" || bad "证书上传私钥权限未收紧"
+has data/kangle/nodewww/webftp/framework/lib/certpair.php 'chmod($key_tmp, intval($key_mode))' \
+  && has data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php 'ep_replace_cert_pair(' \
+  && ok "ACME 私钥 0600" || bad "ACME 私钥权限未收紧"
+has data/kangle/nodewww/webftp/framework/lib/certpair.php 'chmod($key_tmp, intval($key_mode))' \
+  && has data/kangle/nodewww/webftp/api/control/cert.ctl.php 'ep_replace_cert_pair(' \
+  && ok "证书上传私钥 0600" || bad "证书上传私钥权限未收紧"
 has data/kangle/nodewww/webftp/admin/control/security.ctl.php 'chmod($key_tmp, 0600)' && ok "面板私钥 0600" || bad "面板私钥权限未收紧"
-has data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php 'chmod($key_tmp, 0600)' && ok "站点 SSL 私钥 0600" || bad "站点 SSL 私钥权限未收紧"
+has data/kangle/nodewww/webftp/framework/lib/certpair.php 'chmod($key_tmp, intval($key_mode))' \
+  && has data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php 'ep_replace_cert_pair(' \
+  && ok "站点 SSL 私钥 0600" || bad "站点 SSL 私钥权限未收紧"
 has data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php '同时填写或同时留空' && ok "站点 SSL 拒绝半套证书" || bad "站点 SSL 允许只填证书或私钥"
 has data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php '仅在上传新证书时绑定默认文件名' && ok "空提交不再绑定不存在的证书文件" || bad "空提交仍把 ssl.crt/ssl.key 写入配置"
 has data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php '只有真正上传证书时才需要把域名绑定' && ok "清空证书不再新建域名证书绑定" || bad "清空证书仍会绑定已删除的 .crt/.key"
@@ -6134,11 +6140,13 @@ fi
 
 # 证书续期部署：私钥必须与面板侧一致保持 0600；且必须先写临时文件再 rename，
 # 避免旧实现「先 unlink 再写」在写入失败时把站点证书/私钥直接删掉导致 HTTPS 中断。
-grep -Fq 'chmod($key_tmp, 0600)' "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
+grep -Fq 'chmod($key_tmp, intval($key_mode))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq 'ep_replace_cert_pair($crt_target, $key_target, $certificate, $certificate_key, 0644, 0600' "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
+  && grep -Fq 'function ($crt_tmp, $key_tmp) use ($user)' "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
   && ok "acme 续期部署私钥权限 0600（临时文件）" \
   || bad "acme 续期部署未限制私钥权限"
-grep -Fq 'chmod($crt_tmp, 0644)' "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
-  && ok "acme 续期部署证书权限 0644（临时文件）" \
+grep -Fq 'chmod($crt_tmp, intval($crt_mode))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && ok "acme 续期部署证书权限 0644（共享成对替换）" \
   || bad "acme 续期部署未规范证书权限"
 grep -Fq 'replace cert/key failed' "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
   && ok "acme 续期部署按临时文件+rename 原子替换（失败保留旧证书）" \
@@ -6412,11 +6420,11 @@ grep -Fq '把已有的 443 原地升级为 443s' "$ROOT/data/kangle/bin/apply_al
 # 与 apply_all_acme_certs.php 已修的两处缺陷同源：第二次 rename 失败会留下
 # 不匹配证书对；80,443 会被追加成 80,443,443s。
 grep -Fq '任一步失败立即恢复原证书对' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
-  && grep -Fq '$crt_bak = $crt_target' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+  && grep -Fq 'ep_replace_cert_pair($crt_target, $key_target, $certificate, $certificate_key)' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
   && ok "后台申请证书成对替换，失败回滚旧证书对" \
   || bad "acmessl 仍逐个 rename，第二次失败会留下新证书+旧私钥"
 grep -Fq '任一步失败立即恢复原证书对' "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
-  && grep -Fq '$key_bak = $key_target' "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+  && grep -Fq 'ep_replace_cert_pair($crt_target, $key_target, $certificate, $certificate_key)' "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
   && ok "API 部署证书成对替换，失败回滚旧证书对" \
   || bad "cert.ctl 仍逐个 rename，第二次失败会留下新证书+旧私钥"
 grep -Fq '把已有的 443 原地升级为 443s' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
@@ -6425,7 +6433,7 @@ grep -Fq '把已有的 443 原地升级为 443s' "$ROOT/data/kangle/nodewww/webf
   || bad "acmessl/cert.ctl 仍把 80,443 追加成 80,443,443s"
 
 grep -Fq '成对原子写入证书与私钥' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
-  && grep -Fq '$crt_bak = $crt_file' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+  && grep -Fq 'ep_replace_cert_pair($crt_file, $key_file, $certificate, $certificate_key)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
   && ok "站点 SSL 证书改为临时文件 + 成对原子替换" \
   || bad "ssl.ctl 仍直接截断线上证书，失败会丢失旧证书"
 
@@ -6722,7 +6730,7 @@ grep -Fq '写入证书文件不完整' "$ROOT/data/kangle/nodewww/webftp/admin/c
   || bad "acmessl 证书短写仍按成功下发"
 
 grep -Fq '证书写入失败（目录权限或磁盘空间不足）' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
-  && grep -Fq '!== strlen($certificate_key)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+  && grep -Fq '$written !== strlen($certificate_key)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
   && ok "站点证书/私钥 fopen 或短写失败会清理残片" \
   || bad "站点证书 fopen 失败/短写仍提示保存成功"
 
@@ -7233,7 +7241,8 @@ grep -Fq 'chmod 失败时私钥仍保持' "$ROOT/data/kangle/nodewww/webftp/fram
   && ok "setSystemFile 校验私钥 chmod 结果" \
   || bad "setSystemFile 仍忽略 chmod 返回值"
 
-grep -Fq 'chmod 失败会保持默认 0644' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+grep -Fq "return 'chmod_key';" "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq '设置私钥权限失败（私钥可能被其他用户读取）' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
   && ok "站点证书保存校验私钥权限收紧" \
   || bad "ssl.ctl 仍忽略 chmod 0644 失败"
 
@@ -9676,8 +9685,9 @@ has data/kangle/nodewww/webftp/framework/runtime.php 'function ep_php_cli_binary
   && ok "计划任务 / shell 命令兼容 php74 与 php8 基座" \
   || bad "仍硬编码 /usr/bin/php74"
 has data/kangle/nodewww/webftp/admin/control/security.ctl.php 'rename($crt_tmp, $crtfile)' \
-  && has data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php 'rename($crt_tmp, $crt_target)' \
-  && has data/kangle/nodewww/webftp/api/control/cert.ctl.php 'rename($crt_tmp, $crt_target)' \
+  && has data/kangle/nodewww/webftp/framework/lib/certpair.php 'rename($crt_tmp, $crt_target)' \
+  && has data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php 'ep_replace_cert_pair(' \
+  && has data/kangle/nodewww/webftp/api/control/cert.ctl.php 'ep_replace_cert_pair(' \
   && ok "证书部署使用临时文件原子替换" \
   || bad "证书部署仍先删后写"
 has data/kangle/nodewww/webftp/framework/api/bind.api.php 'is_executable($bin)' \
@@ -11886,6 +11896,32 @@ grep -Fq '随机备份名' "$ROOT/data/kangle/nodewww/webftp/admin/control/secur
   && ! grep -Fq '证书替换失败，请检查目录权限' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
   && ok "面板证书与私钥成对切换，失败按备份逆序恢复原文件" \
   || bad "security.ctl ssl 仍可能新证书配旧私钥导致面板 TLS 中断"
+
+# ── 第 64 轮：DNS 批量线路单事务 + 证书/私钥成对替换统一随机名与回滚 ──
+grep -Fq 'public function viewsAddMany($views)' "$ROOT/data/kangle/nodewww/webftp/framework/dao/views.dao.php" \
+  && grep -Fq "daocall('views', 'viewsAddMany', array(\$views))" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ! grep -Fq "daocall('views', 'viewsAdd', array(\$view))" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && grep -Fq 'if (is_object($view))' "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ok "DNS sync_init 批量导入线路改单事务（不再逐条自动提交半套入库）" \
+  || bad "dns sync_init 仍逐条 viewsAdd 自动提交，失败会留下半套线路"
+grep -Fq 'random_int(1000, 999999)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq "return 'backup_crt';" "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq "return 'swap';" "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq '@rename($crt_bak, $crt_target)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq '@rename($key_bak, $key_target)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq "require_once __DIR__ . '/lib/certpair.php'" "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && ok "证书成对替换统一随机临时/备份名，备份失败中止且切换失败逆序恢复" \
+  || bad "证书成对替换仍用 pid-only 备份名或未处理备份失败/回滚"
+grep -Fq 'ep_replace_cert_pair(' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+  && grep -Fq 'ep_replace_cert_pair(' "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+  && grep -Fq 'ep_replace_cert_pair(' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+  && grep -Fq 'ep_replace_cert_pair(' "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
+  && ! grep -Fq ".bak.' . getmypid()" "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+  && ! grep -Fq ".bak.' . getmypid()" "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+  && ! grep -Fq ".bak.' . getmypid()" "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+  && ! grep -Fq ".bak.' . getmypid()" "$ROOT/data/kangle/bin/apply_all_acme_certs.php" \
+  && ok "面板/API/站点/续期脚本统一走成对替换（不再各自保留 pid-only 旧实现）" \
+  || bad "仍有证书部署入口未接入成对替换或残留 pid-only 备份名"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
