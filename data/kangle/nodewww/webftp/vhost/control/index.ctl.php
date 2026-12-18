@@ -69,6 +69,8 @@ class IndexControl extends Control
 		if (ep_request_str('op') === 'change') {
 			// 页面本身允许 GET 打开，但切换版本是写操作，必须走 POST。
 			$this->require_post();
+			// 写库 + 通知节点重载可能较慢，只读会话：先释放文件会话锁。
+			ep_session_release_lock();
 			// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 			$v = ep_request_str('v');
 			if(empty($v) || !array_key_exists($v, $versions))exit('参数错误');
@@ -270,6 +272,8 @@ class IndexControl extends Control
 	{
 		$this->require_post();
 		$vhost = getRole('vhost');
+		// 写库并通知节点重载可能较慢，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		apicall('vhost', 'changeSubtemplete', array('localhost', $vhost, filterParam(ep_request_str('subtemplete'))));
 		return $this->main();
 	}
@@ -296,6 +300,9 @@ class IndexControl extends Control
 		$vhost = getRole('vhost');
 		$user = ep_vhost_user($vhost);
 		$dbName = isset($user['db_name']) ? $user['db_name'] : '';
+		/* 授权/回收 phpMyAdmin 专用账号需连接 MySQL（慢动作），只读会话：
+		 * 先释放文件会话锁，避免阻塞同浏览器其它标签页的并发请求。 */
+		ep_session_release_lock();
 
 		$ssoConfig = '/vhs/kangle/nodewww/dbadmin_sso_config.php';
 		$ssoLib = '/vhs/kangle/nodewww/dbadmin_sso_lib.php';
@@ -410,6 +417,8 @@ class IndexControl extends Control
 	{
 		$this->require_post();
 		$vhost = getRole('vhost');
+		// 写库并可能触发节点同步，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$ftp_subdir = ep_request_str('ftp_subdir', '', null, false);
 
 		// 按路径段精确拒绝 '..'：strstr 子串匹配会误伤 .../..x 等合法目录名，

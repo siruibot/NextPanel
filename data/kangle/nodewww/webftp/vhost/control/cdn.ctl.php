@@ -153,38 +153,19 @@ class CdnControl extends Control
 		return $this->addTableFrom();
 	}
 
+	/**
+	 * IP/CIDR 合法性校验：复用 whitelist.api 的统一口径（IPv4/IPv6 +
+	 * prefix 范围），与 banip.ctl.php 的严格校验保持一致。旧实现用
+	 * is_numeric 逐段判断，会放行 1e9.2.3.4、999.1.1.1、1.2.3.4/+1 等
+	 * 非法值进入 kangle acl_src，导致规则静默失效或配置异常。
+	 */
 	private function checkIp($str)
 	{
-		$strs = explode('.', $str);
-		$count = count($strs);
-
-		if ($count != 4) {
+		if (!is_scalar($str)) {
 			return false;
 		}
 
-		$i = 0;
-
-		while ($i < $count - 1) {
-			if (!is_numeric($strs[$i])) {
-				return false;
-			}
-
-			++$i;
-		}
-
-		if (strpos($strs[3], '/')) {
-			$strr = explode('/', $strs[3]);
-			if (!is_numeric($strr[0]) || !is_numeric($strr[1])) {
-				return false;
-			}
-		}
-		else {
-			if (!is_numeric($strs[3])) {
-				return false;
-			}
-		}
-
-		return true;
+		return (bool) apicall('whitelist', 'validateIp', array(strval($str)));
 	}
 }
 

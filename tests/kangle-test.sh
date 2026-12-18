@@ -12236,6 +12236,40 @@ grep -Fq "php tests/php/remotestorage_path_guard_test.php" "$ROOT/Makefile" \
   && ok "remotestorage_path_guard_test 已注册到 Makefile 并覆盖路径/响应边界" \
   || bad "remotestorage_path_guard_test 未注册到 Makefile"
 
+
+# ── 第 82 轮：管理端 gzip 配置注入、CDN IP 校验与审计表探测快路径 ──
+ARESP="$ROOT/data/kangle/nodewww/webftp/admin/control/response.ctl.php"
+VRESP="$ROOT/data/kangle/nodewww/webftp/vhost/control/response.ctl.php"
+VCDN="$ROOT/data/kangle/nodewww/webftp/vhost/control/cdn.ctl.php"
+AUDITDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/audit.dao.php"
+grep -Fq "ep_strip_html_chars(filterParam(ep_request_str('gzip')))" "$ARESP" \
+  && grep -Fq "ep_strip_html_chars(filterParam(ep_request_str('gzip')))" "$VRESP" \
+  && ! grep -Fq 'gzip_input' "$ARESP" \
+  && ok "管理端 gzip 与用户端统一剥离引号/尖括号，阻断 kangle XML 属性注入" \
+  || bad "管理端 addGzip 仍原样写入 gzip 值，可闭合 acl_header 属性"
+grep -Fq "apicall('whitelist', 'validateIp'" "$VCDN" \
+  && ! grep -Fq 'is_numeric($strs' "$VCDN" \
+  && ! grep -Fq "explode('.', \$str)" "$VCDN" \
+  && ok "CDN 封禁 IP 复用 whitelist.validateIp 严格校验（拒绝指数/越界/带符号/越界前缀）" \
+  || bad "cdn.ctl checkIp 仍用宽松 is_numeric，非法 IP 可写入 acl_src"
+probe_line="$(grep -n "SELECT name FROM sqlite_master" "$AUDITDAO" | head -1 | cut -d: -f1)"
+ddl_line="$(grep -nF "'CREATE TABLE IF NOT EXISTS ' . \$t" "$AUDITDAO" | head -1 | cut -d: -f1)"
+[[ -n "$probe_line" && -n "$ddl_line" && "$probe_line" -lt "$ddl_line" ]] \
+  && grep -Fq 'fetchAll(PDO::FETCH_COLUMN' "$AUDITDAO" \
+  && ok "审计表 ensureTable 先做 sqlite_master 只读探测，结构齐全时跳过 4 条 DDL" \
+  || bad "audit.dao ensureTable 仍每请求无条件执行 CREATE TABLE/INDEX"
+grep -Fq "php tests/php/config_input_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP config_input_guard_test: PASS=" "$ROOT/tests/php/config_input_guard_test.php" \
+  && grep -Fq "php tests/php/audit_schema_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP audit_schema_test: PASS=" "$ROOT/tests/php/audit_schema_test.php" \
+  && ok "config_input_guard_test / audit_schema_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+grep -Fq "array('vhost/control/index.ctl.php', 'dbadmin'" "$ROOT/tests/php/polling_session_lock_test.php" \
+  && grep -Fq "array('vhost/control/shell.ctl.php', 'restoreweb'" "$ROOT/tests/php/polling_session_lock_test.php" \
+  && grep -Fq "array('admin/control/index.ctl.php', 'rebootSystem'" "$ROOT/tests/php/polling_session_lock_test.php" \
+  && ok "重型操作 dbadmin/php 切换/模板环境/备份恢复/改密/重启已纳入会话锁释放回归" \
+  || bad "本轮新增会话锁释放未纳入 polling_session_lock_test"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

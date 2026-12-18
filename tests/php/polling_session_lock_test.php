@@ -287,6 +287,18 @@ $cases = array(
 	array('admin/control/security.ctl.php', 'applyCdnPreset', "apicall('cdnpreset', 'apply'"),
 	array('admin/control/security.ctl.php', 'applyDnsPreset', "apicall('dnspreset', 'apply'"),
 	array('admin/control/security.ctl.php', 'applyFullPreset', "apicall('secpreset', 'applyAll'"),
+	array('vhost/control/index.ctl.php', 'dbadmin', 'ensurePmaSso'),
+	array('vhost/control/index.ctl.php', 'phpset', "apicall('vhost', 'updateInfo'"),
+	array('vhost/control/index.ctl.php', 'changeSubtemplete', "apicall('vhost', 'changeSubtemplete'"),
+	array('vhost/control/index.ctl.php', 'ftp', "daocall('vhost', 'updateFtp'"),
+	array('vhost/control/tplenv.ctl.php', 'setEnv', "apicall('tplenv', 'setEnv'"),
+	array('vhost/control/shell.ctl.php', 'mysqldumpout', '$this->whmshell('),
+	array('vhost/control/shell.ctl.php', 'remotemysqldumpin', '$this->whmshell('),
+	array('vhost/control/shell.ctl.php', 'mysqldumpin', '$this->whmshell('),
+	array('vhost/control/shell.ctl.php', 'bakupweb', '$this->whmshell('),
+	array('vhost/control/shell.ctl.php', 'restoreweb', '$this->whmshell('),
+	array('admin/control/session.ctl.php', 'changePassword', "apicall('nodes', 'changeAdminInfo'"),
+	array('admin/control/index.ctl.php', 'rebootSystem', "apicall('utils', 'reboot_system'"),
 );
 
 $pass = 0;

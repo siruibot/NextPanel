@@ -66,6 +66,39 @@ class AuditDAO extends DAO
 		$done = false;
 		$t = $this->_TABLE;
 
+		/* 低负载优化：每个请求首次写审计都会调用本方法（FPM 每个请求都是新
+		 * 进程上下文，进程内 static 标记只省同一请求内的重复调用）。原实现
+		 * 无条件执行 4 条 CREATE ... IF NOT EXISTS（表 + 3 索引），表结构
+		 * 稳定后全部是 no-op，却仍要解析 SQL 并检查 schema。先用一条只读
+		 * 查询确认表与 3 个索引均存在，齐全时直接放行；任一缺失再走幂等
+		 * 建表补齐。 */
+		$indexes = array('idx_audit_ts', 'idx_audit_actor', 'idx_audit_mod');
+		$wanted = array_merge(array($t), $indexes);
+
+		try {
+			$pdo = $this->connect();
+
+			if (is_object($pdo)) {
+				$marks = implode(',', array_fill(0, count($wanted), '?'));
+				$st = $pdo->prepare(
+					"SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN (" . $marks . ')'
+				);
+
+				if ($st !== false && $st->execute($wanted)) {
+					$found = $st->fetchAll(PDO::FETCH_COLUMN, 0);
+
+					if (is_array($found) && count(array_unique($found)) === count($wanted)) {
+						$done = true;
+						return $done;
+					}
+				}
+			}
+		}
+		catch (Exception $e) {
+		}
+		catch (Throwable $e) {
+		}
+
 		$sqls = array(
 			'CREATE TABLE IF NOT EXISTS ' . $t . ' (' .
 				'id INTEGER PRIMARY KEY AUTOINCREMENT,' .

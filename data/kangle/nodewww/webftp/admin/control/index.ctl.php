@@ -77,6 +77,8 @@ class IndexControl extends Control
 	public function rebootSystem()
 	{
 		$this->require_post();
+		// 重启主机可能长时间无响应，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		apicall('utils', 'reboot_system', array());
 	}
 

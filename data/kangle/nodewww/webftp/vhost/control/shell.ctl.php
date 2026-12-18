@@ -65,6 +65,8 @@ class ShellControl extends Control
 	public function mysqldumpout()
 	{
 		$this->require_post();
+		// 数据库导出/导入与站点备份/恢复为重型操作，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$passwd = $this->shellSafePassword(ep_request_str('passwd', '', null, false));
 
 		if ($passwd == '') {
@@ -88,6 +90,8 @@ class ShellControl extends Control
 	public function remotemysqldumpin()
 	{
 		$this->require_post();
+		// 数据库导出/导入与站点备份/恢复为重型操作，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$arr['rehost'] = filterParam(ep_request_str('rehost'));
 		$arr['reuser'] = filterParam(ep_request_str('reuser'));
 		$repasswd = $this->shellSafePassword(ep_request_str('repasswd', '', null, false));
@@ -124,6 +128,8 @@ class ShellControl extends Control
 	public function mysqldumpin()
 	{
 		$this->require_post();
+		// 数据库导出/导入与站点备份/恢复为重型操作，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$passwd = $this->shellSafePassword(isset($_REQUEST['passwd']) ? $_REQUEST['passwd'] : '');
 		// file 用于定位服务器上的备份包，按路径类型收敛（拒绝 '..'），
 		// 避免站点用户借用 .. 读取/导入站点目录之外的压缩包。
@@ -154,6 +160,8 @@ class ShellControl extends Control
 	public function bakupweb()
 	{
 		$this->require_post();
+		// 数据库导出/导入与站点备份/恢复为重型操作，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$backup_logs = ep_request_str('backup_logs');
 
 		if ($backup_logs) {
@@ -183,6 +191,8 @@ class ShellControl extends Control
 	public function restoreweb()
 	{
 		$this->require_post();
+		// 数据库导出/导入与站点备份/恢复为重型操作，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$attr['file'] = filterParam(ep_request_str('file'), 'dir');
 
 		if ($attr['file'] == '') {

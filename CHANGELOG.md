@@ -185,6 +185,49 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：管理端 gzip 配置注入、CDN 封禁 IP 严格校验、审计表探测快路径与重型动作会话锁补齐：
+  - [admin/control/response.ctl.php](data/kangle/nodewww/webftp/admin/control/response.ctl.php)：
+    `addGzip()` 原先将请求 gzip 值原样作为 `acl_header val` 下发，而 kangle 生成 XML
+    属性时不转义单引号/尖括号（vhost 端已用 `ep_strip_html_chars(filterParam(...))`
+    过滤，admin 端遗漏）：管理员/CSRF 侧可控值可闭合属性注入其它配置节点或破坏
+    `access.xml` 解析。现与用户端同口径剥离引号/尖括号/反斜杠/控制字符，空值或纯
+    危险字符直接拒绝且不再触碰 WHM，并移除无用的 `getRole('vhost')` 调用。
+  - [vhost/control/cdn.ctl.php](data/kangle/nodewww/webftp/vhost/control/cdn.ctl.php)：
+    `checkIp()` 原以 `is_numeric()` 逐段判定，放行 `1e9.2.3.4`、`999.1.1.1`、
+    `1.2.3.4/+1`、越界 CIDR 前缀（`/33`、`/129`）等非法值写入 kangle `acl_src`，
+    规则静默失效或配置异常；现复用
+    [whitelist.api.php](data/kangle/nodewww/webftp/framework/api/whitelist.api.php)
+    的 `validateIp()`（IPv4/IPv6 + 前缀范围，与 banip 端同一口径），非标量入参直接
+    拒绝。
+  - [audit.dao.php](data/kangle/nodewww/webftp/framework/dao/audit.dao.php)：
+    `ensureTable()` 每个触发审计的请求首次调用都会无条件执行 4 条
+    `CREATE TABLE/INDEX IF NOT EXISTS`（FPM 下进程内 static 标记每请求重置），表结构
+    稳定后全是 no-op 却仍要解析 SQL/检查 schema。现先以 1 条 `sqlite_master` 只读查询
+    确认表与 3 个索引齐全，齐全直接放行；任一缺失才回退原幂等 DDL 补齐。正常请求的
+    审计写入路径由 5 条语句降为 1 条 INSERT，降低高并发下 SQLite schema 检查与写锁
+    竞争，且索引缺失仍可自动修复。
+  - 会话锁补齐（流畅性 / 高并发）：用户端 `index::dbadmin`（MySQL 授权/回收）、
+    `index::phpset`（切换 PHP 版本）、`index::changeSubtemplete`、`index::ftp`、
+    `tplenv::setEnv`、`shell::mysqldumpout` / `remotemysqldumpin` / `mysqldumpin` /
+    `bakupweb` / `restoreweb`，管理端 `session::changePassword`（改 kangle 口令并写
+    本地配置）与 `index::rebootSystem` 在慢动作前统一 `ep_session_release_lock()`，
+    避免重型操作期间阻塞同浏览器其它标签页请求。
+  - 新增 [config_input_guard_test.php](tests/php/config_input_guard_test.php)（16 PASS）：
+    提取 runtime.php 真实 `ep_request_str/filterParam/ep_strip_html_chars` 与 admin
+    `addGzip` 方法体动态验证合法 Content-Type 保存、引号/尖括号剥离防属性注入、空值/
+    控制字符拒绝、写链失败反馈与会话锁顺序；动态覆盖 `cdn.checkIp` 合法 IPv4/IPv6/
+    CIDR 与指数/越界/带符号/前缀越界/注入字符/非标量拒绝，并断言源码接线与校验顺序。
+  - 新增 [audit_schema_test.php](tests/php/audit_schema_test.php)（8 PASS）：以带计数的
+    PDO 子进程验证空库首次 1 次探测 + 4 条 DDL 建表与索引完整、结构齐全的新进程仅 1 条
+    `sqlite_master` 探测且 0 条 DDL、正常 `add()` 整个请求仅 1 条 INSERT 且字段正确、
+    删除索引后能重新检测并补齐、源码探测位于 DDL 之前。
+  - 扩展 [polling_session_lock_test.php](tests/php/polling_session_lock_test.php)
+    （434→458 PASS）覆盖 12 个新增释放动作；[kangle-test.sh](tests/kangle-test.sh) 新增
+    第 82 轮 5 项静态断言。
+  - 回归：`make php-test` 70 个单测文件全部通过（新增 16+8 PASS、polling 458 PASS）、
+    `kangle-test.sh` 1502 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：远程存储路径归一化、WebDAV/S3 响应边界与越界删除防护：
   - [remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)：
     `RemoteStorage::fullPath()` 原先原样拼入 `..`：配置、文件名或远端响应带

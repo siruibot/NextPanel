@@ -37,6 +37,8 @@ class TplenvControl extends Control
 		$this->require_post();
 		$vhost = getRole('vhost');
 		$user = ep_vhost_user($vhost);
+		// 写库会触发节点同步（可能较慢），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// name 既作为环境变量键，又作为取值字段名；必须是标量字符串，
 		// 否则数组形式的 name 会造成「Illegal offset type」并把请求打挂。
 		$name = isset($_REQUEST['name']) && is_string($_REQUEST['name']) ? trim($_REQUEST['name']) : '';

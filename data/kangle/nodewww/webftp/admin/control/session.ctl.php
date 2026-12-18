@@ -58,6 +58,8 @@ class SessionControl extends Control
 	{
 		$this->require_post();
 		needRole('admin');
+		// 修改 kangle 管理口令并写本地配置可能较慢，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 
 		if ($GLOBALS['demo']) {
 			$this->_tpl->assign('msg', '密码不能修改');
