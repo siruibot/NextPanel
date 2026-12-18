@@ -702,6 +702,34 @@ function ep_backup_volume_size($raw, $default = 200)
 }
 
 /**
+ * 校验/归一化站点名（用于拼路径/文件名前的安全白名单）。
+ *
+ * 站点名会进入 /vhs/kangle/phpini/php-<name>.ini 等路径：与 whm_safe_vhost_name
+ * 同口径只允许字母数字开头、字母数字/._-，且禁止 `..` 穿越；非法返回空串。
+ *
+ * @param mixed $name
+ * @return string
+ */
+function ep_vhost_safe_name($name)
+{
+	if (!is_scalar($name)) {
+		return '';
+	}
+
+	$name = trim(strval($name));
+
+	if ($name === '' || strlen($name) > 64 || strpos($name, '..') !== false) {
+		return '';
+	}
+
+	if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]*$/', $name)) {
+		return '';
+	}
+
+	return $name;
+}
+
+/**
  * 归一化节点物理盘/站点根前缀（node_cfg.dev）。
  *
  * 该值会进入 kangle XML 属性（templete.xml）、Windows linxftp.conf 以及

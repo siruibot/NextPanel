@@ -676,12 +676,59 @@ class VhostAPI extends API
 
 	public function del($node, $name)
 	{
+		$name = is_scalar($name) ? strval($name) : '';
+
+		if ($name === '') {
+			return false;
+		}
+
 		$vhost = daocall('vhost', 'getVhost', array($name));
 		/* 站点行读取失败时 getVhost 返回 false，直接取 module/cron 下标在 PHP 8
 		 * 会告警；这里只据原值清理模块与计划任务，行缺失时本就无内容需清理。 */
 		$vhost = is_array($vhost) ? $vhost : array();
-		daocall('vhostinfo', 'delAllInfo', array($name));
-		daocall('vhost', 'delVhost', array($name));
+
+		/* 站点信息与站点行必须原子删除：原实现忽略两步 DAO 返回值，数据库异常时
+		 * 仍继续销毁 kangle 配置/phpini 并返回成功，留下「引擎已删、库仍在」的
+		 * 不一致站点（同名重建撞唯一键/无法管理）。单事务内完成，失败回滚中止。 */
+		$in_tx = false;
+
+		try {
+			$in_tx = (bool) daocall('vhost', 'begin', array());
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
+		}
+
+		$del_ok = true;
+
+		try {
+			if (daocall('vhostinfo', 'delAllInfo', array($name)) === false) {
+				$del_ok = false;
+			}
+
+			if ($del_ok && daocall('vhost', 'delVhost', array($name)) === false) {
+				$del_ok = false;
+			}
+
+			if ($in_tx && $del_ok && daocall('vhost', 'commit', array()) === false) {
+				$del_ok = false;
+			}
+		}
+		catch (Throwable $e) {
+			$del_ok = false;
+		}
+
+		if (!$del_ok) {
+			if ($in_tx) {
+				try {
+					daocall('vhost', 'rollback', array());
+				}
+				catch (Throwable $e) {
+				}
+			}
+
+			return false;
+		}
 
 		if (0 < daocall('manynode', 'getCount')) {
 			apicall('cdnPrimary', 'daemon_sync', array('-' . $name));
@@ -748,7 +795,13 @@ class VhostAPI extends API
 		}
 
 		if (!is_win()) {
-			@unlink('/vhs/kangle/phpini/php-'.$name.'.ini');
+			/* $name 可能来自 DA/API 直传：拼进文件路径前按站点名白名单收口，
+			 * 防止 `../../` 等字符让 root unlink 越出 phpini 目录。 */
+			$safe_name = ep_vhost_safe_name($name);
+
+			if ($safe_name !== '') {
+				@unlink('/vhs/kangle/phpini/php-'.$safe_name.'.ini');
+			}
 		}
 
 		return true;

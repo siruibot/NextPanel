@@ -12015,6 +12015,21 @@ grep -Fq 'if (is_link($path)) {' "$UTILSAPI" \
   && ok "模板缓存递归清理先判软链只删链接，不跟随进入外部目录" \
   || bad "delTempleteFile 仍可能跟随软链删除系统目录"
 
+# ── 第 71 轮：站点删除事务化 + phpini 清理路径白名单 ──
+VHAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php"
+grep -Fq "daocall('vhostinfo', 'delAllInfo', array(\$name)) === false" "$VHAPI" \
+  && grep -Fq "daocall('vhost', 'delVhost', array(\$name)) === false" "$VHAPI" \
+  && grep -Fq "daocall('vhost', 'commit', array()) === false" "$VHAPI" \
+  && grep -Fq "daocall('vhost', 'rollback', array())" "$VHAPI" \
+  && ok "站点信息与站点行删除同事务并检查写入结果，失败回滚不销毁引擎配置" \
+  || bad "vhost.del 仍忽略 DAO 删除结果，库删除失败时引擎已销毁形成不一致"
+grep -Fq 'function ep_vhost_safe_name(' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
+  && grep -Fq '$safe_name = ep_vhost_safe_name($name);' "$VHAPI" \
+  && grep -Fq "@unlink('/vhs/kangle/phpini/php-'.\$safe_name.'.ini');" "$VHAPI" \
+  && ! grep -Fq "@unlink('/vhs/kangle/phpini/php-'.\$name.'.ini');" "$VHAPI" \
+  && ok "删除 phpini 前校验站点名白名单（阻断 ../ 越界删除）" \
+  || bad "vhost.del 仍用未校验站点名拼 phpini 路径，可越界 unlink"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

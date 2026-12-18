@@ -185,6 +185,22 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：站点删除事务化并收敛 phpini 清理路径穿越：
+  - 站点删除一致性（[vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)）：
+    `del()` 原忽略 `delAllInfo` / `delVhost` 返回结果，数据库异常时仍继续销毁
+    kangle 配置、phpini 并返回成功，留下「引擎已删、库仍在」的不一致站点。
+    现两步删除放同一事务并校验提交结果，任一步失败回滚并中止，不触碰引擎侧。
+  - phpini 清理路径白名单（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、
+    [vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)）：
+    删除后 `unlink('/vhs/kangle/phpini/php-'.$name.'.ini')` 直接用 $name 拼路径；
+    DA/API 直传含 `../` 的站点名可让 root 越界删除 .ini 文件。新增
+    `ep_vhost_safe_name()`（字母数字开头、仅允许字母数字/._-、禁 `..`、≤64），
+    校验通过后才拼接删除。
+  - 新增 [vhost_delete_guard_test.php](tests/php/vhost_delete_guard_test.php)（8 PASS）
+    动态覆盖站点名白名单边界，并静态断言事务/回滚/白名单接线。
+  - 回归：`make php-test` 1911 PASS、`kangle-test.sh` 1464 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：模板缓存清理收敛 view_dir 路径穿越并拒绝跟随符号链接删除：
   - view_dir 路径穿越（[utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)、
     [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)）：
