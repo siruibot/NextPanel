@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：站点上传原子落盘防原文件截断，XML 解析统一禁外部实体/网络访问：
+  - 站点上传落盘（[webftp.lib.php](data/kangle/nodewww/webftp/framework/lib/webftp.lib.php)）：
+    `my_copy_upfile()` 原直接 `fopen($dest,'wb')` 先截断旧文件再拷贝，磁盘满/配额
+    超限/进程中断会让旧文件只剩半截（虽已按字节判失败，但破坏已发生）。现改为
+    同目录随机临时文件（`tempnam($dir, '.epup')`）逐块写满校验 + `fclose` 落盘结果
+    判定，通过 `realpath(dirname)` 防止 `tempnam` 回退 `/tmp` 跨文件系统误写，
+    成功保留原文件权限后原子 `rename`；任何失败仅删除临时文件，原目标保持完整。
+  - XML 解析加固（[whmdom.lib.php](data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php)、
+    [webapp.api.php](data/kangle/nodewww/webftp/framework/api/webapp.api.php)、
+    [remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)）：
+    节点 WHM/应用商店元数据 DOM 解析加 `LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING`，
+    远程存储（WebDAV/S3 列表与 PROPFIND）4 处 SimpleXML 解析统一加 `LIBXML_NONET`，
+    禁止外部 DTD/实体触发的网络请求（XXE/SSRF 纵深防御），并避免畸形 XML 警告污染输出。
+  - 新增 [webftp_upload_atomic_test.php](tests/php/webftp_upload_atomic_test.php)（10 PASS）
+    覆盖大文件完整拷贝、权限保留、无临时文件残留、rename 失败与目录缺失回退拒绝、空文件覆盖。
+  - 回归：`make php-test` 1720 PASS、`kangle-test.sh` 1443 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：收敛 SMTP 应答读取边界，防止恶意/异常邮件服务器拖死通知 worker：
   - [notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php) 的
     `smtpReadLine()` 原 `while (!feof($fp))` 会把服务器返回的 `250-...` 续行无限

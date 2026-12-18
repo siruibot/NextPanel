@@ -135,7 +135,9 @@ class WhmdomClient
 
 		$whm = new DOMDocument();
 
-		if (!$whm->loadXML($msg)) {
+		/* LIBXML_NONET：禁止解析外部 DTD/实体时发起任何网络请求（XXE/SSRF 纵深防御），
+		 * 同时关闭 libxml 警告避免畸形响应污染面板日志与输出。 */
+		if (!$whm->loadXML($msg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
 			$this->err_msg = 'cann\'t parse whm xml';
 			return false;
 		}

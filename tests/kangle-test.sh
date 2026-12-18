@@ -11859,6 +11859,18 @@ grep -Fq 'function php_valid_version_name' "$ROOT/data/kangle/nodewww/webftp/mod
   && ok "PHP 模块版本名/站点名白名单化（tpl_ 路径与 per-site ini 不被穿越/注入）" \
   || bad "PHP 模块仍把未校验版本/站点名拼进 tpl_ 与 per-site ini 路径"
 
+# ── 第 62 轮：站点上传原子落盘 + XML 解析禁网络/外部实体 ──
+grep -Fq "tempnam(\$dir, '.epup')" "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && grep -Fq 'if (!@rename($tmp, $dest))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && grep -Fq '$tmp_dir !== $real_dir' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && ok "站点上传改同目录临时文件 + 写满校验 + 原子 rename（失败保留旧文件）" \
+  || bad "站点上传仍直接截断目标文件，磁盘满/中断会破坏原文件"
+grep -Fq 'LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
+  && grep -Fq 'LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING' "$ROOT/data/kangle/nodewww/webftp/framework/api/webapp.api.php" \
+  && [ "$(grep -c "simplexml_load_string(.*LIBXML_NONET" "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php")" -ge 4 ] \
+  && ok "节点/商店/对象存储 XML 解析统一 LIBXML_NONET（禁止外部实体/DTD 网络请求）" \
+  || bad "仍有 XML 解析未限制外部实体/网络访问"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

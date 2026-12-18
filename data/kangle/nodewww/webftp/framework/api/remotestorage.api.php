@@ -1597,7 +1597,7 @@ class WebdavStorage extends RemoteStorage
 			$body = substr($body, 3);
 		}
 
-		$xml = @simplexml_load_string($body);
+		$xml = @simplexml_load_string($body, 'SimpleXMLElement', LIBXML_NONET);
 
 		if ($xml === false) {
 			// 部分 WebDAV 实现 PROPFIND 返回的不是 DAV XML，而是带路径的
@@ -1699,7 +1699,7 @@ class WebdavStorage extends RemoteStorage
 		}
 
 		if ($ret['code'] == 207) {
-			$xml = @simplexml_load_string($ret['body']);
+			$xml = @simplexml_load_string($ret['body'], 'SimpleXMLElement', LIBXML_NONET);
 
 			if ($xml === false) {
 				$this->error = 'WebDAV 目录内容无法解析';
@@ -2166,7 +2166,7 @@ class S3Storage extends RemoteStorage
 			return $this->failure($ret['code']);
 		}
 
-		$xml = @simplexml_load_string($ret['body']);
+		$xml = @simplexml_load_string($ret['body'], 'SimpleXMLElement', LIBXML_NONET);
 
 		if ($xml === false) {
 			$this->error = 'S3 返回内容无法解析';
@@ -2230,7 +2230,7 @@ class S3Storage extends RemoteStorage
 				return $this->failure($ret['code']);
 			}
 
-			$xml = @simplexml_load_string($ret['body']);
+			$xml = @simplexml_load_string($ret['body'], 'SimpleXMLElement', LIBXML_NONET);
 
 			if ($xml === false) {
 				$this->error = 'S3 返回内容无法解析';

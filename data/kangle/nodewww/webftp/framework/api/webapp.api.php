@@ -108,7 +108,9 @@ class WebappAPI extends API
 
 		$whm = new DOMDocument();
 
-		if (!$whm->loadXML($msg)) {
+		/* LIBXML_NONET：远端元数据 XML 禁止加载外部 DTD/实体网络资源；
+		 * 关闭 libxml 警告避免恶意响应污染 JSON/HTML 输出。 */
+		if (!$whm->loadXML($msg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) {
 			$this->err_msg = 'cann\'t parse whm xml';
 			return false;
 		}

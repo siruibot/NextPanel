@@ -702,9 +702,31 @@ function my_copy_upfile($src, $dest)
 		return false;
 	}
 
-	$fp2 = fopen($dest, 'wb');
+	/* 可靠性：原实现直接 fopen($dest,'wb') 截断目标再拷贝，磁盘满/配额超限/
+	 * 进程中断时旧文件已被清空，只剩半截内容（虽然后来改成按字节判定失败，但
+	 * 破坏已发生）。改为同目录随机临时文件写满校验后再原子 rename：
+	 *   - 失败只删临时文件，原目标文件保持完整可用；
+	 *   - tempnam 在站点目录不可写时可能回退到 /tmp，校验 realpath(dirname)
+	 *     与目标目录一致，避免跨文件系统 rename 失败或把内容写到别处；
+	 *   - 临时文件为 0600，成功后恢复原文件权限（新文件默认 0644）。 */
+	$dir = dirname($dest);
+	$tmp = @tempnam($dir, '.epup');
+	$tmp_dir = $tmp !== false ? realpath(dirname($tmp)) : false;
+	$real_dir = realpath($dir);
+
+	if ($tmp === false || $tmp_dir === false || $real_dir === false || $tmp_dir !== $real_dir) {
+		if ($tmp !== false) {
+			@unlink($tmp);
+		}
+
+		fclose($fp);
+		return false;
+	}
+
+	$fp2 = @fopen($tmp, 'wb');
 
 	if (!$fp2) {
+		@unlink($tmp);
 		fclose($fp);
 		return false;
 	}
@@ -734,9 +756,23 @@ function my_copy_upfile($src, $dest)
 		}
 	}
 
-	fclose($fp2);
+	$closed = fclose($fp2);
 	fclose($fp);
-	return $ok;
+
+	if (!$ok || !$closed) {
+		@unlink($tmp);
+		return false;
+	}
+
+	$mode = @fileperms($dest);
+	@chmod($tmp, $mode !== false ? ($mode & 0777) : 0644);
+
+	if (!@rename($tmp, $dest)) {
+		@unlink($tmp);
+		return false;
+	}
+
+	return true;
 }
 
 /* runtime.php 已定义 S_IFDIR；本文件可由 filemanager.api 单独加载，保留
