@@ -285,8 +285,10 @@ class NodesControl extends Control
 			'view_dir' => ep_request_str('view_dir'),
 			'domain_note' => ep_request_str('domain_note', '', null, false),
 			'footer' => ep_request_str('footer', '', null, false),
-			'ftp_port' => ep_request_str('ftp_port'),
-			'ftp_pasv_port' => ep_request_str('ftp_pasv_port'),
+			/* 这两个值会拼进 /etc/init.d/pureftpd 启动脚本：统一归一化为数字端口
+			 * 与 "min:max" 范围，阻断换行/分号/命令替换注入 root 脚本。 */
+			'ftp_port' => strval(ep_ftp_normalize_port(ep_request_str('ftp_port'), 21)),
+			'ftp_pasv_port' => ep_ftp_normalize_pasv_range(ep_request_str('ftp_pasv_port')),
 			'no_del_data' => intval(ep_request_str('no_del_data')),
 			'webalizer' => ep_request_str('webalizer', '', null, false),
 			'vhost_domain' => ep_request_str('vhost_domain'),

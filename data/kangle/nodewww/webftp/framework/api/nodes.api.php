@@ -398,16 +398,26 @@ class NodesAPI extends API
 				$cfg_ok = false;
 			}
 
+			/* ftp_port / ftp_pasv_port 会拼进 pureftpd 启动脚本与 linxftp.conf：
+			 * 先归一化为合法数字端口/范围（历史脏数据与手工改库同样适用），
+			 * 非法值不写入，阻断换行与 shell/config 元字符注入。 */
+			$ftp_port_raw = isset($setting['ftp_port']) && is_scalar($setting['ftp_port'])
+				? trim(strval($setting['ftp_port'])) : '';
+			$ftp_port_safe = $ftp_port_raw !== '' ? ep_ftp_normalize_port($ftp_port_raw, 21) : 0;
+			$ftp_pasv_safe = ep_ftp_normalize_pasv_range(
+				isset($setting['ftp_pasv_port']) ? $setting['ftp_pasv_port'] : ''
+			);
+
 			if (is_win()) {
 				//@unlink($GLOBALS['safe_dir'] . '../ext/dbadmin.xml');
 				$ftp_configs = '';
 
-				if ($setting['ftp_pasv_port']) {
-					$ftp_configs .= 'pasv_port ' . $setting['ftp_pasv_port'] . "\r\n";
+				if ($ftp_pasv_safe !== '') {
+					$ftp_configs .= 'pasv_port ' . $ftp_pasv_safe . "\r\n";
 				}
 
-				if ($setting['ftp_port']) {
-					$ftp_configs .= 'port ' . $setting['ftp_port'] . "\r\n";
+				if ($ftp_port_safe > 0) {
+					$ftp_configs .= 'port ' . $ftp_port_safe . "\r\n";
 				}
 
 				$tpl->assign('ftp_configs', $ftp_configs);
@@ -423,12 +433,12 @@ class NodesAPI extends API
 			}
 			else {
 				$ftp_configs = '';
-				if ($setting['ftp_pasv_port']) {
-					$ftp_configs .= ' --passiveportrange ' . $setting['ftp_pasv_port'];
+				if ($ftp_pasv_safe !== '') {
+					$ftp_configs .= ' --passiveportrange ' . $ftp_pasv_safe;
 				}
 
-				if ($setting['ftp_port']) {
-					$ftp_configs .= ' --bind *,' . $setting['ftp_port'];
+				if ($ftp_port_safe > 0) {
+					$ftp_configs .= ' --bind *,' . $ftp_port_safe;
 				}
 
 				$tpl->assign('ftp_configs', $ftp_configs);

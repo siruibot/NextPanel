@@ -1484,7 +1484,8 @@ class BackupAPI extends API
 			$cmd[] = '-ssw';
 		}
 
-		$cmd[] = '-v' . $this->setting['volumn_size'] . 'm';
+		// 历史库/脏数据可能含 shell 元字符：拼进命令前统一归一化为纯数字。
+		$cmd[] = '-v' . ep_backup_volume_size(isset($this->setting['volumn_size']) ? $this->setting['volumn_size'] : '') . 'm';
 		return $cmd;
 	}
 
@@ -1515,7 +1516,7 @@ class BackupAPI extends API
 			$cmd .= ' -ssw';
 		}
 
-		$cmd .= ' -v' . $this->setting['volumn_size'] . 'm ';
+		$cmd .= ' -v' . ep_backup_volume_size(isset($this->setting['volumn_size']) ? $this->setting['volumn_size'] : '') . 'm ';
 		return $cmd;
 	}
 
@@ -1544,7 +1545,7 @@ class BackupAPI extends API
 			$cmd .= ' -ssw';
 		}
 
-		$cmd .= ' -v' . $this->setting['volumn_size'] . 'm ';
+		$cmd .= ' -v' . ep_backup_volume_size(isset($this->setting['volumn_size']) ? $this->setting['volumn_size'] : '') . 'm ';
 		return $cmd;
 	}
 

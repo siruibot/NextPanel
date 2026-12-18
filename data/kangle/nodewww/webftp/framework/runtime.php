@@ -619,6 +619,89 @@ function ep_ftp_normalize_port($port, $default = 21)
 }
 
 /**
+ * 归一化 FTP 被动端口范围（"min:max" 或单端口），用于生成 pureftpd 启动脚本。
+ *
+ * 该值会拼进 /etc/init.d/pureftpd 的命令行；原实现直接取 setting 原文，
+ * 换行或 `;`/`$()` 等元字符可注入 root 启动脚本。这里只允许数字与可选冒号，
+ * 并校验两端都在 1..65535 且 min<=max；非法值返回 $default（默认空串=不写入）。
+ *
+ * @param mixed  $raw
+ * @param string $default
+ * @return string
+ */
+function ep_ftp_normalize_pasv_range($raw, $default = '')
+{
+	if (!is_scalar($raw)) {
+		return $default;
+	}
+
+	$raw = trim(strval($raw));
+
+	if ($raw === '') {
+		return $default;
+	}
+
+	if (!preg_match('/^([0-9]{1,5})(?::([0-9]{1,5}))?$/', $raw, $m)) {
+		return $default;
+	}
+
+	$min = intval($m[1]);
+
+	if ($min < 1 || $min > 65535) {
+		return $default;
+	}
+
+	if (isset($m[2]) && $m[2] !== '') {
+		$max = intval($m[2]);
+
+		if ($max < 1 || $max > 65535 || $max < $min) {
+			return $default;
+		}
+
+		return $min . ':' . $max;
+	}
+
+	return strval($min);
+}
+
+/**
+ * 归一化备份分卷大小（MB）。
+ *
+ * 该值拼进 7z 命令行 `-v<N>m`；原实现直接取 setting 原文，后台表单可被
+ * 注入 `200;id` 之类的 shell 片段。只接受 1..102400 的纯数字，非法回落 200。
+ *
+ * @param mixed $raw
+ * @param int   $default
+ * @return string
+ */
+function ep_backup_volume_size($raw, $default = 200)
+{
+	$default = intval($default);
+
+	if ($default < 1 || $default > 102400) {
+		$default = 200;
+	}
+
+	if (!is_scalar($raw)) {
+		return strval($default);
+	}
+
+	$raw = trim(strval($raw));
+
+	if (!preg_match('/^[1-9][0-9]{0,5}$/', $raw)) {
+		return strval($default);
+	}
+
+	$value = intval($raw);
+
+	if ($value < 1 || $value > 102400) {
+		return strval($default);
+	}
+
+	return strval($value);
+}
+
+/**
  * 判断 FTP 连接句柄是否仍有效。
  *
  * 兼容 PHP 7.4 的 resource 与 PHP 8.1+ 的 FTP\Connection 对象：只检查

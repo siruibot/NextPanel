@@ -185,6 +185,35 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：备份分卷/FTP 端口设置注入收敛，修复站点端口绑定缺少返回值/非事务：
+  - 备份分卷大小（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、
+    [backup.ctl.php](data/kangle/nodewww/webftp/admin/control/backup.ctl.php)、
+    [backup.api.php](data/kangle/nodewww/webftp/framework/api/backup.api.php)）：
+    原 `volumn_size` 保存时原样入库，并在 `get7zcmd()` / `get7zChCmd()` /
+    `get7zcmdArray()` 直接拼进 `-v<N>m` shell 命令，后台表单值含 `;`/`$()`/换行
+    即可注入 root 执行的备份命令。新增 `ep_backup_volume_size()` 只放行
+    1..102400 纯数字（非法回落 200），保存入口与三处 7z 命令统一归一化。
+  - FTP 端口/被动范围（[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、
+    [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)、
+    [nodes.api.php](data/kangle/nodewww/webftp/framework/api/nodes.api.php)）：
+    `ftp_port` / `ftp_pasv_port` 原先原样拼接进 `/etc/init.d/pureftpd` 启动脚本
+    （`--bind *,...` / `--passiveportrange ...`）与 Windows `linxftp.conf`，
+    换行/分号/命令替换可注入 root 启动脚本。新增 `ep_ftp_normalize_pasv_range()`
+    （仅允许 `min[:max]` 且两端 1..65535、min<=max），保存入口用
+    `ep_ftp_normalize_port()` + 范围归一化，脚本生成前对历史脏数据再次归一化。
+  - 站点端口绑定（[vhostinfo.dao.php](data/kangle/nodewww/webftp/framework/dao/vhostinfo.dao.php)）：
+    `addBind()` 原先先删旧绑定再逐条 `addInfo()` 自动提交且**没有返回值**，
+    中途失败留下缺失/半套端口绑定；`cdnSlave` 的
+    `if (!daocall('vhostinfo','addBind',...))` 因恒收 null 恒判失败，同步完后
+    又回滚删除整个站点信息。现删除+重建纳入单事务，任一步失败回滚并返回
+    false；事务不可用时按真实写入结果返回 bool。
+  - 新增 [backup_ftp_guard_test.php](tests/php/backup_ftp_guard_test.php)（25 PASS）
+    与 [vhostinfo_addbind_test.php](tests/php/vhostinfo_addbind_test.php)（17 PASS）
+    动态覆盖归一化边界/注入载荷、addBind 事务成功/失败/回滚/事务不可用回落与
+    调用方接线。
+  - 回归：`make php-test` 1840 PASS、`kangle-test.sh` 1451 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 批量线路改单事务入库，证书/私钥成对替换统一随机备份名与失败回滚：
   - DNS 批量线路原子写入（[views.dao.php](data/kangle/nodewww/webftp/framework/dao/views.dao.php)、
     [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)）：

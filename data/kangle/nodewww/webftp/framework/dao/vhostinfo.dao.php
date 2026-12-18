@@ -124,12 +124,23 @@ class VhostinfoDAO extends DAO
 		return $this->delData($this->getFieldValue2('vhost', $vhost));
 	}
 
+	/**
+	 * 重建站点独立 IP/端口绑定（vhost_info type=7）。
+	 *
+	 * 原实现先删旧绑定再逐条 addInfo 自动提交，且没有任何返回值：中途写库失败
+	 * 会留下缺失/半套端口绑定，cdnSlave 等调用方 `if (!daocall(...))` 更是永远
+	 * 收到 null 被误判失败（同步完又回滚删除整个站点信息）。这里把删除+重建放入
+	 * 单事务，任一步失败回滚并返回 false；事务不可用时退回逐条执行但仍按真实
+	 * 写入结果返回 bool。
+	 *
+	 * @return bool
+	 */
 	public function addBind($vhost, $ip, $port)
 	{
-		$ip = trim($ip);
-		$port = trim($port);
-		$this->delData($this->getFieldValue2('vhost', $vhost) . ' AND ' . $this->getFieldValue2('type', 7));
+		$ip = trim(strval($ip));
+		$port = trim(strval($port));
 		$binds = array();
+
 		if ($port != '' || $ip != '') {
 			if ($port != '') {
 				$ports = explode(',', $port);
@@ -144,14 +155,61 @@ class VhostinfoDAO extends DAO
 				}
 
 				foreach ($ports as $p) {
-					$binds[] = '!' . $ip . ':' . trim($p);
+					$p = trim($p);
+
+					if ($p === '') {
+						continue;
+					}
+
+					$binds[] = '!' . $ip . ':' . $p;
+				}
+			}
+		}
+
+		$in_tx = false;
+
+		try {
+			$in_tx = (bool) $this->begin();
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
+		}
+
+		$ok = true;
+
+		try {
+			if ($this->delData($this->getFieldValue2('vhost', $vhost) . ' AND ' . $this->getFieldValue2('type', 7)) === false) {
+				$ok = false;
+			}
+
+			if ($ok) {
+				foreach ($binds as $bind) {
+					if ($this->addInfo($vhost, $bind, 7, '') === false) {
+						$ok = false;
+						break;
+					}
 				}
 			}
 
-			foreach ($binds as $bind) {
-				$this->addInfo($vhost, $bind, 7, '');
+			if ($in_tx && $ok) {
+				if ($this->commit() === false) {
+					$ok = false;
+				}
 			}
 		}
+		catch (Throwable $e) {
+			$ok = false;
+		}
+
+		if ($in_tx && !$ok) {
+			try {
+				$this->rollback();
+			}
+			catch (Throwable $e) {
+			}
+		}
+
+		return $ok;
 	}
 
 	public function delInfo($vhost, $name, $type, $value)

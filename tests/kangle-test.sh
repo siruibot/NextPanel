@@ -11923,6 +11923,25 @@ grep -Fq 'ep_replace_cert_pair(' "$ROOT/data/kangle/nodewww/webftp/admin/control
   && ok "面板/API/站点/续期脚本统一走成对替换（不再各自保留 pid-only 旧实现）" \
   || bad "仍有证书部署入口未接入成对替换或残留 pid-only 备份名"
 
+# ── 第 65 轮：备份分卷/FTP 端口注入收敛 + 站点端口绑定事务化 ──
+grep -Fq "ep_backup_volume_size(ep_request_str('volumn_size'))" "$ROOT/data/kangle/nodewww/webftp/admin/control/backup.ctl.php" \
+  && [ "$(grep -c 'ep_backup_volume_size(' "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php")" -ge 3 ] \
+  && ! grep -Fq "' -v' . \$this->setting['volumn_size']" "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php" \
+  && ok "备份分卷大小保存与 7z 命令统一纯数字归一化（阻断 shell 注入）" \
+  || bad "备份 volumn_size 仍原样拼进 7z shell 命令"
+grep -Fq "ep_ftp_normalize_port(ep_request_str('ftp_port'), 21)" "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && grep -Fq "ep_ftp_normalize_pasv_range(ep_request_str('ftp_pasv_port'))" "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && grep -Fq 'ep_ftp_normalize_port($ftp_port_raw, 21)' "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" \
+  && grep -Fq 'ep_ftp_normalize_pasv_range(' "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" \
+  && ! grep -Fq "' --bind *,' . \$setting['ftp_port']" "$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php" \
+  && ok "FTP 端口/被动范围保存与 pureftpd 脚本生成均归一化（阻断启动脚本注入）" \
+  || bad "FTP 端口仍原样写入 /etc/init.d/pureftpd 启动脚本"
+grep -Fq 'public function addBind($vhost, $ip, $port)' "$ROOT/data/kangle/nodewww/webftp/framework/dao/vhostinfo.dao.php" \
+  && grep -Fq 'return $ok;' "$ROOT/data/kangle/nodewww/webftp/framework/dao/vhostinfo.dao.php" \
+  && grep -Fq 'if (!daocall('"'"'vhostinfo'"'"', '"'"'addBind'"'"', array($vh_name, '"'"''"'"', intval($arr['"'"'port'"'"'])))) {' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php" \
+  && ok "站点端口绑定重建改单事务并返回 bool（修复 cdnSlave 恒判端口写入失败）" \
+  || bad "vhostinfo addBind 仍无返回值/非事务，cdnSlave 同步端口站点必失败"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

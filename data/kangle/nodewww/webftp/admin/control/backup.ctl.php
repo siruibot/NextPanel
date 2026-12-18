@@ -220,7 +220,8 @@ class BackupControl extends control
 			'ftp_passwd' => $ftp_passwd_val,
 			'backup_all_date' => intval(ep_request_str('backup_all_date')),
 			'backup_date' => intval(ep_request_str('backup_date')),
-			'volumn_size' => ep_request_str('volumn_size') ?: '200',
+			/* 该值会拼进 7z 命令行 `-v<N>m`：必须收敛为纯数字，阻断 shell 注入。 */
+			'volumn_size' => ep_backup_volume_size(ep_request_str('volumn_size')),
 			'backup_save_place' => ep_request_str('backup_save_place') ?: 'l',
 			'backup_lowrun' => intval(ep_request_str('backup_lowrun')),
 			'backup_mysql_single' => intval(ep_request_str('backup_mysql_single')),
