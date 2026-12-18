@@ -31,6 +31,56 @@ class RecordsDAO extends DAO
 	}
 
 	/**
+	 * 插入解析记录并返回新行 id（写 zone 失败时用于回滚删除）。
+	 * @param array $arr
+	 * @return int|false
+	 */
+	public function recordAddGetId($arr)
+	{
+		$arr['change_date'] = time();
+
+		if (!$this->insert($arr, 'replace')) {
+			return false;
+		}
+
+		$id = intval($this->getPdo()->lastInsertId());
+		return $id > 0 ? $id : false;
+	}
+
+	/**
+	 * 恢复被删除的解析记录（保留原 id，zone 重写失败回滚用）。
+	 * 字段固定白名单取值并通过 getFieldValue 转义，避免拼接注入。
+	 * @param array $row
+	 * @return bool
+	 */
+	public function recordRestore($row)
+	{
+		if (!is_array($row) || empty($row['domain'])) {
+			return false;
+		}
+
+		$fields = array('id', 'domain', 'name', 'type', 'value', 'view', 'ttl', 'status', 'prio', 'change_date');
+		$cols = array();
+		$vals = array();
+
+		foreach ($fields as $f) {
+			if (!array_key_exists($f, $row)) {
+				continue;
+			}
+
+			$cols[] = '`' . $f . '`';
+			$vals[] = $this->getFieldValue($f, $row[$f]);
+		}
+
+		if (empty($cols)) {
+			return false;
+		}
+
+		$sql = 'REPLACE INTO ' . $this->_TABLE . ' (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ')';
+		return $this->executex($sql) !== false;
+	}
+
+	/**
 	 * @param array $arr
 	 */
 	public function recordDel($arr = array())

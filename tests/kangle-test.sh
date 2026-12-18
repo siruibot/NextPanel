@@ -12036,6 +12036,21 @@ grep -Fq "CREATE INDEX IF NOT EXISTS [idx_records_domain_view] ON [records] ([do
   && ok "DNS records(domain,view) 与 domains(server) 幂等补索引（避免解析记录全表扫描）" \
   || bad "DNS 记录/域名按 domain/server 查询仍无索引，高并发解析生成会全表扫描"
 
+# ── 第 73 轮：DNS 记录写库后 zone 发布失败回滚 ──
+RECAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/record.api.php"
+RECDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/records.dao.php"
+grep -Fq "daocall('records', 'recordAddGetId', array(\$arr))" "$RECAPI" \
+  && grep -Fq "daocall('records', 'recordDel', array('id' => intval(\$id), 'domain' => \$arr['domain']));" "$RECAPI" \
+  && grep -Fq "public function recordAddGetId(" "$RECDAO" \
+  && ok "recordAdd 写 zone 失败会回滚删除新插入记录（不再报失败却留脏记录）" \
+  || bad "recordAdd 写 zone 失败后库中仍残留新记录，重试将重复写入"
+grep -Fq '$snap = $this->snapshotRecords($arr);' "$RECAPI" \
+  && grep -Fq "daocall('records', 'recordRestore', array(\$row));" "$RECAPI" \
+  && grep -Fq "daocall('records', 'recordUpdate', array(\$id, \$old));" "$RECAPI" \
+  && grep -Fq "REPLACE INTO" "$RECDAO" \
+  && ok "recordDel/recordUpdate 写 zone 失败按原快照恢复记录并重试 zone" \
+  || bad "recordDel/recordUpdate 写 zone 失败后库与 zone 不一致"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

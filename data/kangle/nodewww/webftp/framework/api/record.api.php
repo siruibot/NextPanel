@@ -9,10 +9,19 @@ class RecordAPI extends API
 			return false;
 		}
 
-		if (daocall('records', 'recordAdd', array($arr))) {
-			return apicall('bind', 'writeZoneFile', array($arr['domain']));
+		$id = daocall('records', 'recordAddGetId', array($arr));
+
+		if (!$id) {
+			return false;
 		}
 
+		if (apicall('bind', 'writeZoneFile', array($arr['domain']))) {
+			return true;
+		}
+
+		/* 库已插入但 zone 发布失败：删除本次新行再返回失败，避免 API 报错
+		 * 却留下记录、客户端重试后重复写入与配额误计。 */
+		daocall('records', 'recordDel', array('id' => intval($id), 'domain' => $arr['domain']));
 		return false;
 	}
 
@@ -49,10 +58,22 @@ class RecordAPI extends API
 			return false;
 		}
 
-		if (daocall('records', 'recordDel', array($arr))) {
-			return apicall('bind', 'writeZoneFile', array($arr['domain']));
+		/* 删除前先取快照：zone 发布失败时按原 id 恢复，避免删记录报错但记录消失。 */
+		$snap = $this->snapshotRecords($arr);
+
+		if (!daocall('records', 'recordDel', array($arr))) {
+			return false;
 		}
 
+		if (apicall('bind', 'writeZoneFile', array($arr['domain']))) {
+			return true;
+		}
+
+		foreach ($snap as $row) {
+			daocall('records', 'recordRestore', array($row));
+		}
+
+		@apicall('bind', 'writeZoneFile', array($arr['domain']));
 		return false;
 	}
 
@@ -68,11 +89,67 @@ class RecordAPI extends API
 			return false;
 		}
 
-		if (daocall('records', 'recordUpdate', array(intval($id), $arr))) {
-			return apicall('bind', 'writeZoneFile', array($arr['domain']));
+		$id = intval($id);
+		$old = daocall('records', 'recordGet', array(array('id' => $id)));
+
+		if (daocall('records', 'recordUpdate', array($id, $arr))) {
+			if (apicall('bind', 'writeZoneFile', array($arr['domain']))) {
+				return true;
+			}
+
+			/* 库已更新但 zone 发布失败：恢复更新前快照并尽力重写 zone。 */
+			if (is_array($old) && !empty($old['id'])) {
+				daocall('records', 'recordUpdate', array($id, $old));
+			}
+
+			@apicall('bind', 'writeZoneFile', array($arr['domain']));
+			return false;
 		}
 
 		return false;
+	}
+
+	/**
+	 * recordDel 的删除前快照：用于 zone 发布失败时按原 id 恢复。
+	 * @param array $arr
+	 * @return array
+	 */
+	private function snapshotRecords($arr)
+	{
+		if (!is_array($arr)) {
+			return array();
+		}
+
+		if (!empty($arr['id'])) {
+			$row = daocall('records', 'recordGet', array($arr));
+			return (is_array($row) && !empty($row['id'])) ? array($row) : array();
+		}
+
+		if (empty($arr['domain'])) {
+			return array();
+		}
+
+		$rows = daocall('records', 'recordList', array(array('domain' => $arr['domain'])));
+
+		if (!is_array($rows)) {
+			return array();
+		}
+
+		$out = array();
+
+		foreach ($rows as $row) {
+			if (!is_array($row) || empty($row['id'])) {
+				continue;
+			}
+
+			if (isset($arr['name']) && $arr['name'] !== '' && strval($row['name']) !== strval($arr['name'])) {
+				continue;
+			}
+
+			$out[] = $row;
+		}
+
+		return $out;
 	}
 
 	/**

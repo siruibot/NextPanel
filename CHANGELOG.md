@@ -185,6 +185,25 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 记录写库后 zone 发布失败回滚，避免库与 zone 不一致：
+  - [record.api.php](data/kangle/nodewww/webftp/framework/api/record.api.php) 与
+    [records.dao.php](data/kangle/nodewww/webftp/framework/dao/records.dao.php)：
+    `recordAdd` / `recordDel` / `recordUpdate` 原流程先写 records 库再调用
+    `writeZoneFile`，zone 写入失败时直接返回 false，但库已变更：新增报失败却
+    留下记录（客户端重试重复写入并误占配额）、删除报失败却记录已消失、更新报
+    失败却已是新值。现：
+    - `recordAdd` 经新增 `recordAddGetId()` 取新行 id，zone 失败则按 id+domain
+      删除本次新行；
+    - `recordDel` 删除前先取快照（id 或 domain+name 匹配行），zone 失败则用
+      `recordRestore()`（`REPLACE INTO` 保留原 id、固定字段白名单转义）恢复并
+      尽力重写 zone；
+    - `recordUpdate` 更新前取旧行，zone 失败则恢复旧值并尽力重写 zone。
+  - 新增 [record_rollback_test.php](tests/php/record_rollback_test.php)（18 PASS）
+    用假 DAO/API 动态覆盖新增/删除/更新成功与 zone 失败回滚、按 id 与
+    domain+name 快照匹配、快照先于删除等路径。
+  - 回归：`make php-test` 1937 PASS、`kangle-test.sh` 1467 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 记录/域名表补查询索引（低负载 / 高性能 / 高并发）：
   - [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php) 的
     `createDnsDb()` 原来只建表不建索引：`records` 表仅有自增主键，而配额计数
