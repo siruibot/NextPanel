@@ -456,20 +456,54 @@ abstract class RemoteStorage
 		return true;
 	}
 
-	protected function fullPath($path)
+	/**
+	 * 规范化远端相对路径：丢弃空段与 '.'，'..' 仅能在当前路径内回退（不得越过根）。
+	 */
+	protected function normalizeRemotePath($path)
 	{
-		$root = trim(str_replace('\\', '/', $this->root), '/');
-		$path = trim(str_replace('\\', '/', $path), '/');
+		$path = str_replace('\\', '/', strval($path));
+		$out = array();
 
-		if ($root === '') {
-			return $path;
+		foreach (explode('/', $path) as $seg) {
+			if ($seg === '' || $seg === '.') {
+				continue;
+			}
+
+			if ($seg === '..') {
+				if (!empty($out)) {
+					array_pop($out);
+				}
+
+				continue;
+			}
+
+			$out[] = $seg;
 		}
 
-		if ($path === '') {
+		return implode('/', $out);
+	}
+
+	/**
+	 * 拼接远端根目录与相对路径。
+	 *
+	 * 原实现原样保存 `..`：配置/文件名（或远端响应）带 `../` 时，SFTP/WebDAV/FTP
+	 * 会请求到 root 之外甚至删除其它远端目录。现分别规范化 root 与相对路径，
+	 * 相对路径中的 `..` 最多回退到 root 边界（不会把 root 段弹出）。
+	 */
+	protected function fullPath($path)
+	{
+		$root = $this->normalizeRemotePath($this->root);
+		$rel = $this->normalizeRemotePath($path);
+
+		if ($root === '') {
+			return $rel;
+		}
+
+		if ($rel === '') {
 			return $root;
 		}
 
-		return $root . '/' . $path;
+		return $root . '/' . $rel;
 	}
 
 	/**
@@ -1687,8 +1721,63 @@ class WebdavStorage extends RemoteStorage
 		return $result;
 	}
 
+	/**
+	 * 从 PROPFIND 响应的 href 中提取当前集合下的直接子项名。
+	 *
+	 * 不信任远端返回的 host/scheme/多级路径：只取 path 并校验位于当前集合内
+	 * （或为单个相对名），返回单段名字，调用方再用自己的 base 重建 URL。防止
+	 * 被控 WebDAV 服务端用 `http://evil/...` 的 href 把带 Basic 凭据的 DELETE
+	 * 请求引导到其它主机（SSRF/凭据外泄），也拒绝 `..` 与嵌套路径。
+	 */
+	private function webdavChildName($href, $self_path)
+	{
+		$href = trim(strval($href));
+
+		if ($href === '') {
+			return '';
+		}
+
+		$parts = @parse_url($href);
+		$path = is_array($parts) && isset($parts['path']) ? $parts['path'] : $href;
+		$path = urldecode(strval($path));
+		$trimmed = rtrim($path, '/');
+		$self = rtrim(strval($self_path), '/');
+
+		if ($self !== '') {
+			if ($trimmed === $self) {
+				return '';
+			}
+
+			$prefix = $self . '/';
+
+			if (strpos($trimmed, $prefix) === 0) {
+				$name = substr($trimmed, strlen($prefix));
+			}
+			elseif ($trimmed !== '' && strpos($trimmed, '/') !== 0) {
+				$name = $trimmed;
+			}
+			else {
+				return '';
+			}
+		}
+		else {
+			$name = ltrim($trimmed, '/');
+		}
+
+		if ($name === '' || $name === '.' || $name === '..' || strpos($name, '/') !== false) {
+			return '';
+		}
+
+		return $name;
+	}
+
 	public function deleteDir($path)
 	{
+		if ($this->fullPath($path) === '') {
+			$this->error = '拒绝删除 WebDAV 根目录';
+			return false;
+		}
+
 		$url = $this->urlFor($path);
 		$body = '<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/></d:prop></d:propfind>';
 		$ret = $this->request('PROPFIND', $url, 30, null, null, $body, 1);
@@ -1706,7 +1795,8 @@ class WebdavStorage extends RemoteStorage
 				return false;
 			}
 
-			$self = rtrim((string) parse_url($url, PHP_URL_PATH), '/');
+			$self = urldecode(rtrim((string) parse_url($url, PHP_URL_PATH), '/'));
+			$base_path = rtrim(strval($path), '/');
 			$files = array();
 			$dirs = array();
 
@@ -1720,31 +1810,34 @@ class WebdavStorage extends RemoteStorage
 						continue;
 					}
 
-					$href = (string) $child;
+					$href = trim((string) $child);
+					$name = $this->webdavChildName($href, $self);
 
-					if (parse_url($href, PHP_URL_PATH) === null) {
-						$href = rtrim($url, '/') . '/' . $href;
-					}
-
-					if (rtrim((string) parse_url($href, PHP_URL_PATH), '/') === $self) {
+					if ($name === '') {
 						continue;
 					}
 
-					if (substr($href, -1) == '/') {
-						$dirs[] = $href;
+					/* 用配置的 base 重建子项 URL，绝不直接 DELETE 远端给的 href */
+					$child_url = $this->urlFor($base_path === '' ? $name : $base_path . '/' . $name);
+
+					if (substr($href, -1) === '/') {
+						$dirs[] = $child_url . '/';
 					}
 					else {
-						$files[] = $href;
+						$files[] = $child_url;
 					}
 				}
 			}
 
-			foreach ($files as $href) {
-				$this->request('DELETE', $href, 30);
-			}
+			foreach (array_merge($files, $dirs) as $child_url) {
+				$del = $this->request('DELETE', $child_url, 30);
 
-			foreach ($dirs as $href) {
-				$this->request('DELETE', $href, 30);
+				if ($del['error'] !== '' || !in_array($del['code'], array(200, 202, 204, 404), true)) {
+					$this->error = $del['error'] !== ''
+						? $del['error']
+						: 'WebDAV 删除子项失败（HTTP ' . $del['code'] . '）';
+					return false;
+				}
 			}
 		}
 
@@ -1793,7 +1886,7 @@ class S3Storage extends RemoteStorage
 			$this->region = 'auto';
 		}
 
-		$this->scheme = (string) parse_url($this->endpoint, PHP_URL_SCHEME);
+		$this->scheme = strtolower((string) parse_url($this->endpoint, PHP_URL_SCHEME));
 		$this->host = (string) parse_url($this->endpoint, PHP_URL_HOST);
 		$this->port = intval(parse_url($this->endpoint, PHP_URL_PORT));
 		$this->base_path = rtrim((string) parse_url($this->endpoint, PHP_URL_PATH), '/');
@@ -1811,6 +1904,10 @@ class S3Storage extends RemoteStorage
 
 		if (!preg_match('!^https?://!i', $this->endpoint) || $this->host === '') {
 			return 'S3 Endpoint 格式不正确，需以 http:// 或 https:// 开头';
+		}
+
+		if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/', $this->bucket) || strpos($this->bucket, '..') !== false) {
+			return 'S3 Bucket 名称不合法（仅允许字母/数字/._-，不能包含 ..）';
 		}
 
 		return '';
@@ -2242,10 +2339,20 @@ class S3Storage extends RemoteStorage
 
 			if ($keys) {
 				foreach ($keys as $key) {
-					$del = $this->request('DELETE', $this->keyUri((string) $key), array(), hash('sha256', ''), 60);
+					$key_str = (string) $key;
+
+					/* 只允许删除本前缀下的对象：被控/异常 S3 端点可在 ListObjects
+					 * 返回任意 Key（其它前缀/其它备份），直接 DELETE 会越界删除
+					 * 同一 bucket 内其它数据。 */
+					if ($key_str === '' || strpos($key_str, $prefix) !== 0) {
+						$this->error = 'S3 返回的对象不在待删除前缀内，已中止：' . $key_str;
+						return false;
+					}
+
+					$del = $this->request('DELETE', $this->keyUri($key_str), array(), hash('sha256', ''), 60);
 
 					if ($del['error'] !== '' || !in_array($del['code'], array(200, 204))) {
-						$this->error = 'S3 删除对象失败：' . (string) $key;
+						$this->error = 'S3 删除对象失败：' . $key_str;
 						return false;
 					}
 				}

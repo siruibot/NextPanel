@@ -185,6 +185,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：远程存储路径归一化、WebDAV/S3 响应边界与越界删除防护：
+  - [remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)：
+    `RemoteStorage::fullPath()` 原先原样拼入 `..`：配置、文件名或远端响应带
+    `../` 时，SFTP/WebDAV/FTP 会请求到配置根目录之外甚至删除其它远端目录。现由
+    `normalizeRemotePath()` 规范化路径段，相对路径中的 `..` 最多回退到 root 边界
+    （不会弹出 root 段），空 root 时上位段直接忽略。
+  - WebDAV `deleteDir()` 原先直接 `DELETE` PROPFIND 响应里的 `<href>`：被控/异常
+    WebDAV 服务端返回 `http://evil/...` 绝对 href 时，面板会带 Basic 凭据向其它
+    主机发 DELETE（SSRF/凭据外泄）。现 `webdavChildName()` 只接受当前集合下的
+    单段子项名（拒绝其它绝对路径、`..`、嵌套路径），并用配置的 base 重建子项 URL；
+    子项删除失败/非 200/202/204/404 不再静默而是如实返回失败。
+  - S3 `deleteDir()` 原先直接 `DELETE` ListObjects 返回的任意 `<Key>`：异常端点可
+    返回待删前缀之外的 Key 造成越界删除。现要求每个 Key 必须以当前删除前缀开头，
+    否则中止并报错；`validate()` 增加 Bucket 字符白名单与拒绝 `..`；`scheme`
+    统一转小写，避免 `HTTPS://` 下端口/Host 头判定偏差。
+  - 新增 [remotestorage_path_guard_test.php](tests/php/remotestorage_path_guard_test.php)
+    （20 PASS）动态覆盖：fullPath 正常拼接/内部回退/不越 root/空 root、urlFor
+    去 `..`、webdavChildName 各类 href（同源/绝对他主机/越界/嵌套/编码/相对/自身）、
+    S3 scheme 小写、Bucket 校验及源码接线断言。
+  - 回归：`make php-test` 68 个单测文件全部通过（新增 20 PASS）、`kangle-test.sh`
+    1497 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：通知 Webhook 模板转义、请求头控制字符与 SMTP IPv6 边界：
   - [notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php)：
     `validate()` 原先只认 `{title}`/`{content}`，而 `buildWebhookBody()` 支持

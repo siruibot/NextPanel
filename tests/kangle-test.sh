@@ -12213,6 +12213,29 @@ grep -Fq "php tests/php/notify_template_guard_test.php" "$ROOT/Makefile" \
   && ok "notify_template_guard_test 已注册到 Makefile 并覆盖模板/头部/SMTP 边界" \
   || bad "notify_template_guard_test 未注册到 Makefile"
 
+# ── 第 81 轮：远程存储路径归一化与 WebDAV/S3 响应边界 ──
+REMOTEAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php"
+grep -Fq 'protected function normalizeRemotePath($path)' "$REMOTEAPI" \
+  && grep -Fq '$root = $this->normalizeRemotePath($this->root);' "$REMOTEAPI" \
+  && grep -Fq '$rel = $this->normalizeRemotePath($path);' "$REMOTEAPI" \
+  && ok "远程存储 fullPath 归一化 .. 段且不越出 root 边界" \
+  || bad "fullPath 仍保留 ../，远端路径/删除可越出配置根目录"
+grep -Fq 'private function webdavChildName($href, $self_path)' "$REMOTEAPI" \
+  && grep -Fq "\$child_url = \$this->urlFor(\$base_path === '' ? \$name : \$base_path . '/' . \$name);" "$REMOTEAPI" \
+  && ! grep -Fq "\$this->request('DELETE', \$href" "$REMOTEAPI" \
+  && ok "WebDAV deleteDir 只取单段子项并用 base 重建 URL（阻断绝对 href SSRF/凭据外泄）" \
+  || bad "WebDAV deleteDir 仍直接 DELETE 远端返回的 href"
+grep -Fq "strpos(\$key_str, \$prefix) !== 0" "$REMOTEAPI" \
+  && grep -Fq 'S3 返回的对象不在待删除前缀内，已中止' "$REMOTEAPI" \
+  && grep -Fq "S3 Bucket 名称不合法" "$REMOTEAPI" \
+  && grep -Fq '$this->scheme = strtolower((string) parse_url($this->endpoint, PHP_URL_SCHEME));' "$REMOTEAPI" \
+  && ok "S3 删除仅限当前前缀内 Key，Bucket 白名单与 scheme 小写归一化" \
+  || bad "S3 deleteDir 可删除响应返回的前缀外 Key 或 Bucket 未校验"
+grep -Fq "php tests/php/remotestorage_path_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP remotestorage_path_guard_test: PASS=" "$ROOT/tests/php/remotestorage_path_guard_test.php" \
+  && ok "remotestorage_path_guard_test 已注册到 Makefile 并覆盖路径/响应边界" \
+  || bad "remotestorage_path_guard_test 未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
