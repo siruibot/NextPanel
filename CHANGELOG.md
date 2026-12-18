@@ -185,6 +185,20 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS 域名更新 zone 失败回滚与入口校验：
+  - [domain.api.php](data/kangle/nodewww/webftp/framework/api/domain.api.php) 的
+    `domainUpdate()`：原写库成功即返回 `writeZoneFile()` 结果，zone 重写失败时
+    接口报失败但 status/max_record/passwd/server 已生效。现更新前取旧行快照，
+    写库成功而 zone 失败时按旧行 `domainRestore()` 恢复（保留原 passwd 哈希与
+    salt）并尽力重写 zone；同时剔除更新数组中的主键 `name`，防止改掉库中域名
+    后仍按旧 name 写 zone 造成错位。
+  - `changePasswd()` 补域名白名单与标量口令校验；非数组更新直接拒绝。
+  - 新增 [domain_update_rollback_test.php](tests/php/domain_update_rollback_test.php)
+    （13 PASS）动态覆盖成功/zone 失败恢复/写库失败、name 主键剔除、非法域名、
+    数组口令等入口校验。
+  - 回归：`make php-test` 1964 PASS、`kangle-test.sh` 1470 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS 域名删除事务化回滚，并修正 named.conf 与 zone 删除顺序：
   - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php) 的
     `domainDel()` 原先先 `unlink` zone 文件再写 `named.conf`：配置写入失败时

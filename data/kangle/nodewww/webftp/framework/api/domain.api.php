@@ -188,18 +188,45 @@ class DomainAPI extends API
 			return false;
 		}
 
+		if (!is_array($arr)) {
+			return false;
+		}
+
+		/* 主键 name 不允许通过更新数组被顺手改名：改掉库中域名后，后续
+		 * writeZoneFile 仍按旧 $name 写 zone，库与 zone/记录立刻错位。 */
+		unset($arr['name']);
+
 		// 原实现忽略数据库更新结果，写库失败仍按旧数据重写 zone 并返回成功，
 		// 界面显示已保存但配置实际未变。
+		$old = daocall('domains', 'getDomain', array(array('name' => $name)));
+
 		if (!daocall('domains', 'domainUpdate', array($name, $arr))) {
 			return false;
 		}
 
-		return apicall('bind', 'writeZoneFile', array($name));
+		if (apicall('bind', 'writeZoneFile', array($name))) {
+			return true;
+		}
+
+		/* 库已更新但 zone 重写失败：恢复更新前的域名行（保留原 passwd 哈希与
+		 * salt），再尽力重写一次 zone，避免返回失败却已改掉状态/配额/口令。 */
+		if (is_array($old) && !empty($old['name'])) {
+			daocall('domains', 'domainRestore', array($old));
+		}
+
+		@apicall('bind', 'writeZoneFile', array($name));
+		return false;
 	}
 
 	public function changePasswd($domain, $passwd)
 	{
-		$arr['passwd'] = $passwd;
+		$domain = $this->validDomainName($domain);
+
+		if ($domain === false || !is_scalar($passwd)) {
+			return false;
+		}
+
+		$arr['passwd'] = strval($passwd);
 		return daocall('domains', 'domainUpdate', array($domain, $arr));
 	}
 }

@@ -12068,6 +12068,14 @@ upos=$(printf '%s\n' "$bind_del_body" | grep -n '@unlink(' | head -n1 | cut -d: 
   && ok "bind.domainDel 先写 named.conf 再删 zone（配置失败不再引用缺失 zone）" \
   || bad "bind.domainDel 先删 zone 后写配置，配置失败会让 BIND reload 失败"
 
+# ── 第 75 轮：域名更新 zone 失败回滚 + 主键/改密入口校验 ──
+DOMAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/domain.api.php"
+grep -Fq "daocall('domains', 'domainRestore', array(\$old))" "$DOMAPI" \
+  && grep -Fq "unset(\$arr['name']);" "$DOMAPI" \
+  && grep -Fq "if (\$domain === false || !is_scalar(\$passwd))" "$DOMAPI" \
+  && ok "domainUpdate 写 zone 失败恢复旧行且禁止顺手改主键/数组口令" \
+  || bad "domainUpdate 失败后库已改或可被改主键，changePasswd 未校验入口"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
