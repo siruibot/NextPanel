@@ -398,9 +398,11 @@ class AdmincronAPI extends API
 			return '';
 		}
 
-		// 同 getLog()：共享锁避免与 appendLog() 的轮转截断交错
+		// 同 getLog()：共享锁避免与 appendLog() 的轮转截断交错；
+		// 正常日志由轮转控制在 256KiB 内，这里再设 1MiB 硬上限，防异常膨胀文件
+		// 在「查看完整日志」时整包读入内存。
 		flock($fp, LOCK_SH);
-		$log = stream_get_contents($fp);
+		$log = stream_get_contents($fp, 1048576);
 		flock($fp, LOCK_UN);
 		fclose($fp);
 
@@ -749,8 +751,8 @@ class AdmincronAPI extends API
 
 	private function runShell($cmd, $logfile)
 	{
-		if (!function_exists('shell_exec')) {
-			$this->appendLog($logfile, "执行失败：shell_exec 函数被禁用\n");
+		if (!function_exists('proc_open')) {
+			$this->appendLog($logfile, "执行失败：proc_open 函数被禁用\n");
 			return false;
 		}
 
@@ -760,19 +762,147 @@ class AdmincronAPI extends API
 		/* OS 级兜底超时：脚本卡死时不再永久占用计划任务进程并导致 flock 锁
 		 * 长期不释放（后续同类任务全被跳过）；默认 2 小时，可用
 		 * EP_ADMINCRON_TIMEOUT 覆盖。 */
-		if (function_exists('ep_cmd_timeout')) {
-			$cmdline = ep_cmd_timeout($cmdline, 7200, 'EP_ADMINCRON_TIMEOUT');
+		$timeout = 7200;
+		$env_timeout = getenv('EP_ADMINCRON_TIMEOUT');
+
+		if ($env_timeout !== false && intval($env_timeout) > 0) {
+			$timeout = intval($env_timeout);
 		}
-		$raw = @shell_exec($cmdline);
-		$code = -1;
 
-		if (is_string($raw)) {
-			$pos = strrpos($raw, $mark);
+		if (function_exists('ep_cmd_timeout')) {
+			$cmdline = ep_cmd_timeout($cmdline, $timeout, 'EP_ADMINCRON_TIMEOUT');
+		}
 
-			if ($pos !== false) {
-				$code = intval(trim(substr($raw, $pos + strlen($mark))));
-				$raw = substr($raw, 0, $pos);
+		/* 可靠性与低负载：shell_exec 会把任务的**全部**输出整包读入 PHP 内存，
+		 * 计划任务打印大量日志时足以把 FPM/CLI 进程 OOM；同时它没有并发排空，
+		 * 输出超管道缓冲后父进程读端阻塞也会把任务挂死。改用 proc_open 并发
+		 * 排空 stdout/stderr，只在内存保留末尾 128KiB 滚动窗口（日志最终只取
+		 * 最后 10000 字符，退出码标记也在输出末尾），内存占用恒定。 */
+		$spec = array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w'));
+		$process = @proc_open($cmdline, $spec, $pipes);
+
+		if (!is_resource($process)) {
+			$this->appendLog($logfile, "执行失败：无法启动命令\n");
+			return false;
+		}
+
+		if (isset($pipes[0]) && is_resource($pipes[0])) {
+			fclose($pipes[0]);
+		}
+
+		$open = array();
+
+		foreach (array(1, 2) as $idx) {
+			if (isset($pipes[$idx]) && is_resource($pipes[$idx])) {
+				stream_set_blocking($pipes[$idx], false);
+				$open[$idx] = $pipes[$idx];
 			}
+		}
+
+		$keep = 131072;
+		$raw = '';
+		$deadline = microtime(true) + $timeout + 30;
+		$timed_out = false;
+
+		while (!empty($open)) {
+			$remain = $deadline - microtime(true);
+
+			if ($remain <= 0) {
+				break;
+			}
+
+			$read = array_values($open);
+			$write = null;
+			$except = null;
+			$sec = intval($remain);
+			$usec = intval(($remain - $sec) * 1000000);
+			$ready = @stream_select($read, $write, $except, $sec, $usec);
+
+			if ($ready === false || $ready === 0) {
+				if ($ready === false) {
+					break;
+				}
+				continue;
+			}
+
+			foreach ($read as $fh) {
+				$idx = array_search($fh, $open, true);
+
+				if ($idx === false) {
+					continue;
+				}
+
+				$chunk = @fread($fh, 65536);
+
+				if ($chunk === false) {
+					fclose($fh);
+					unset($open[$idx]);
+					continue;
+				}
+
+				if ($chunk === '') {
+					if (feof($fh)) {
+						fclose($fh);
+						unset($open[$idx]);
+					}
+					continue;
+				}
+
+				$raw .= $chunk;
+
+				if (strlen($raw) > $keep) {
+					$raw = substr($raw, -$keep);
+				}
+			}
+		}
+
+		foreach ($open as $fh) {
+			if (is_resource($fh)) {
+				fclose($fh);
+			}
+		}
+
+		$status = array('running' => true, 'exitcode' => -1);
+
+		if (microtime(true) >= $deadline) {
+			$timed_out = true;
+			@proc_terminate($process, 9);
+		}
+
+		while (!$timed_out) {
+			$status = @proc_get_status($process);
+
+			if (!is_array($status) || empty($status['running'])) {
+				break;
+			}
+
+			if (microtime(true) >= $deadline) {
+				$timed_out = true;
+				@proc_terminate($process, 9);
+				$status = @proc_get_status($process);
+				break;
+			}
+
+			usleep(20000);
+		}
+
+		$close_code = @proc_close($process);
+		$exit = (is_array($status) && isset($status['exitcode']) && $status['exitcode'] !== -1)
+			? intval($status['exitcode'])
+			: intval($close_code);
+		$code = -1;
+		$pos = strrpos($raw, $mark);
+
+		if ($pos !== false) {
+			$code = intval(trim(substr($raw, $pos + strlen($mark))));
+			$raw = substr($raw, 0, $pos);
+		}
+		else if (!$timed_out && $exit !== -1) {
+			$code = $exit;
+		}
+
+		if ($timed_out) {
+			$code = 124;
 		}
 
 		$output = $this->tailText(is_string($raw) ? rtrim($raw, "\n") : '', 10000);

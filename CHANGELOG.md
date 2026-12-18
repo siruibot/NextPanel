@@ -185,6 +185,35 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：消除凭据 argv 泄露、PHP-FPM 加固 fail-open、进程管道死锁与无界输出内存风险：
+  - 凭据注入（[entrypoint.sh](kangle/entrypoint.sh)）：`inject_secret_php` 移除误传入的
+    `"$value"` 尾参（口令原先虽走 stdin 仍被重复放进 PHP argv，同容器进程可经
+    `/proc/<pid>/cmdline` 读取）；与 [panel.sh](lib/panel.sh) 口径一致，口令只经 stdin
+    进入 PHP。
+  - PHP-FPM 加固生成器（[90-np-opt.sh](php-fpm/90-np-opt.sh)）：改为同目录临时文件
+    完整写入后替换正式配置，任何写入/chmod/替换失败均返回非零（不再以 `true` 吞错），
+    由 `set -e` 的 [np-entrypoint.sh](php-fpm/np-entrypoint.sh) 终止启动，避免只读挂载/
+    磁盘满时容器在无 `open_basedir` 隔离与 `.user.ini` 禁令状态下对外服务。
+  - 公网 HTTP 客户端（[httpclient.php](data/kangle/nodewww/webftp/framework/lib/httpclient.php)）：
+    `ep_safe_http_request` 由「先读完 stdout 再读 stderr 且整包读入」改为
+    `stream_select` 并发排空双管道，响应体上限 4MiB（超限立即终止并 fail-closed 返回失败）、
+    stderr 仅保留末尾 64KiB、按 `--max-time` 追加 deadline 回收进程；避免恶意/异常源
+    先写满 stderr 导致管道互相阻塞到 300s 或超大响应打爆 FPM 内存。
+  - 应用商店安全下载（[safe_webapp.php](data/kangle/nodewww/webftp/framework/safe_webapp.php)）：
+    `ep_webapp_exec` 同样改为有界并发排空 + deadline 超时（超时杀进程返回 124），
+    `7z l -slt` 清单上限 8MiB 且超限 fail-closed（绝不截断清单放行恶意归档），
+    curl/解压过程输出与 stderr 均限流保留，避免大归档或卡死子进程拖垮队列。
+  - 计划任务（[admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)）：
+    `runShell` 不再用 `shell_exec` 无界读入全部输出，改为 `proc_open` 并发排空并维护
+    末尾 128KiB 滚动窗口（退出码标记与最后 10000 字符日志完整保留），任务刷大量日志时
+    内存恒定；`getLogFull` 读取加 1MiB 硬上限。
+  - 后台调用配置（[process.api.php](data/kangle/nodewww/webftp/framework/api/process.api.php)）：
+    `easypanel_shell.whm` 首次并发生成改用 `ep_write_file_atomic`（临时名 + 完整写入 +
+    rename），避免多请求同时首次调用互相截断出半截 XML；无原子写 helper 时保留原清理回退。
+  - 回归：`safe_cron_test` 26 PASS（+4）、`safe_webapp_test` 40 PASS（+12）、
+    `kangle-test.sh` 1432 PASS、`platform-test.sh` 314 PASS（+1 fail-closed 实测）、
+    `make php-test` 1684 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS/BIND 配置原子写与并发隔离、节点同步事务校验、WHM/DNS API 响应上限与语言包缓存：
   - DNS/BIND 配置写入（[bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)、
     [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)）：zone 文件与

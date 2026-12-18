@@ -363,7 +363,7 @@ inject_secret_php()
         @chmod($tmp, fileperms($file) & 0777);
         if (!@rename($tmp, $file)) { @unlink($tmp); exit(4); }
         exit(0);
-    ' "$mode" "$file" "$value"
+    ' "$mode" "$file"
 }
 
 inject_secret_sed()

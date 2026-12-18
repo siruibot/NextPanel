@@ -476,6 +476,13 @@ if NP_OPT_CONF="$opttmp/zz.ini" NP_PHP_BASEDIR_ISOLATE=0 NP_PHP_DISABLE_EXEC=0 \
 else
   bad "php-fpm 关闭开关后仍残留可选指令或丢失 .user.ini 禁令"
 fi
+# 写入失败必须 fail-closed：入口以 set -e source 生成器，返回 0 会让容器在
+# 没有 open_basedir 隔离/.user.ini 禁令的状态下继续对外服务。
+if NP_OPT_CONF="$opttmp/no-such-dir/zz.ini" sh -c '. "$1"' _ "$ROOT/php-fpm/90-np-opt.sh" >/dev/null 2>&1; then
+  bad "php-fpm 加固配置写入失败仍返回成功（fail-open）"
+else
+  ok "php-fpm 加固配置写入失败时返回非零（fail-closed）"
+fi
 rm -rf "$opttmp"
 # 默认基线不能停在 EOL 分支：PHP 8.2 安全支持截止 2026-12-31。
 has_fixed php-fpm/Dockerfile 'ARG PHP_VERSION=8.4' && ok "额外 PHP-FPM 默认基线为受支持的 8.4" || bad "额外 PHP-FPM 默认版本落后（应为 8.4）"

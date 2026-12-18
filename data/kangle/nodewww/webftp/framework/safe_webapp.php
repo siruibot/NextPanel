@@ -5,23 +5,180 @@
  */
 require_once __DIR__ . '/lib/urlguard.php';
 
-function ep_webapp_exec(array $command, &$out = null, &$err = null)
+/**
+ * 运行外部命令并并发排空 stdout/stderr。
+ *
+ * 与旧实现的差别：
+ *   - 顺序读 stdout→stderr 在子进程先写满 stderr（管道约 64KB）时双方死锁；
+ * 这里改为非阻塞 + stream_select 同时读取，并带 deadline 超时回收（超时返回 124）。
+ *   - stdout/stderr 均设上限，避免 7z 清单/解压日志或恶意归档输出撑爆 PHP 内存；
+ * $fail_on_out_overflow=true 时 stdout 超限直接杀进程并返回非零（清单校验必须
+ * fail-closed，不能把截断后的清单当成完整归档放行）；false 时保留前 $max_out
+ * 字节并继续排空（curl/解压的过程输出不影响结论）。
+ *
+ * @param array $command            参数数组（不经过 shell）
+ * @param string|null $out          出参：stdout
+ * @param string|null $err          出参：stderr 末尾（最多 $max_err 字节）
+ * @param int   $max_out            stdout 上限字节
+ * @param int   $max_err            stderr 保留上限字节
+ * @param int   $timeout            超时秒数
+ * @param bool  $fail_on_out_overflow stdout 超限是否按失败返回
+ * @return int 进程退出码；超时 124；溢出/读取错误 1
+ */
+function ep_webapp_exec(array $command, &$out = null, &$err = null, $max_out = 4194304, $max_err = 65536, $timeout = 300, $fail_on_out_overflow = false)
 {
+	$out = '';
+	$err = '';
 	$spec = array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w'));
 	$process = @proc_open($command, $spec, $pipes);
 
 	if (!is_resource($process)) {
-		$out = '';
 		$err = 'cannot start process';
 		return 1;
 	}
 
-	fclose($pipes[0]);
-	$out = stream_get_contents($pipes[1]);
-	$err = stream_get_contents($pipes[2]);
-	fclose($pipes[1]);
-	fclose($pipes[2]);
-	return intval(proc_close($process));
+	if (isset($pipes[0]) && is_resource($pipes[0])) {
+		fclose($pipes[0]);
+	}
+
+	$max_out = max(1, intval($max_out));
+	$max_err = max(1, intval($max_err));
+	$timeout = max(1, intval($timeout));
+	$deadline = microtime(true) + $timeout;
+	$open = array();
+
+	foreach (array(1, 2) as $idx) {
+		if (isset($pipes[$idx]) && is_resource($pipes[$idx])) {
+			stream_set_blocking($pipes[$idx], false);
+			$open[$idx] = $pipes[$idx];
+		}
+	}
+
+	$overflow = false;
+	$read_error = false;
+
+	while (!empty($open)) {
+		$remain = $deadline - microtime(true);
+
+		if ($remain <= 0) {
+			break;
+		}
+
+		$read = array_values($open);
+		$write = null;
+		$except = null;
+		$sec = intval($remain);
+		$usec = intval(($remain - $sec) * 1000000);
+		$ready = @stream_select($read, $write, $except, $sec, $usec);
+
+		if ($ready === false) {
+			$read_error = true;
+			break;
+		}
+
+		if ($ready === 0) {
+			continue;
+		}
+
+		foreach ($read as $fh) {
+			$idx = array_search($fh, $open, true);
+
+			if ($idx === false) {
+				continue;
+			}
+
+			$chunk = @fread($fh, 65536);
+
+			if ($chunk === false) {
+				fclose($fh);
+				unset($open[$idx]);
+				continue;
+			}
+
+			if ($chunk === '') {
+				if (feof($fh)) {
+					fclose($fh);
+					unset($open[$idx]);
+				}
+				continue;
+			}
+
+			if ($idx === 1) {
+				if (strlen($out) + strlen($chunk) > $max_out) {
+					if ($fail_on_out_overflow) {
+						$overflow = true;
+						break 2;
+					}
+
+					$out .= substr($chunk, 0, $max_out - strlen($out));
+				}
+				else {
+					$out .= $chunk;
+				}
+			}
+			else {
+				$err .= $chunk;
+				if (strlen($err) > $max_err) {
+					$err = substr($err, -$max_err);
+				}
+			}
+		}
+	}
+
+	if ($overflow || $read_error) {
+		@proc_terminate($process, 9);
+	}
+
+	foreach ($open as $fh) {
+		if (is_resource($fh)) {
+			fclose($fh);
+		}
+	}
+
+	if ($overflow) {
+		@proc_close($process);
+		$out = '';
+		$err = 'output exceeds ' . $max_out . ' bytes';
+		return 1;
+	}
+
+	if ($read_error) {
+		@proc_close($process);
+		$err = 'pipe read error';
+		return 1;
+	}
+
+	$status = array('running' => true, 'exitcode' => -1);
+	$timed_out = false;
+
+	while (true) {
+		$status = @proc_get_status($process);
+
+		if (!is_array($status) || empty($status['running'])) {
+			break;
+		}
+
+		if (microtime(true) >= $deadline) {
+			$timed_out = true;
+			@proc_terminate($process, 9);
+			$status = @proc_get_status($process);
+			break;
+		}
+
+		usleep(20000);
+	}
+
+	$close_code = @proc_close($process);
+	$code = (is_array($status) && isset($status['exitcode']) && $status['exitcode'] !== -1)
+		? intval($status['exitcode'])
+		: intval($close_code);
+
+	if ($timed_out) {
+		$err = trim($err . "\ncommand timed out after " . $timeout . 's');
+		return 124;
+	}
+
+	return $code;
 }
 
 function ep_webapp_remove_tree($path)
@@ -54,7 +211,9 @@ function ep_webapp_remove_tree($path)
 /** 7z -slt 清单 fail-closed 校验，禁止穿越、绝对路径和符号链接。 */
 function ep_webapp_archive_safe($seven_zip, $archive)
 {
-	$rc = ep_webapp_exec(array($seven_zip, 'l', '-slt', '--', $archive), $out, $err);
+	/* 清单输出超过 8MiB 时 fail-closed（返回非零→按不安全归档拒绝），
+	 * 绝不允许截断清单后只校验前若干条目就放行解压。 */
+	$rc = ep_webapp_exec(array($seven_zip, 'l', '-slt', '--', $archive), $out, $err, 8388608, 65536, 120, true);
 
 	if ($rc !== 0) {
 		return false;
@@ -184,7 +343,7 @@ function ep_safe_webapp_download($appid, $url64, $md5, $home, $curl = null, $sev
 		'--connect-timeout', '10', '--max-time', '1800',
 		'--resolve', $target['resolve'], '--output', $package, '--', $target['url'],
 	);
-	$rc = ep_webapp_exec($command, $out, $err);
+	$rc = ep_webapp_exec($command, $out, $err, 65536, 65536, 1830, false);
 
 	if ($rc !== 0 || !is_file($package) || is_link($package)) {
 		@unlink($package);
@@ -206,7 +365,7 @@ function ep_safe_webapp_download($appid, $url64, $md5, $home, $curl = null, $sev
 		return 1;
 	}
 
-	$rc = ep_webapp_exec(array($seven_zip, 'x', '-y', '-o' . $staging, '--', $package), $out, $err);
+	$rc = ep_webapp_exec(array($seven_zip, 'x', '-y', '-o' . $staging, '--', $package), $out, $err, 1048576, 65536, 1800, false);
 	@unlink($package);
 
 	if ($rc !== 0 || !is_dir($staging) || is_link($staging)) {

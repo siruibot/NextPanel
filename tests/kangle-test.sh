@@ -11778,6 +11778,38 @@ grep -Fq '按 locale 进程内缓存合并结果' "$ROOT/data/kangle/nodewww/web
   && ok "get_lang() 按 locale 缓存合并结果（避免每请求多次重复 array_merge）" \
   || bad "get_lang() 每次调用重复合并整份语言包"
 
+# ── 第 58 轮：凭据 argv 泄露 / PHP-FPM 加固 fail-closed / HTTP 进程有界排空 / cron 日志内存有界 ──
+grep -Fq -- "' \"\$mode\" \"\$file\"" "$ROOT/kangle/entrypoint.sh" \
+  && ! grep -Fq -- "' \"\$mode\" \"\$file\" \"\$value\"" "$ROOT/kangle/entrypoint.sh" \
+  && ok "entrypoint 凭据仅经 stdin 注入，不再把口令放进 PHP argv" \
+  || bad "entrypoint inject_secret_php 仍把口令作为 argv 传给 PHP（/proc 可读）"
+grep -Fq -- "NP_OPT_CONF" "$ROOT/php-fpm/90-np-opt.sh" \
+  && grep -Fq 'np_opt_write_failed' "$ROOT/php-fpm/90-np-opt.sh" \
+  && grep -Fq '[ "$np_opt_write_failed" -eq 0 ]' "$ROOT/php-fpm/90-np-opt.sh" \
+  && ok "php-fpm 加固生成器写入失败返回非零（交由 set -e 终止启动）" \
+  || bad "php-fpm 加固生成器吞掉写入失败，容器可能无隔离继续运行"
+grep -Fq 'stream_select($read, $write, $except, $sec, $usec)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/httpclient.php" \
+  && grep -Fq '$max_out = 4194304' "$ROOT/data/kangle/nodewww/webftp/framework/lib/httpclient.php" \
+  && ! grep -Fq 'stream_get_contents($pipes[1])' "$ROOT/data/kangle/nodewww/webftp/framework/lib/httpclient.php" \
+  && ok "HTTP 客户端并发排空 stdout/stderr 且响应体限 4MiB" \
+  || bad "HTTP 客户端仍顺序无界读取管道（stderr 死锁 / 超大响应 OOM）"
+grep -Fq 'fail_on_out_overflow' "$ROOT/data/kangle/nodewww/webftp/framework/safe_webapp.php" \
+  && grep -Fq '8388608, 65536, 120, true' "$ROOT/data/kangle/nodewww/webftp/framework/safe_webapp.php" \
+  && ! grep -Fq 'stream_get_contents($pipes[1])' "$ROOT/data/kangle/nodewww/webftp/framework/safe_webapp.php" \
+  && ok "应用下载器外部命令并发排空、超时回收且归档清单超限 fail-closed" \
+  || bad "应用下载器仍顺序无界读取进程输出（恶意归档可 OOM/挂死）"
+grep -Fq '只在内存保留末尾 128KiB 滚动窗口' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && grep -Fq '$raw = substr($raw, -$keep)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && ! grep -Fq '$raw = @shell_exec($cmdline)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && ok "计划任务 Shell 输出流式排空并限制内存（不再 shell_exec 整包读入）" \
+  || bad "计划任务仍用 shell_exec 无界读取输出，任务刷日志可 OOM"
+grep -Fq 'stream_get_contents($fp, 1048576)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+  && ok "计划任务完整日志读取设 1MiB 硬上限" \
+  || bad "计划任务完整日志无上限读入内存"
+grep -Fq 'ep_write_file_atomic($whm_file_name, $str, 0644)' "$ROOT/data/kangle/nodewww/webftp/framework/api/process.api.php" \
+  && ok "easypanel_shell.whm 首次并发生成走原子写（避免半截 XML）" \
+  || bad "easypanel_shell.whm 并发首次生成仍可能互相截断"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -121,14 +121,152 @@ function ep_safe_http_request($url, $https_only = false, $curl = null, $resolved
 		}
 	}
 
-	fclose($pipes[0]);
-	$out = stream_get_contents($pipes[1]);
-	$err = stream_get_contents($pipes[2]);
-	fclose($pipes[1]);
-	fclose($pipes[2]);
-	$code = proc_close($process);
+	if (isset($pipes[0]) && is_resource($pipes[0])) {
+		fclose($pipes[0]);
+	}
+
+	/* 可靠性与低负载：stdout/stderr 必须并发排空并限制总量。
+	 *   - 先读 stdout 到 EOF 再读 stderr 时，子进程若先写满 stderr（管道缓冲
+	 *     约 64KB）会阻塞在写端，而父进程阻塞在等 stdout EOF，双方死锁到超时；
+	 *   - 远端（或劫持的镜像）返回超大响应时，stream_get_contents 会整包读入
+	 *     PHP 内存，单个请求即可打爆 FPM 内存上限；
+	 *   - 进程超时后必须回收，不能把 curl 卡死变成 worker 永久占用。
+	 * 因此用非阻塞 + stream_select 同时排空两路，响应体超 4MiB 直接终止并
+	 * fail-closed 返回失败（元数据/同步配置都属于安全敏感输入，绝不截断后继续
+	 * 当成功数据解析）；stderr 只保留末尾 64KiB 供排障。 */
+	$max_out = 4194304;
+	$max_err = 65536;
+	$out = '';
+	$err = '';
+	$too_large = false;
+	$read_error = false;
+	$deadline = microtime(true) + $timeout + 5;
+	$open = array();
+
+	foreach (array(1, 2) as $idx) {
+		if (isset($pipes[$idx]) && is_resource($pipes[$idx])) {
+			stream_set_blocking($pipes[$idx], false);
+			$open[$idx] = $pipes[$idx];
+		}
+	}
+
+	while (!empty($open)) {
+		$remain = $deadline - microtime(true);
+
+		if ($remain <= 0) {
+			break;
+		}
+
+		$read = array_values($open);
+		$write = null;
+		$except = null;
+		$sec = intval($remain);
+		$usec = intval(($remain - $sec) * 1000000);
+		$ready = @stream_select($read, $write, $except, $sec, $usec);
+
+		if ($ready === false) {
+			$read_error = true;
+			break;
+		}
+
+		if ($ready === 0) {
+			continue;
+		}
+
+		foreach ($read as $fh) {
+			$idx = array_search($fh, $open, true);
+
+			if ($idx === false) {
+				continue;
+			}
+
+			$chunk = @fread($fh, 65536);
+
+			if ($chunk === false) {
+				fclose($fh);
+				unset($open[$idx]);
+				continue;
+			}
+
+			if ($chunk === '') {
+				if (feof($fh)) {
+					fclose($fh);
+					unset($open[$idx]);
+				}
+				continue;
+			}
+
+			if ($idx === 1) {
+				if (strlen($out) + strlen($chunk) > $max_out) {
+					$too_large = true;
+					break 2;
+				}
+				$out .= $chunk;
+			}
+			else {
+				$err .= $chunk;
+				if (strlen($err) > $max_err) {
+					$err = substr($err, -$max_err);
+				}
+			}
+		}
+	}
+
+	if ($too_large || $read_error || !$write_ok) {
+		@proc_terminate($process, 9);
+	}
+
+	foreach ($open as $fh) {
+		if (is_resource($fh)) {
+			fclose($fh);
+		}
+	}
+
+	if ($too_large) {
+		@proc_close($process);
+		return array('code' => 1, 'body' => '', 'error' => 'refused: response exceeds ' . $max_out . ' bytes');
+	}
+
 	if (!$write_ok) {
+		@proc_close($process);
 		return array('code' => 1, 'body' => '', 'error' => 'fetch failed: cannot send request body');
 	}
+
+	if ($read_error) {
+		@proc_close($process);
+		return array('code' => 1, 'body' => '', 'error' => 'fetch failed: pipe read error');
+	}
+
+	/* 管道 EOF 不等于进程已退出（curl 可能在写完响应后继续收尾）；按同一
+	 * deadline 轮询状态，超时先 SIGKILL 再回收，避免 proc_close 无界阻塞。 */
+	$status = array('running' => true, 'exitcode' => -1);
+	$timed_out = false;
+
+	while (true) {
+		$status = @proc_get_status($process);
+
+		if (!is_array($status) || empty($status['running'])) {
+			break;
+		}
+
+		if (microtime(true) >= $deadline) {
+			$timed_out = true;
+			@proc_terminate($process, 9);
+			$status = @proc_get_status($process);
+			break;
+		}
+
+		usleep(20000);
+	}
+
+	$close_code = @proc_close($process);
+	$code = (is_array($status) && isset($status['exitcode']) && $status['exitcode'] !== -1)
+		? intval($status['exitcode'])
+		: intval($close_code);
+
+	if ($timed_out) {
+		return array('code' => 124, 'body' => '', 'error' => 'fetch failed: timed out');
+	}
+
 	return array('code' => intval($code), 'body' => $out, 'error' => $err);
 }

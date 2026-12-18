@@ -90,6 +90,33 @@ if (function_exists('ep_safe_http_request')) {
 	cron_fetch_check('POST 正文经 stdin 而非命令行传递', @file_get_contents($stdin_capture) === $post_body
 		&& !in_array($post_body, $post_args, true));
 	putenv('NP_CRON_STDIN');
+
+	/* 第 58 轮：响应体上限、stderr 并发排空（防管道死锁）与子进程退出码回传。 */
+	$big_curl = $tmp . '/curl_big';
+	file_put_contents($big_curl, "#!/bin/sh\nyes A | head -c 4300000\n");
+	chmod($big_curl, 0700);
+	$big = ep_safe_http_request('https://8.8.8.8/big', true, $big_curl, array('8.8.8.8'));
+	cron_fetch_check('响应体超 4MiB 时 fail-closed 拒绝（不整包读入内存）',
+		is_array($big) && $big['code'] === 1 && $big['body'] === ''
+		&& stripos($big['error'], 'exceeds') !== false);
+
+	$noisy_curl = $tmp . '/curl_noisy';
+	file_put_contents($noisy_curl, "#!/bin/sh\n{ yes E | head -c 200000; } >&2\nprintf 'NOISY_OK'\n");
+	chmod($noisy_curl, 0700);
+	$t0 = microtime(true);
+	$noisy = ep_safe_http_request('https://8.8.8.8/noisy', true, $noisy_curl, array('8.8.8.8'), array('timeout' => 5));
+	$elapsed = microtime(true) - $t0;
+	cron_fetch_check('stderr 大量输出与 stdout 并发排空不阻塞且响应体完整',
+		is_array($noisy) && $noisy['code'] === 0 && $noisy['body'] === 'NOISY_OK' && $elapsed < 4.0);
+	cron_fetch_check('stderr 仅保留末尾上限（内存有界）',
+		is_array($noisy) && strlen($noisy['error']) > 0 && strlen($noisy['error']) <= 65536);
+
+	$fail_curl = $tmp . '/curl_fail';
+	file_put_contents($fail_curl, "#!/bin/sh\nprintf 'boom' >&2\nexit 7\n");
+	chmod($fail_curl, 0700);
+	$failed = ep_safe_http_request('https://8.8.8.8/fail', true, $fail_curl, array('8.8.8.8'));
+	cron_fetch_check('子进程非零退出码原样回传且 stderr 保留',
+		is_array($failed) && $failed['code'] === 7 && $failed['body'] === '' && $failed['error'] === 'boom');
 }
 
 $webapp_api = file_get_contents($root . '/data/kangle/nodewww/webftp/framework/api/webapp.api.php');
@@ -105,6 +132,9 @@ putenv('NP_CRON_ARGV');
 @unlink($capture);
 @unlink($tmp . '/stdin.txt');
 @unlink($fake);
+foreach (array('curl_big', 'curl_noisy', 'curl_fail') as $extra) {
+	@unlink($tmp . '/' . $extra);
+}
 @rmdir($tmp);
 
 printf("\n----------------------------------------------\n");

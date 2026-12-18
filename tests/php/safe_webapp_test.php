@@ -137,6 +137,44 @@ if (is_file($helper)) {
 	webapp_check('appid 路径穿越被拒绝', $rc !== 0);
 	webapp_check('appid 未写出 webapp 根', file_exists($home . '/escape.dir'), false);
 
+	/* 第 58 轮：外部命令有界并发排空（防 stderr 管道死锁 / OOM / 超时挂死），
+	 * 并且安全敏感的归档清单超限必须 fail-closed。 */
+	if (is_executable('/bin/sh')) {
+		$rc = ep_webapp_exec(array('/bin/sh', '-c', '{ yes E | head -c 200000; } >&2; printf WEBAPP_NOISY'),
+			$noisy_out, $noisy_err, 1024, 65536, 5, false);
+		webapp_check('大量 stderr 与 stdout 并发排空不阻塞', $rc, 0);
+		webapp_check('并发排空后 stdout 完整', $noisy_out, 'WEBAPP_NOISY');
+		webapp_check('stderr 仅保留末尾上限', strlen($noisy_err) > 0 && strlen($noisy_err) <= 65536);
+
+		$rc = ep_webapp_exec(array('/bin/sh', '-c', 'yes A | head -c 200000'),
+			$cap_out, $cap_err, 1024, 1024, 5, false);
+		webapp_check('过程输出超上限截断但继续排空不阻塞', $rc, 0);
+		webapp_check('过程输出保留前 1KiB 上限', strlen($cap_out), 1024);
+
+		$rc = ep_webapp_exec(array('/bin/sh', '-c', 'yes A | head -c 200000'),
+			$ovf_out, $ovf_err, 1024, 1024, 5, true);
+		webapp_check('清单类输出超上限 fail-closed 返回失败', $rc, 1);
+		webapp_check('清单超限时不保留半截输出', $ovf_out, '');
+		webapp_check('清单超限错误可诊断', strpos($ovf_err, 'output exceeds') !== false);
+
+		$t0 = microtime(true);
+		$rc = ep_webapp_exec(array('/bin/sh', '-c', 'sleep 5'), $to_out, $to_err, 1024, 1024, 1, false);
+		$elapsed = microtime(true) - $t0;
+		webapp_check('命令超时被终止并返回 124', $rc, 124);
+		webapp_check('超时回收及时（未等满子进程 sleep）', $elapsed < 4.0);
+
+		$huge_7z = $base . '/7z_huge';
+		file_put_contents($huge_7z, "#!/bin/sh\nprintf 'Path = package.zip\\n----------\\n'\nyes 'Path = a.txt' | head -c 9000000\n");
+		chmod($huge_7z, 0700);
+		webapp_check('归档清单超 8MiB fail-closed 拒绝', ep_webapp_archive_safe($huge_7z, $base . '/whatever.zip'), false);
+
+		$noisy_7z = $base . '/7z_noisy';
+		file_put_contents($noisy_7z, "#!/bin/sh\n{ yes E | head -c 200000; } >&2\nprintf 'Path = package.zip\\n----------\\nPath = index.php\\nAttributes = A -rw-r--r--\\n'\n");
+		chmod($noisy_7z, 0700);
+		webapp_check('归档清单校验可承受子进程大量 stderr 输出',
+			ep_webapp_archive_safe($noisy_7z, $base . '/whatever.zip'), true);
+	}
+
 	/* 伪 7z 只验证 argv 与拒绝顺序；再用真实归档引擎验证清单格式、
 	 * 正常解包和恶意 ZIP 条目名，避免测试替身与生产 7z 输出不一致。 */
 	$real_7z = '/usr/bin/7z';

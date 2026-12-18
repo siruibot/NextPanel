@@ -95,12 +95,6 @@ class ProcessApi extends API
 
 		if (!file_exists($whm_file_name)) {
 			$cmd = $this->get_easypanel_shell();
-			$fp = @fopen($whm_file_name, 'wb');
-
-			if (!$fp) {
-				return false;
-			}
-
 			$str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n";
 			$str .= "<whm version=\"1.0\">\r\n";
 			$str .= "<extend type='shell' name='daemon' async='1' merge='0'>\r\n";
@@ -114,6 +108,24 @@ class ProcessApi extends API
 			$str .= "<call name='daemon' extend='daemon'></call>\r\n";
 			$str .= "<call name='merge' extend='merge'></call>\r\n";
 			$str .= '</whm>';
+
+			/* 高并发：首次后台调用可能多个请求同时发现文件不存在；旧实现直接
+			 * fopen('wb') 并发截断写同一路径，读到半截 XML 的请求会解析失败。
+			 * 有 ep_write_file_atomic() 时走「随机临时名 + 完整写入 + rename」；
+			 * 并发场景下即使本进程失败，只要文件已被对端写好就按成功返回。 */
+			if (function_exists('ep_write_file_atomic')) {
+				if (!ep_write_file_atomic($whm_file_name, $str, 0644) && !file_exists($whm_file_name)) {
+					return false;
+				}
+
+				return file_exists($whm_file_name);
+			}
+
+			$fp = @fopen($whm_file_name, 'wb');
+
+			if (!$fp) {
+				return false;
+			}
 
 			// 短写会留下无法解析的 whm 配置，之后每次后台调用都失败；
 			// 校验长度并回读文件存在性，失败时删掉残片以便下次重建。
