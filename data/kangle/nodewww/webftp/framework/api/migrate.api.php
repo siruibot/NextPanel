@@ -46,10 +46,31 @@ class MigrateAPI extends API
 		return true;
 	}
 
+	/**
+	 * 迁移账号名白名单（与 api/control/whm.ctl.php::whm_safe_vhost_name 同口径）。
+	 *
+	 * $vh 会拼进 root 侧 shell.whm 命令参数（backup_web_system /
+	 * mysql_dumpout_sql_system）与临时归档路径；shell.whm 的 ${url:...} 是文本
+	 * 替换，含单引号/空格/$() 等元字符即可逃逸引号执行任意 root 命令。
+	 * 仅 path_is_safe_subpath 只挡斜杠与 ..，不足以阻断命令注入。
+	 */
+	private function safeVhostName($vh)
+	{
+		$vh = trim(is_scalar($vh) ? strval($vh) : '');
+
+		if ($vh === '' || !path_is_safe_subpath($vh) || strpos($vh, '..') !== false) {
+			return '';
+		}
+
+		return preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $vh) ? $vh : '';
+	}
+
 	public function migrateComplete($vh, $save_dir)
 	{
 		// $vh 会拼进临时目录后 unlink，拒绝空值与穿越，避免删到站点目录外的文件。
-		if (!path_is_safe_subpath($vh) || $vh === '') {
+		$vh = $this->safeVhostName($vh);
+
+		if ($vh === '') {
 			return false;
 		}
 
@@ -60,7 +81,9 @@ class MigrateAPI extends API
 
 	public function zipVhWeb($vh, $save_dir, $nolog = 1)
 	{
-		if (!path_is_safe_subpath($vh) || $vh === '') {
+		$vh = $this->safeVhostName($vh);
+
+		if ($vh === '') {
 			return false;
 		}
 
@@ -76,7 +99,9 @@ class MigrateAPI extends API
 
 	public function zipVhSql($vh, $save_dir)
 	{
-		if (!path_is_safe_subpath($vh) || $vh === '') {
+		$vh = $this->safeVhostName($vh);
+
+		if ($vh === '') {
 			return false;
 		}
 

@@ -11842,6 +11842,23 @@ grep -Fq 'head -c 8388609 | head -n 200001' "$ROOT/data/kangle/nodewww/webftp/fr
   && ok "7z 归档清单输出限 8MiB/20 万行且 pipefail 保留失败退出码（超限 fail-closed）" \
   || bad "7z 清单仍无界进入 PHP 数组，海量条目归档可 OOM 或截断后误放行"
 
+# ── 第 60 轮：迁移账号名与 PHP 模块路径参数白名单 ──
+grep -Fq "preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', \$vh)" "$ROOT/data/kangle/nodewww/webftp/admin/control/migrate.ctl.php" \
+  && grep -Fq "strpos(\$vh, '..')" "$ROOT/data/kangle/nodewww/webftp/admin/control/migrate.ctl.php" \
+  && ok "迁移控制器账号名收敛为安全白名单（拒绝引号/空格/\$()/分号/穿越）" \
+  || bad "迁移账号名仅查斜杠，root 侧 shell.whm 命令可被单引号/元字符逃逸"
+grep -Fq 'private function safeVhostName' "$ROOT/data/kangle/nodewww/webftp/framework/api/migrate.api.php" \
+  && [ "$(grep -c '\$vh = \$this->safeVhostName(\$vh);' "$ROOT/data/kangle/nodewww/webftp/framework/api/migrate.api.php")" -ge 3 ] \
+  && ok "迁移 API zipVhWeb/zipVhSql/migrateComplete 均强制账号名白名单" \
+  || bad "迁移 API 仍仅凭 path_is_safe_subpath 接受引号/元字符账号名"
+grep -Fq 'function php_valid_version_name' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq 'function php_valid_site_name' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq 'if (!php_valid_version_name($version))' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq 'php_valid_site_name($name)' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq 'php_valid_site_name(isset($params' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && ok "PHP 模块版本名/站点名白名单化（tpl_ 路径与 per-site ini 不被穿越/注入）" \
+  || bad "PHP 模块仍把未校验版本/站点名拼进 tpl_ 与 per-site ini 路径"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -1,9 +1,32 @@
 <?php
 require_once dirname(dirname(dirname(__FILE__))).'/framework/lib/phpini.lib.php';
+
+/**
+ * 合法 PHP 版本标识（如 php74/php84）：会拼进 ext/tpl_<version>/config.xml 路径与
+ * vhost handler 配置值，只允许短字母数字下划线。
+ */
+function php_valid_version_name($version)
+{
+	return is_string($version) && preg_match('/^[A-Za-z0-9_]{2,32}$/', $version) === 1;
+}
+
+/**
+ * 合法站点名（用于拼 /vhs/kangle/phpini/php-<name>.ini 与 per-site ini 路径）：
+ * 字母数字开头，仅允许字母数字与 ._-，禁止 .. 穿越，避免删写站点目录外的 ini。
+ */
+function php_valid_site_name($name)
+{
+	return is_string($name) && $name !== '' && strpos($name, '..') === false
+		&& preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $name) === 1;
+}
+
 function php_precreate($params)
 {
 	$default_version = daocall('setting', 'get', array('default_version'));
-	if(!$default_version) $default_version = 'php74';
+	/* default_version / vhostinfo.moduleversion 可能来自历史脏数据或外部迁移：
+	 * 校验失败一律回落内置 php74，避免非法版本串拼进 tpl_<version> 路径或
+	 * handler 值污染站点配置。 */
+	if (!php_valid_version_name($default_version)) $default_version = 'php74';
 
 	if ($params['resync']==1) {
 
@@ -11,14 +34,14 @@ function php_precreate($params)
 		/* 站点未设置过 PHP 版本或查询失败时 get2 返回 false，直接取 value 在
 		 * PHP 8 会告警；与 index.phpset 同口径判空，缺省回落默认版本。 */
 		$value = (is_array($vhostinfo) && isset($vhostinfo['value'])) ? strval($vhostinfo['value']) : '';
-		if($value === '') $value = $default_version;
+		if($value === '' || !php_valid_version_name($value)) $value = $default_version;
 		$prefix = php_get_handler_prefix($value);
 		apicall('vhost', 'addInfo', array($params['name'], '1,php', 3, '1,'.$prefix.$value.',*', false));
 		apicall('vhost', 'addInfo', array($params['name'], 'moduleversion', 101, $value, false));
 
 	}else{
 
-		if (!is_win()) {
+		if (!is_win() && php_valid_site_name(isset($params['name']) ? $params['name'] : '')) {
 			// 同名站点重建时旧 per-site ini 若残留，会被新站点继承（含
 			// disable_functions/open_basedir 等）。删不掉时清空内容退化为默认配置，
 			// 避免旧配置静默套用；仍失败则留下日志便于排查。
@@ -78,7 +101,7 @@ function php_postcreate($params)
 		 * 已有 ini 时仅刷新 open_basedir 行，保留站点其他自定义配置；
 		 * doc_root/站名异常时跳过（不设错路径导致整站 500）。 */
 		$name = isset($params['name']) ? strval($params['name']) : '';
-		if ($name !== '' && !preg_match('/[^A-Za-z0-9_.-]/', $name)
+		if (php_valid_site_name($name)
 			&& is_string($doc_root) && $doc_root !== '' && $doc_root[0] === '/'
 			&& !preg_match('#[\x00-\x1F\x7F:]#', $doc_root)
 			&& !preg_match('#(^|/)\.\.(/|$)#', $doc_root)) {
@@ -160,6 +183,10 @@ function php_get_version()
 		}
 		else {
 			$name = $file;
+		}
+
+		if (!php_valid_version_name($name)) {
+			continue;
 		}
 
 		if (!php_version_available($extdir . $file, $name)) {
@@ -278,6 +305,9 @@ function php_version_available($dir, $name)
  */
 function php_get_handler_prefix($version)
 {
+	if (!php_valid_version_name($version)) {
+		return 'cmd:';
+	}
 	$cfg = $GLOBALS['safe_dir'] . '../ext/tpl_' . $version . '/config.xml';
 	if (!file_exists($cfg)) {
 		return 'cmd:';

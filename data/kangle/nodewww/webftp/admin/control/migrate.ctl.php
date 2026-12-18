@@ -99,15 +99,16 @@ class MigrateControl extends Control
 	{
 		$vh = trim(is_scalar($vh) ? strval($vh) : '');
 
-		if ($vh === '' || $vh === '.' || $vh === '..') {
+		/* 账号名会进入 root 侧 WHM shell 命令参数（system_wget / backup_web_system /
+		 * mysql_dumpout_sql_system）与落盘路径，而 shell.whm 的 ${url:...} 是文本
+		 * 替换：单引号/空格/$()/分号等会闭合模板引号或拆分参数。仅长度与斜杠检查
+		 * 挡不住命令注入，这里收敛为与 whm_safe_vhost_name 同口径的安全名白名单
+		 * （字母数字开头，后接字母数字/._-，禁 ..）。 */
+		if ($vh === '' || strpos($vh, '..') !== false) {
 			return '';
 		}
 
-		if (strpos($vh, '/') !== false || strpos($vh, '\\') !== false || strpos($vh, "\0") !== false) {
-			return '';
-		}
-
-		return $vh;
+		return preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/', $vh) ? $vh : '';
 	}
 
 	/* 迁移目标主机同时用于 URL 与 WhmCall，限制为 IPv4/IPv6/域名允许字符，

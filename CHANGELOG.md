@@ -185,6 +185,30 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：收敛迁移账号名与 PHP 模块路径参数白名单，阻断 root 侧 WHM 模板命令注入：
+  - 迁移账号名（[migrate.ctl.php](data/kangle/nodewww/webftp/admin/control/migrate.ctl.php)、
+    [migrate.api.php](data/kangle/nodewww/webftp/framework/api/migrate.api.php)）：
+    原 `_safeMigrateName` 仅拒绝 `/`、`\`、NUL，仍放行单引号、空格、`$()`、分号、
+    反引号等；而 `shell.whm` 的 `${url:...}` 是文本替换，`system_wget` /
+    `backup_web_system` / `mysql_dumpout_sql_system` 以 `runas='system'`（root）
+    执行，账号名含 `'` 即可逃逸单引号注入任意命令。现统一收敛为与
+    `whm_safe_vhost_name` 同口径的白名单 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$` 且
+    禁止 `..` / 非安全子路径；`MigrateAPI::safeVhostName` 同时覆盖
+    `zipVhWeb`/`zipVhSql`/`migrateComplete` 三条入口（不再只靠
+    `path_is_safe_subpath`）。
+  - PHP 模块路径参数（[php.php](data/kangle/nodewww/webftp/modules/php/php.php)）：
+    新增 `php_valid_version_name()`（`^[A-Za-z0-9_]{2,32}$`）与
+    `php_valid_site_name()`（字母数字开头、仅允许字母数字/._-、禁止 `..`）。
+    `php_get_handler_prefix()` 非法版本回退 `cmd:` 不再拼进 `ext/tpl_<version>/config.xml`；
+    `php_get_version()` 扫描 ext 目录时跳过非法版本名（不进入模板选项）；
+    `php_precreate()` 校验 `default_version` / `moduleversion` 并提供名白名单后才
+    读写 `/vhs/kangle/phpini/php-<name>.ini`，`php_postcreate()` 同步复用站点名校验，
+    防止历史脏数据或外部迁移值把路径/配置撑出预期目录。
+  - 新增 [migrate_php_guard_test.php](tests/php/migrate_php_guard_test.php)（12 PASS）
+    直接提取真实方法/函数验证恶意账号名与版本名被拒绝、正常名称放行。
+  - 回归：`kangle-test.sh` 1441 PASS、`make php-test` 1705 PASS、`platform-test.sh`
+    314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、
+    `os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
 - 全仓深度审计：隔离 DNS TSIG 临时私钥、探测缓存 single-flight、远程下载原子化与归档清单内存上限：
   - DNS 密钥生成（[bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)）：
     `getDnsKey()` 不再把 `dnssec-keygen -K` 指向全局可写 `/tmp`，改为每次创建随机名
