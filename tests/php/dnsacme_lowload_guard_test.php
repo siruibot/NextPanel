@@ -34,6 +34,8 @@ if (isset($argv[1]) && ($argv[1] === '--child-credkey' || $argv[1] === '--child-
 	if ($argv[1] === '--child-credkey-ok') {
 		$enc = $api->encryptSecret('x');
 		$f = $GLOBALS['safe_dir'] . 'dns_cred.key';
+		/* PHP 7.4 的 stat 缓存不会因 chmod 自动失效：显式清一次再取权限位。 */
+		clearstatcache(true, $f);
 		echo json_encode(array(
 			'ok' => is_string($enc) && $api->decryptSecret($enc) === 'x',
 			'perms' => is_file($f) ? (fileperms($f) & 0777) : -1,
