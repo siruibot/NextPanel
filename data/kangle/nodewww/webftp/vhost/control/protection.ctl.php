@@ -19,9 +19,14 @@ class ProtectionControl extends Control
 			return $this->show_msg($check_result);
 		}
 
-		$this->addProtectionTable();
+		/* 建表由 addProtectionTable() 按实际缺失项逐张补齐；此前这里还无条件
+		 * 追加一次 addTable(BEGIN)，表已存在时内核回「表名称重名」错误，每次
+		 * 打开页面都白等一次 WHM 往返，建表失败也被吞掉。 */
+		if (!$this->addProtectionTable()) {
+			return $this->show_msg('初始化防盗链规则表失败，请稍后重试');
+		}
+
 		$access = new Access(getRole('vhost'));
-		$access->addTable(BEGIN);
 		$result = $access->listChain(DENY_PATH_TABLE, 1);
 		$id = 0;
 		/* 无规则或读取失败时模板仍会遍历该变量，未初始化会触发 PHP 8 告警。 */
@@ -47,32 +52,40 @@ class ProtectionControl extends Control
 		return $this->fetch('protection/add.html');
 	}
 
+	/**
+	 * 确保防盗链依赖表存在（BEGIN 与本表分别判断，只补缺失项）。
+	 *
+	 * @return bool 两张表均存在或创建成功返回 true
+	 */
 	private function addProtectionTable()
 	{
 		$access = new Access(getRole('vhost'));
 		$tables = $access->listTable();
-		$table_finded = false;
+		$begin_found = false;
+		$table_found = false;
 
-		if ($tables) {
+		if (is_array($tables)) {
 			foreach ($tables as $table) {
-				/* 原实现先判断 $table == BEGIN 再在其中判断 $table == DENY_PATH_TABLE，
-				 * 两个常量不相等，嵌套条件永远为假：每次打开防盗链页都会重复
-				 * addTable(BEGIN) / addTable(DENY_PATH_TABLE) 两次，向 access
-				 * 配置反复追加同名表。这里直接判断目标表是否存在。 */
-				if ($table == DENY_PATH_TABLE) {
-					$table_finded = true;
-					break;
+				$name = (string) $table;
+
+				if ($name === BEGIN) {
+					$begin_found = true;
+				}
+				else if ($name === DENY_PATH_TABLE) {
+					$table_found = true;
 				}
 			}
 		}
 
-		if (!$table_finded) {
-			$access->addTable(BEGIN);
-			$access->addTable(DENY_PATH_TABLE);
-			return true;
+		if (!$begin_found && !$access->addTable(BEGIN)) {
+			return false;
 		}
 
-		return false;
+		if (!$table_found && !$access->addTable(DENY_PATH_TABLE)) {
+			return false;
+		}
+
+		return true;
 	}
 
 	public function delPath()
@@ -141,7 +154,12 @@ class ProtectionControl extends Control
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$access = new Access(getRole('vhost'));
-		$access->emptyTable(DENY_PATH_TABLE);
+
+		/* 清空规则表与卸下 BEGIN 挂载都必须成功：emptyTable 失败时表内规则
+		 * 仍在，重新开启防盗链会旧规则复活，而原实现直接删链并提示成功。 */
+		if (!$access->emptyTable(DENY_PATH_TABLE)) {
+			exit('清空失败：规则表清空异常');
+		}
 
 		// 原实现忽略删链结果直接提示成功：删除失败时防盗链规则仍挂在 BEGIN 上，
 		// 「清空」后站点继续拦截外链，用户无从察觉。
@@ -158,7 +176,10 @@ class ProtectionControl extends Control
 		$this->require_post();
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$this->addProtectionTable();
+		if (!$this->addProtectionTable()) {
+			exit('初始化防盗链规则表失败，请稍后重试');
+		}
+
 		$access = new Access(getRole('vhost'));
 		$status = intval(ep_request_str('status'));
 

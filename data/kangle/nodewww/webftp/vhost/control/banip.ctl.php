@@ -24,8 +24,10 @@ class BanipControl extends Control
 			return $this->show_msg($check_result);
 		}
 
-		$this->addTable(DENY_BANIP_TABLE);
-		$this->addTable(DENY_BANURL_TABLE);
+		if (!$this->addTable(DENY_BANIP_TABLE) || !$this->addTable(DENY_BANURL_TABLE)) {
+			return $this->show_msg('初始化 IP/URL 封禁规则表失败，请稍后重试');
+		}
+
 		$result = $this->access->listChain(DENY_BANIP_TABLE, 1);
 		$result2 = $this->access->listChain(DENY_BANURL_TABLE, 1);
 
@@ -77,22 +79,20 @@ class BanipControl extends Control
 	private function addTable($tablename)
 	{
 		$tables = $this->access->listTable();
-		$table_finded = false;
 
-		foreach ($tables as $table) {
-			if ($table == $tablename) {
-				$table_finded = true;
-				break;
+		if (is_array($tables)) {
+			foreach ($tables as $table) {
+				/* listTable() 返回的是 SimpleXMLElement 节点：统一转字符串再比对，
+				 * 与 webwaf/geoip/whitelist 同口径。 */
+				if ((string) $table === (string) $tablename) {
+					return true;
+				}
 			}
 		}
 
-		if ($table_finded === false) {
-			if (!$this->access->addTable($tablename)) {
-				return $this->show_msg('不能增加表');
-			}
-		}
-
-		return true;
+		/* 失败只返回 false，由调用方决定错误页/提示：原实现返回渲染后的 HTML
+		 * 字符串（恒为真），调用方忽略返回值时误以为建表成功继续写链。 */
+		return (bool) $this->access->addTable($tablename);
 	}
 
 	public function switchIp()
@@ -104,8 +104,9 @@ class BanipControl extends Control
 
 		switch ($status) {
 		case 1:
-			$this->addTable(DENY_BANIP_TABLE);
-			$this->addTable(BEGIN);
+			if (!$this->addTable(DENY_BANIP_TABLE) || !$this->addTable(BEGIN)) {
+				return $this->show_msg('开启IP封禁失败：规则表创建异常');
+			}
 
 			if ($this->access->findChain(BEGIN, DENY_BANIP_TABLE) == false) {
 				$arr['action'] = ACTION;
@@ -128,7 +129,9 @@ class BanipControl extends Control
 			break;
 
 		default:
-			break;
+			/* 非法状态直接报错：原实现落到默认分支仍返回「成功」，调用方
+			 * 误以为开关已切换而实际规则未变化。 */
+			exit('参数错误');
 		}
 
 		apicall('vhost', 'updateVhostSyncseq', array(getRole('vhost')));
@@ -193,8 +196,10 @@ class BanipControl extends Control
 			exit('单次最多导入 500 条，请分批操作');
 		}
 
-		$this->addTable(DENY_BANIP_TABLE);
-		$this->addTable(BEGIN);
+		if (!$this->addTable(DENY_BANIP_TABLE) || !$this->addTable(BEGIN)) {
+			audit('banip', 'addBanipBatch', getRole('vhost'), 'error', array('reason' => '不能增加表'));
+			exit('启用IP黑名单失败：创建规则表失败，未导入任何规则');
+		}
 
 		if ($this->access->findChain(BEGIN, DENY_BANIP_TABLE) == false) {
 			// BEGIN 挂载失败时规则只写进表、永不生效，原实现继续导入并谎报「成功导入 N 条」。
@@ -286,8 +291,9 @@ class BanipControl extends Control
 
 		switch ($status) {
 		case 1:
-			$this->addTable(DENY_BANURL_TABLE);
-			$this->addTable(BEGIN);
+			if (!$this->addTable(DENY_BANURL_TABLE) || !$this->addTable(BEGIN)) {
+				return $this->show_msg('开启URL封禁失败：规则表创建异常');
+			}
 
 			if ($this->access->findChain(BEGIN, DENY_BANURL_TABLE) == false) {
 				$arr['action'] = ACTION2;
@@ -310,7 +316,7 @@ class BanipControl extends Control
 			break;
 
 		default:
-			break;
+			exit('参数错误');
 		}
 
 		apicall('vhost', 'updateVhostSyncseq', array(getRole('vhost')));

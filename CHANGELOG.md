@@ -185,6 +185,52 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：访问链建表失败处理、地区预设批量建表与定时任务/SSL 边界：
+  - [protection.ctl.php](data/kangle/nodewww/webftp/vhost/control/protection.ctl.php)：
+    `addProtectionTable()` 改为按字符串分别判断 `BEGIN` 与 `!deny_referer` 是否
+    缺失、只补缺失项（原只查目标表，缺表时无条件再 addTable(BEGIN)，已存在时
+    内核回报「表名称重名」）；`addProtectionTableFrom()` 删除无条件重复
+    `addTable(BEGIN)`（每次进页少一次必败 WHM 往返）并在建表失败时返回明确
+    错误页；`emptyAllSettin()` 检查 `emptyTable()` 结果，失败即中止（旧实现继续
+    删 BEGIN 并提示成功，残留规则会在重新开启后复活）；`startHotlinking()` 校验
+    建表结果后再写链。
+  - [banip.ctl.php](data/kangle/nodewww/webftp/vhost/control/banip.ctl.php)：
+    `addTable()` 改为返回严格 bool（原失败分支返回渲染后的 HTML 字符串恒为真，
+    调用方误判成功继续写链）、表名转字符串比对；`addTableFrom()`/`switchIp()`/
+    `switchUrl()`/`addBanipBatch()` 检查建表结果并在失败时报错；开关非法
+    `status` 不再落入默认分支返回「成功」，统一返回 `参数错误`。
+  - [geoip.ctl.php](data/kangle/nodewww/webftp/vhost/control/geoip.ctl.php)：
+    新增 `ensureTables()` 一次 `listTable()` 校验多表，`switchGeo()` 由两次表
+    列表往返收敛为一次；`addPreset()` 先收集待加洲并整批只
+    `ensureTable(!deny_geo)` 一次，`addRegionRule(..., $table_ready=true)` 复用
+    结果（原 6 个大洲各拉一次 WHM 表列表，最多 6 次多余往返），建表失败提前报错。
+  - [crontab.api.php](data/kangle/nodewww/webftp/framework/api/crontab.api.php)：
+    `runDay()`/`reloadNode()` 严格返回 bool：节点连接失败（false）、XML 解析
+    失败（null）、内核非 200（如 500）及节点配置缺 host/端口/非法 host 均判失败
+    （原只判 `=== false`，null/500 被当成成功）；`expireUser` 显式传数组参数，
+    单节点失败仍不中断其余节点。
+  - [capability.ctl.php](data/kangle/nodewww/webftp/vhost/control/capability.ctl.php)：
+    `capabilityGet()` 补齐与页面同口径的 `checkAccess('ent')` 校验，未开通产品
+    直接请求返回 403 JSON 且不释放会话锁/不调用 WHM。
+  - [ssl.ctl.php](data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php)：
+    `ssl()`/`domainSsl()` 在站点行缺失时提前明确拒绝（避免以降权调用传入空
+    uid/gid 在 PHP 8 抛 TypeError，且 domainSsl 不再先写库）；`sslForm()` 读取前
+    用 `ep_cert_filename_valid()` 过滤历史脏证书文件名；`http2()` 状态归一为 0/1。
+  - [hostcdn.ctl.php](data/kangle/nodewww/webftp/admin/control/hostcdn.ctl.php)：
+    `delHostcdn()` 删除 ID 先 `intval` 并拒绝负值。
+  - [certdeploy.ctl.php](data/kangle/nodewww/webftp/admin/control/certdeploy.ctl.php)：
+    新增 `normalizeResult()`，`listTasks`/`taskDetail`/`createTask`/`manualRetry`/
+    `install_cron` 返回 false/null 时回落完整默认结构，不再对 false 取下标产生
+    PHP 8 告警。
+  - 新增 [access_chain_cron_test.php](tests/php/access_chain_cron_test.php)（43 PASS）：
+    提取真实控制器方法动态验证防盗链建表/清空失败分支、banip 建表 bool、
+    geoip ensureTables/addRegionRule、cron 节点结果矩阵、capability 权限顺序、
+    ssl 空站点行/脏证书文件名/http2 归一、certdeploy 归一与静态接线。
+  - 同步扩展并更新 [kangle-test.sh](tests/kangle-test.sh) 第 89 轮 9 项静态断言。
+  - 回归：`make php-test` 80 个单测文件全部通过（新增 43 PASS）、
+    `kangle-test.sh` 1551 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：平台/DNS 计数改 SQL 聚合、导入/修复参数边界与空域名重建：
   - [vhost.dao.php](data/kangle/nodewww/webftp/framework/dao/vhost.dao.php) /
     [domains.dao.php](data/kangle/nodewww/webftp/framework/dao/domains.dao.php) /

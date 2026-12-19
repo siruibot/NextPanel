@@ -132,7 +132,7 @@ class GeoipControl extends Control
 		$vhost = getRole('vhost');
 
 		if ($status === 1) {
-			$ok = $this->ensureTable($table) && $this->ensureTable(self::BEGIN);
+			$ok = $this->ensureTables(array($table, self::BEGIN));
 
 			if ($ok && $exists == false) {
 				$arr = array('action' => 'table:' . $table, 'name' => $table);
@@ -248,6 +248,7 @@ class GeoipControl extends Control
 		$added = 0;
 		$skipped = 0;
 		$failed = 0;
+		$targets = array();
 
 		foreach ($tree as $continent => $countries) {
 			// 亚洲不封禁：一键预设面向「屏蔽境外访问」的常见场景
@@ -260,11 +261,24 @@ class GeoipControl extends Control
 				continue;
 			}
 
-			if ($this->addRegionRule(self::DENY_TABLE, 'deny', array($continent), $continent)) {
-				$added++;
+			$targets[] = $continent;
+		}
+
+		if (!empty($targets)) {
+			/* 低负载：一条批量预设最多 6 个大洲，原实现每条规则都 ensureTable()
+			 * 拉一次完整表列表（6 次 WHM 往返）；整批只确保一次表存在。 */
+			if (!$this->ensureTable(self::DENY_TABLE)) {
+				audit('geoip', 'addPreset', 'overseas', 'error', array('reason' => 'cannot_create_table'));
+				$this->json_exit(array('code' => 500, 'msg' => '无法创建地区封禁规则表'));
 			}
-			else {
-				$failed++;
+
+			foreach ($targets as $continent) {
+				if ($this->addRegionRule(self::DENY_TABLE, 'deny', array($continent), $continent, true)) {
+					$added++;
+				}
+				else {
+					$failed++;
+				}
 			}
 		}
 
@@ -364,9 +378,10 @@ class GeoipControl extends Control
 	 * @param string $mode  deny|allow
 	 * @param array  $path   地区路径段
 	 * @param string $name   规则显示名
+	 * @param bool   $table_ready 调用方已确保目标表存在（批量调用省去重复 listTable）
 	 * @return bool
 	 */
-	private function addRegionRule($table, $mode, $path, $name)
+	private function addRegionRule($table, $mode, $path, $name, $table_ready = false)
 	{
 		// 参数形态对齐 response.ctl.php addGzip 的 header/val/regex。
 		$models = array('acl_header' => array());
@@ -381,7 +396,7 @@ class GeoipControl extends Control
 
 		$arr = array('action' => $mode === 'allow' ? 'allow' : 'deny', 'name' => $name);
 
-		return $this->ensureTable($table) && $this->access->addChain($table, $arr, $models);
+		return ($table_ready || $this->ensureTable($table)) && $this->access->addChain($table, $arr, $models);
 	}
 
 	/**
@@ -458,19 +473,45 @@ class GeoipControl extends Control
 	 */
 	private function ensureTable($name)
 	{
+		return $this->ensureTables(array($name));
+	}
+
+	/**
+	 * 一次 WHM list_table 调用确保多张表存在（缺失项逐个创建）。
+	 *
+	 * switchGeo 原先分别调用两次 ensureTable()，每次都会拉一遍完整表列表；
+	 * 多张表一并收敛到一次往返，降低 WHM 压力。
+	 *
+	 * @param array $names
+	 * @return bool
+	 */
+	private function ensureTables($names)
+	{
 		$tables = $this->access->listTable();
 
 		if ($tables === false) {
 			return false;
 		}
 
+		$existing = array();
+
 		foreach ($tables as $table) {
-			if ((string) $table === $name) {
-				return true;
-			}
+			$existing[(string) $table] = true;
 		}
 
-		return $this->access->addTable($name);
+		foreach ($names as $name) {
+			if (isset($existing[$name])) {
+				continue;
+			}
+
+			if (!$this->access->addTable($name)) {
+				return false;
+			}
+
+			$existing[$name] = true;
+		}
+
+		return true;
 	}
 
 	/**

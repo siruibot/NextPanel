@@ -24,7 +24,14 @@ class CapabilityControl extends Control
 
 	public function capabilityGet()
 	{
-		// 高频轮询（5s）：构造期已完成鉴权，后续只读会话。先释放文件会话锁，
+		/* 与 capabilityFrom() 同口径校验产品权限：构造期只做了 needRole('vhost')，
+		 * 未开通该功能的产品可直接构造本 AJAX 请求读取连接与负载数据。 */
+		if (apicall('access', 'checkAccess', array('ent')) !== true) {
+			header('Content-Type: application/json; charset=utf-8');
+			exit(json_encode(array('error' => 1, 'code' => 403)));
+		}
+
+		// 高频轮询（5s）：鉴权完成，后续只读会话。先释放文件会话锁，
 		// 避免等待 WHM 返回期间阻塞同浏览器其它标签页的并发请求。
 		ep_session_release_lock();
 		header('Content-Type: application/json; charset=utf-8');

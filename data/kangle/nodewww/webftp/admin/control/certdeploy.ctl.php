@@ -38,7 +38,8 @@ class CertdeployControl extends control
 		}
 
 		$page_count = 20;
-		$ret = apicall('certtask', 'listTasks', array($status, $page, $page_count));
+		$defaults = array('total' => 0, 'list' => array(), 'counts' => array());
+		$ret = $this->normalizeResult(apicall('certtask', 'listTasks', array($status, $page, $page_count)), $defaults);
 		$count = intval($ret['total']);
 		$total_page = ceil($count / $page_count);
 
@@ -48,7 +49,7 @@ class CertdeployControl extends control
 
 		if ($page > $total_page) {
 			$page = $total_page;
-			$ret = apicall('certtask', 'listTasks', array($status, $page, $page_count));
+			$ret = $this->normalizeResult(apicall('certtask', 'listTasks', array($status, $page, $page_count)), $defaults);
 		}
 
 		// 新建表单的候选项：持证站点 × 辅节点（只查 name 列，避免加载整张 vhost 表）
@@ -86,9 +87,10 @@ class CertdeployControl extends control
 	public function log()
 	{
 		$id = intval(ep_request_str('id'));
-		$ret = apicall('certtask', 'taskDetail', array($id, 500));
+		$ret = $this->normalizeResult(apicall('certtask', 'taskDetail', array($id, 500)),
+			array('success' => false, 'task' => array(), 'logs' => array()));
 
-		if (!$ret['success']) {
+		if (empty($ret['success'])) {
 			$this->_tpl->assign('msg', '任务不存在（id=' . $id . '），可能已被删除。');
 			$this->_tpl->assign('jump_url', '?c=certdeploy&a=pageList');
 			return $this->_tpl->fetch('msg.html');
@@ -113,7 +115,8 @@ class CertdeployControl extends control
 
 		$page = max(1, intval(ep_request_str('page')));
 		$size = max(1, intval(ep_request_str('size')) ?: 20);
-		$ret = apicall('certtask', 'listTasks', array($status, $page, $size));
+		$ret = $this->normalizeResult(apicall('certtask', 'listTasks', array($status, $page, $size)),
+			array('total' => 0, 'list' => array(), 'counts' => array()));
 
 		if (!headers_sent()) {
 			header('Content-Type: application/json; charset=utf-8');
@@ -132,8 +135,9 @@ class CertdeployControl extends control
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$vhost = ep_request_str('vhost');
 		$node = ep_request_str('node');
-		$ret = apicall('certtask', 'createTask', array($vhost, $node));
-		audit('certdeploy', 'create', $vhost . '@' . $node, $ret['success'] ? 'success' : 'error', array('msg' => $ret['msg']));
+		$ret = $this->normalizeResult(apicall('certtask', 'createTask', array($vhost, $node)),
+			array('success' => false, 'msg' => '证书任务服务不可用'));
+		audit('certdeploy', 'create', $vhost . '@' . $node, !empty($ret['success']) ? 'success' : 'error', array('msg' => $ret['msg']));
 		$this->_tpl->assign('msg', $ret['msg']);
 		$this->_tpl->assign('jump_url', '?c=certdeploy&a=pageList');
 		return $this->_tpl->fetch('msg.html');
@@ -148,8 +152,9 @@ class CertdeployControl extends control
 		// 立即重试会同步推送证书到辅节点（等待远端 WHM），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
-		$ret = apicall('certtask', 'manualRetry', array($id));
-		audit('certdeploy', 'retry', 'task#' . $id, $ret['success'] ? 'success' : 'error', array('msg' => $ret['msg']));
+		$ret = $this->normalizeResult(apicall('certtask', 'manualRetry', array($id)),
+			array('success' => false, 'msg' => '证书任务服务不可用'));
+		audit('certdeploy', 'retry', 'task#' . $id, !empty($ret['success']) ? 'success' : 'error', array('msg' => $ret['msg']));
 
 		if (ep_request_str('ajax') !== '') {
 			if (!headers_sent()) {
@@ -186,9 +191,10 @@ class CertdeployControl extends control
 	public function installCron()
 	{
 		$this->require_post();
-		$ret = apicall('certtask', 'install_cron', array());
-		audit('certdeploy', 'installCron', 'ep_certtask', $ret['success'] ? 'success' : 'error', array('msg' => $ret['msg']));
-		$this->_tpl->assign('msg', $ret['success'] ? ('计划任务已安装：' . $ret['msg']) : ('安装失败：' . $ret['msg']));
+		$ret = $this->normalizeResult(apicall('certtask', 'install_cron', array()),
+			array('success' => false, 'msg' => '证书任务服务不可用'));
+		audit('certdeploy', 'installCron', 'ep_certtask', !empty($ret['success']) ? 'success' : 'error', array('msg' => $ret['msg']));
+		$this->_tpl->assign('msg', !empty($ret['success']) ? ('计划任务已安装：' . $ret['msg']) : ('安装失败：' . $ret['msg']));
 		$this->_tpl->assign('jump_url', '?c=certdeploy&a=pageList');
 		return $this->_tpl->fetch('msg.html');
 	}
@@ -216,6 +222,23 @@ class CertdeployControl extends control
 		$this->_tpl->assign('msg', '已执行一轮：' . nl2br(htmlspecialchars(strval($line), ENT_QUOTES, 'UTF-8')));
 		$this->_tpl->assign('jump_url', '?c=certdeploy&a=pageList');
 		return $this->_tpl->fetch('msg.html');
+	}
+
+	/**
+	 * 归一 certtask API 返回值：API 不可用（false/null）时不再对 false 取下标
+	 * 产生 PHP 8 警告与空白列表，统一回落为结构完整的空结果。
+	 *
+	 * @param mixed $ret
+	 * @param array $defaults
+	 * @return array
+	 */
+	private function normalizeResult($ret, $defaults)
+	{
+		if (!is_array($ret)) {
+			return $defaults;
+		}
+
+		return $ret + $defaults;
 	}
 }
 

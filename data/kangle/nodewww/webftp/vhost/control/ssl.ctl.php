@@ -31,6 +31,16 @@ class SslControl extends Control
 		$this->_tpl->assign('certificate', '');
 		$this->_tpl->assign('certificate_key', '');
 
+		/* 证书/私钥文件名同样参与 doc_root 拼接：历史脏数据若带 `../`，即使已
+		 * 降到站点用户也会越界读取/删除站点目录外文件；非法名直接按未设置处理。 */
+		if (!empty($user['certificate']) && !ep_cert_filename_valid($user['certificate'])) {
+			$user['certificate'] = '';
+		}
+
+		if (!empty($user['certificate_key']) && !ep_cert_filename_valid($user['certificate_key'])) {
+			$user['certificate_key'] = '';
+		}
+
 		if ($user['certificate']) {
 			$file = $user['doc_root'] . '/' . $user['certificate'];
 
@@ -102,6 +112,12 @@ class SslControl extends Control
 		$certificate_key = ep_request_str('certificate_key', '', null, false);
 		$vhost = getRole('vhost');
 		$user = ep_vhost_user($vhost);
+
+		/* 站点已被删除或数据库异常时 ep_vhost_user() 返回空数组：后续直接取
+		 * uid/gid 传进 posix_seteuid() 在 PHP 8 会抛 TypeError，且提示不明确。 */
+		if (empty($user)) {
+			exit("<script language='javascript'>alert('站点信息读取失败，请刷新后重试');history.go(-1);</script>");
+		}
 
 		if (!empty($certificate) && !empty($certificate_key)){
 			$check = $this->check_cert($certificate, $certificate_key);
@@ -347,6 +363,12 @@ class SslControl extends Control
 		$certificate_key = ep_request_str('certificate_key', '', null, false);
 		$user = ep_vhost_user($vhost);
 
+		/* 同 ssl()：站点行缺失时先明确拒绝，避免后续降权调用传入空 uid/gid
+		 * 在 PHP 8 抛 TypeError 且已执行前面基于 $info 的写库动作。 */
+		if (empty($user)) {
+			exit("<script language='javascript'>alert('站点信息读取失败，请刷新后重试');history.go(-1);</script>");
+		}
+
 		if (!empty($certificate) && !empty($certificate_key)){
 			$check = $this->check_cert($certificate, $certificate_key);
 			if($check !== true){
@@ -476,7 +498,8 @@ class SslControl extends Control
 		$this->require_post();
 		// 保存后重载引擎并等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$status = intval(ep_request_str('status'));
+		// 仅接受 1/0：原实现任意整数直接写库，引擎配置出现非 0/1 值行为未定义。
+		$status = intval(ep_request_str('status')) === 1 ? 1 : 0;
 
 		$vhost = getRole('vhost');
 		$arr = array('http2' => $status);

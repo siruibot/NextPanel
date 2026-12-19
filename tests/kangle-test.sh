@@ -8593,7 +8593,8 @@ if grep -Fq "if (\$table == BEGIN) {" "$WEBROOT/vhost/control/protection.ctl.php
 else
   ok "防盗链表存在性判断已修正"
 fi
-grep -Fq "if (\$table == DENY_PATH_TABLE)" "$WEBROOT/vhost/control/protection.ctl.php" \
+grep -Fq "if (\$name === DENY_PATH_TABLE)" "$WEBROOT/vhost/control/protection.ctl.php" \
+  && grep -Fq "if (\$name === BEGIN)" "$WEBROOT/vhost/control/protection.ctl.php" \
   && ok "防盗链表按目标表名判定" \
   || bad "防盗链表未按目标表名判定"
 grep -Fq '$paths = array();' "$WEBROOT/vhost/control/protection.ctl.php" \
@@ -12516,6 +12517,75 @@ grep -Fq '$pdo->quote($name) . '\'',NULL,'\'' . $pdo->quote($doc_root)' "$R88_UT
 grep -Fq "php tests/php/platform_count_lowload_test.php" "$ROOT/Makefile" \
   && grep -Fq "PHP platform_count_lowload_test: PASS=" "$ROOT/tests/php/platform_count_lowload_test.php" \
   && ok "本轮新增 platform_count_lowload_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
+# ── 第 89 轮：防盗链/黑名单建表失败处理、地区预设批量建表与定时任务/SSL 边界 ──
+R89_PROT="$ROOT/data/kangle/nodewww/webftp/vhost/control/protection.ctl.php"
+R89_BANIP="$ROOT/data/kangle/nodewww/webftp/vhost/control/banip.ctl.php"
+R89_GEOIP="$ROOT/data/kangle/nodewww/webftp/vhost/control/geoip.ctl.php"
+R89_CRON="$ROOT/data/kangle/nodewww/webftp/framework/api/crontab.api.php"
+R89_CAP="$ROOT/data/kangle/nodewww/webftp/vhost/control/capability.ctl.php"
+R89_SSL="$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php"
+R89_CDEP="$ROOT/data/kangle/nodewww/webftp/admin/control/certdeploy.ctl.php"
+R89_HCDN="$ROOT/data/kangle/nodewww/webftp/admin/control/hostcdn.ctl.php"
+R89_PFROM_LINE="$(grep -nF 'public function addProtectionTableFrom()' "$R89_PROT" | head -1 | cut -d: -f1)"
+R89_PFROM_ADD_LINE="$(awk -v s="$R89_PFROM_LINE" 'NR>s && /function addProtectionTable/ {exit} NR>s && /\$access->addTable\(/ {print NR; exit}' "$R89_PROT")"
+if grep -Fq 'if (!$this->addProtectionTable())' "$R89_PROT" \
+  && grep -Fq 'if ($name === BEGIN)' "$R89_PROT" \
+  && grep -Fq 'if ($name === DENY_PATH_TABLE)' "$R89_PROT" \
+  && grep -Fq 'if (!$begin_found && !$access->addTable(BEGIN))' "$R89_PROT" \
+  && grep -Fq 'if (!$table_found && !$access->addTable(DENY_PATH_TABLE))' "$R89_PROT" \
+  && grep -Fq "exit('清空失败：规则表清空异常');" "$R89_PROT" \
+  && [[ -z "$R89_PFROM_ADD_LINE" ]]; then
+  ok "防盗链建表按缺失项分别判断、进页不再重复 addTable(BEGIN)、清空表失败中止"
+else
+  bad "防盗链仍重复建表/吞建表失败/清空失败继续删链"
+fi
+grep -Fq 'return (bool) $this->access->addTable($tablename);' "$R89_BANIP" \
+  && grep -Fq 'if ((string) $table === (string) $tablename)' "$R89_BANIP" \
+  && grep -Fq 'if (!$this->addTable(DENY_BANIP_TABLE) || !$this->addTable(BEGIN))' "$R89_BANIP" \
+  && grep -Fq 'if (!$this->addTable(DENY_BANURL_TABLE) || !$this->addTable(BEGIN))' "$R89_BANIP" \
+  && grep -Fq "exit('参数错误');" "$R89_BANIP" \
+  && grep -Fq '创建规则表失败，未导入任何规则' "$R89_BANIP" \
+  && ok "banip addTable 严格 bool、建表失败前置报错且非法开关状态不再报成功" \
+  || bad "banip 仍以 HTML 字符串冒充成功或非法状态返回成功"
+grep -Fq 'private function ensureTables($names)' "$R89_GEOIP" \
+  && grep -Fq '$ok = $this->ensureTables(array($table, self::BEGIN));' "$R89_GEOIP" \
+  && grep -Fq '$targets[] = $continent;' "$R89_GEOIP" \
+  && grep -Fq "addRegionRule(self::DENY_TABLE, 'deny', array(\$continent), \$continent, true)" "$R89_GEOIP" \
+  && grep -Fq '($table_ready || $this->ensureTable($table))' "$R89_GEOIP" \
+  && ok "geoip switchGeo 单次 listTable 校验双表、addPreset 整批只 ensureTable 一次" \
+  || bad "geoip 仍逐洲/逐表重复拉取 WHM 表列表"
+grep -Fq "daocall('vhost', 'expireUser', array());" "$R89_CRON" \
+  && grep -Fq 'if (!$this->reloadNode($node)) {' "$R89_CRON" \
+  && grep -Fq "return is_object(\$result) && method_exists(\$result, 'getCode') && \$result->getCode() == 200;" "$R89_CRON" \
+  && grep -Fq "preg_match('/^[A-Za-z0-9_.\-:]{1,253}$/', \$host)" "$R89_CRON" \
+  && ! grep -Fq '$this->reloadNode($node) === false' "$R89_CRON" \
+  && ok "cron runDay 严格判定节点重载结果（null/非200/畸形配置均失败）" \
+  || bad "cron runDay 仍把 null/500 或畸形节点配置当成成功"
+grep -Fq "apicall('access', 'checkAccess', array('ent')) !== true" "$R89_CAP" \
+  && grep -Fq "exit(json_encode(array('error' => 1, 'code' => 403)));" "$R89_CAP" \
+  && ok "capabilityGet 与页面同口径校验产品权限（未开通返回 403 JSON）" \
+  || bad "capabilityGet 可绕过页面权限直接读取连接/负载"
+grep -Fq "if (!empty(\$user['certificate']) && !ep_cert_filename_valid(\$user['certificate'])) {" "$R89_SSL" \
+  && grep -Fq "if (!empty(\$user['certificate_key']) && !ep_cert_filename_valid(\$user['certificate_key'])) {" "$R89_SSL" \
+  && grep -Fq "站点信息读取失败，请刷新后重试" "$R89_SSL" \
+  && grep -Fq "\$status = intval(ep_request_str('status')) === 1 ? 1 : 0;" "$R89_SSL" \
+  && ok "ssl 表单校验脏证书文件名、缺失站点行提前拒绝、http2 状态归一 0/1" \
+  || bad "ssl 仍读取越界证书文件名、空站点行进 setuid 或接受任意 http2 值"
+grep -Fq 'private function normalizeResult($ret, $defaults)' "$R89_CDEP" \
+  && grep -Fq "\$this->normalizeResult(apicall('certtask', 'listTasks'" "$R89_CDEP" \
+  && grep -Fq "\$this->normalizeResult(apicall('certtask', 'taskDetail'" "$R89_CDEP" \
+  && grep -Fq 'if (!is_array($ret)) {' "$R89_CDEP" \
+  && ok "certdeploy 归一 certtask API 失败返回值，避免对 false 取下标" \
+  || bad "certdeploy 仍直接对 API false 取下标"
+grep -Fq "\$id = intval(ep_request_str('id'));" "$R89_HCDN" \
+  && grep -Fq '$id < 0 || !$access->delChain(CDN_TABLE, $id)' "$R89_HCDN" \
+  && ok "hostcdn delHostcdn 删除 ID 转整数后再下发 WHM" \
+  || bad "hostcdn 仍把未校验字符串 ID 传进 delChain"
+grep -Fq "php tests/php/access_chain_cron_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP access_chain_cron_test: PASS=" "$ROOT/tests/php/access_chain_cron_test.php" \
+  && ok "本轮新增 access_chain_cron_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
 printf '\n----------------------------------------------\n'

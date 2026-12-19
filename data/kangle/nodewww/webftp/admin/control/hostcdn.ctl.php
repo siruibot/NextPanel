@@ -95,9 +95,9 @@ class HostcdnControl extends control
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$access = new Access();
-		$id = ep_request_str('id');
+		$id = intval(ep_request_str('id'));
 
-		if (!$access->delChain(CDN_TABLE, $id)) {
+		if ($id < 0 || !$access->delChain(CDN_TABLE, $id)) {
 			$this->_tpl->assign('msg', '删除失败!');
 			return $this->fetch('msg.html');
 		}
