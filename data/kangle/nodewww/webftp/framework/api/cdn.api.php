@@ -4,6 +4,8 @@ class CdnAPI extends API
 	private $setting;
 	private $cdn_prefix = '@';
 	private $cdndir = 'cdn';
+	/** 单个站点文件（access/cert）读取上限：8 MiB，防止超大文件拖垮同步进程 */
+	const MAX_DOC_FILE_BYTES = 8388608;
 
 	public function __construct()
 	{
@@ -12,6 +14,36 @@ class CdnAPI extends API
 		// null，!$x / 拼接等行为与旧代码一致。
 		$setting = daocall('setting', 'getAll', array());
 		$this->setting = array_merge(array('local_cdn_name' => null), is_array($setting) ? $setting : array());
+	}
+
+	/**
+	 * 读取已通过 ep_doc_file() 解析的站点文件并 base64。
+	 * 软链/非普通文件/不可读/超过 MAX_DOC_FILE_BYTES 一律返回 null，
+	 * 避免站点用户用超大文件或竞态替换把 root 同步进程拖垮（OOM）。
+	 *
+	 * @param mixed $path ep_doc_file() 返回的站点内真实路径
+	 * @return string|null
+	 */
+	private function read_doc_file_b64($path)
+	{
+		if (!is_string($path) || $path === '' || is_link($path) || !is_file($path) || !is_readable($path)) {
+			return null;
+		}
+
+		$size = @filesize($path);
+
+		if ($size === false || $size > self::MAX_DOC_FILE_BYTES) {
+			return null;
+		}
+
+		// 限长读取并复核：文件在 filesize() 与读取之间可能被站点用户写大。
+		$data = @file_get_contents($path, false, null, 0, self::MAX_DOC_FILE_BYTES + 1);
+
+		if ($data === false || strlen($data) > self::MAX_DOC_FILE_BYTES) {
+			return null;
+		}
+
+		return base64_encode($data);
 	}
 
 	/**
@@ -81,10 +113,15 @@ class CdnAPI extends API
 
 		/* 站点文件由站点用户掌控：解析路径统一走 ep_doc_file()，拒绝软链与
 		 * 越界路径，避免同步进程以 root 把站点外文件读进 CDN 载荷。 */
-		$xmlfile = ep_doc_file($vhostinfo['doc_root'], $vhostinfo['access']);
+		$xmlfile = ep_doc_file(isset($vhostinfo['doc_root']) ? $vhostinfo['doc_root'] : '',
+			isset($vhostinfo['access']) ? $vhostinfo['access'] : '');
 
-		if ($xmlfile !== false && file_exists($xmlfile)) {
-			$poststr['access'] = base64_encode(file_get_contents($xmlfile));
+		if ($xmlfile !== false) {
+			$access_data = $this->read_doc_file_b64($xmlfile);
+
+			if ($access_data !== null) {
+				$poststr['access'] = $access_data;
+			}
 		}
 
 		$ok = 0;
@@ -122,10 +159,15 @@ class CdnAPI extends API
 
 		/* 站点文件由站点用户掌控：解析路径统一走 ep_doc_file()，拒绝软链与
 		 * 越界路径，避免同步进程以 root 把站点外文件读进 CDN 载荷。 */
-		$xmlfile = ep_doc_file($vhostinfo['doc_root'], $vhostinfo['access']);
+		$xmlfile = ep_doc_file(isset($vhostinfo['doc_root']) ? $vhostinfo['doc_root'] : '',
+			isset($vhostinfo['access']) ? $vhostinfo['access'] : '');
 
-		if ($xmlfile !== false && file_exists($xmlfile)) {
-			$poststr['access'] = base64_encode(file_get_contents($xmlfile));
+		if ($xmlfile !== false) {
+			$access_data = $this->read_doc_file_b64($xmlfile);
+
+			if ($access_data !== null) {
+				$poststr['access'] = $access_data;
+			}
 		}
 
 		return $this->sync_cdn($node, $poststr);
@@ -149,7 +191,8 @@ class CdnAPI extends API
 		}
 
 		$result = $whm->callEpanel($whmCall, 10);
-		if ($result && $result->getCode() == 200) {
+		// callEpanel 失败可能是 false/null/错误字符串：非对象直接判失败，避免 ->getCode() 致命。
+		if (is_object($result) && method_exists($result, 'getCode') && $result->getCode() == 200) {
 			return true;
 		}
 
@@ -161,9 +204,22 @@ class CdnAPI extends API
 	 * @param array $nodes
 	 * @param string $vhost
 	 */
-	public function sync_vhost_cdn($node, $vhostname)
+	public function sync_vhost_cdn($node, $vhostname, $skip_test = false)
 	{
-		$vhost = $vhostname ? $vhostname : getRole('vhost');
+		if (!is_array($node) || empty($node['host'])) {
+			return false;
+		}
+
+		$vhost = is_scalar($vhostname) ? trim(strval($vhostname)) : '';
+
+		if ($vhost === '') {
+			$vhost = getRole('vhost');
+		}
+
+		if (!is_string($vhost) || $vhost === '') {
+			return false;
+		}
+
 		$vhostinfo = daocall('vhost', 'getVhost', array($vhost));
 
 		if (!is_array($vhostinfo)) {
@@ -191,13 +247,20 @@ class CdnAPI extends API
 
 		/* 站点文件由站点用户掌控：解析路径统一走 ep_doc_file()，拒绝软链与
 		 * 越界路径，避免同步进程以 root 把站点外文件读进 CDN 载荷。 */
-		$xmlfile = ep_doc_file($vhostinfo['doc_root'], $vhostinfo['access']);
+		$xmlfile = ep_doc_file(isset($vhostinfo['doc_root']) ? $vhostinfo['doc_root'] : '',
+			isset($vhostinfo['access']) ? $vhostinfo['access'] : '');
 
-		if ($xmlfile !== false && file_exists($xmlfile)) {
-			$poststr['access'] = base64_encode(file_get_contents($xmlfile));
+		if ($xmlfile !== false) {
+			$access_data = $this->read_doc_file_b64($xmlfile);
+
+			if ($access_data !== null) {
+				$poststr['access'] = $access_data;
+			}
 		}
 
-		if (!$this->test_node($node)) {
+		/* sync_host_flow() 入口已探测过节点连通性，批量同步时传 true 跳过
+		 * 每站点一次重复 test 往返（N 个站点由 N 次额外请求降为 0 次）。 */
+		if (!$skip_test && !$this->test_node($node)) {
 			return false;
 		}
 
@@ -226,7 +289,8 @@ class CdnAPI extends API
 		}
 
 		$result = $whm->callEpanel($whmCall, 10);
-		if ($result && $result->getCode() == 200) {
+		// callEpanel 失败可能是 false/null/错误字符串：非对象直接判失败，避免 ->getCode() 致命。
+		if (is_object($result) && method_exists($result, 'getCode') && $result->getCode() == 200) {
 			return true;
 		}
 
@@ -249,11 +313,28 @@ class CdnAPI extends API
 			return array('success' => true, 'skipped' => true, 'reason' => '未配置辅节点');
 		}
 
+		$ok = 0;
+		$errors = array();
+		$total = count($nodes);
+
 		foreach ($nodes as $node) {
-			$this->del_node_cdn($node, $vhost);
+			if ($this->del_node_cdn($node, $vhost)) {
+				$ok++;
+			}
+			else {
+				$label = (is_array($node) && !empty($node['name'])) ? $node['name']
+					: ((is_array($node) && !empty($node['host'])) ? $node['host'] : 'unknown');
+				$errors[] = $label . ': 删除失败';
+			}
 		}
 
-		return true;
+		// 原实现忽略每个节点的删除结果恒返回 true，全部节点失败也向上报成功。
+		return array(
+			'success' => $ok === $total,
+			'ok' => $ok,
+			'total' => $total,
+			'errors' => $errors,
+		);
 	}
 
 	/**
@@ -278,7 +359,8 @@ class CdnAPI extends API
 
 		$whmCall->addParam('vhost', $vhost);
 		$result = $whm->callEpanel($whmCall, 10);
-		if ($result && $result->getCode() == 200) {
+		// callEpanel 失败可能是 false/null/错误字符串：非对象直接判失败，避免 ->getCode() 致命。
+		if (is_object($result) && method_exists($result, 'getCode') && $result->getCode() == 200) {
 			return true;
 		}
 
@@ -354,6 +436,10 @@ class CdnAPI extends API
 	 */
 	public function sync_host_flow($node, $t, $month, $day, $hour)
 	{
+		if (!is_array($node) || empty($node['host'])) {
+			return false;
+		}
+
 		if (!$this->test_node($node)) {
 			return false;
 		}
@@ -368,7 +454,8 @@ class CdnAPI extends API
 		$sync_failed = 0;
 		$flow_success = 1;
 		$post_failed = 2;
-		$this->updateSyncStatus($node['name'], $sync_failed);
+		$node_name = isset($node['name']) ? $node['name'] : '';
+		$this->updateSyncStatus($node_name, $sync_failed);
 		$whm = apicall('nodes', 'makeEpanelWhm', array($node['host'], $node['port'], $node['skey']));
 
 		if (!$whm) {
@@ -386,16 +473,21 @@ class CdnAPI extends API
 
 		$result = $whm->callEpanel($whmCall, 10);
 
-		if (!$result) {
+		/* callEpanel 失败可能是 false/null/错误字符串：只判 !$result 会让非对象结果
+		 * 落到 ->get()/->getCode()，PHP 8 直接致命，整轮流量同步中断。 */
+		if (!is_object($result) || !method_exists($result, 'get') || !method_exists($result, 'getCode')) {
 			setLastError("callepanel is false\r\n");
 			return false;
 		}
 
 		$ret = array('nvhs' => array(), 'dvhs' => array());
-		$vhs = json_decode($result->get('vhs'), true);
+		// getflow2 在没有 CDN 站点时返回 404（无 vhs 字段），据此走「同步全部本地站点」。
+		$raw_vhs = ($result->getCode() == 200) ? $result->get('vhs') : '';
+		$vhs = (is_string($raw_vhs) && $raw_vhs !== '' && strlen($raw_vhs) <= self::MAX_DOC_FILE_BYTES)
+			? json_decode($raw_vhs, true) : null;
 
 		if (is_array($vhs) && 0 < count($vhs)) {
-			$this->updateSyncStatus($node['name'], $flow_success);
+			$this->updateSyncStatus($node_name, $flow_success);
 			$vhs = $this->delPrefix($this->stdClassToArray($vhs), $this->cdn_prefix . $this->setting['local_cdn_name'] . '_');
 			$this->insert_flow($vhs, $hour, $day, $month, 'global.db');
 			$r = $this->getNvhs($lvhs, $vhs);
@@ -412,12 +504,24 @@ class CdnAPI extends API
 
 		if (0 < count($nvhs)) {
 			foreach ($nvhs as $vh) {
-				$this->sync_vhost_cdn($node, $vh['name']);
+				/* 远端返回的 name 可能是数组/空值：校验后跳过，避免非法下标/类型错误。
+				 * 入口已 test_node，这里跳过每站点的重复探测（低负载）。 */
+				if (!is_array($vh) || !isset($vh['name']) || !is_string($vh['name'])
+					|| trim($vh['name']) === '') {
+					continue;
+				}
+
+				$this->sync_vhost_cdn($node, $vh['name'], true);
 			}
 		}
 
 		if (0 < count($ret['dvhs'])) {
 			foreach ($ret['dvhs'] as $d) {
+				if (!is_array($d) || !isset($d['name']) || !is_string($d['name'])
+					|| trim($d['name']) === '') {
+					continue;
+				}
+
 				$this->del_node_cdn($node, $d['name']);
 			}
 		}
@@ -533,9 +637,12 @@ class CdnAPI extends API
 
 		foreach ($vhs as $vh) {
 			/* name 来自远端节点 JSON，正常为字符串。若被改写成数组，
-			 * strlen()/substr() 在 PHP 8 抛 TypeError，整轮同步中断。 */
+			 * strlen()/substr() 在 PHP 8 抛 TypeError，整轮同步中断。
+			 * 同时必须精确以本节点前缀开头：否则异常/被控辅节点返回任意
+			 * 名称会被截断后当成站点名，进而误删本地同名站点。 */
 			if (!is_array($vh) || !isset($vh['name']) || !is_string($vh['name'])
-				|| strlen($vh['name']) < $len) {
+				|| strlen($vh['name']) <= $len
+				|| strncmp($vh['name'], $prefix, $len) !== 0) {
 				continue;
 			}
 
@@ -653,11 +760,31 @@ class CdnAPI extends API
 			return $v;
 		}
 
+		/* 低负载：原实现 O(n*m) 双层遍历（站点多时同步/列表接口放大成平方级）；
+		 * 先建 name 哈希索引，再按 c_arr 顺序取回，语义与逐项比较一致。 */
+		$index = array();
+
+		foreach ($s_arr as $s) {
+			if (!is_array($s) || !isset($s['name']) || !is_scalar($s['name'])) {
+				continue;
+			}
+
+			$index[strval($s['name'])][] = $s;
+		}
+
 		foreach ($c_arr as $c) {
-			foreach ($s_arr as $s) {
-				if (is_array($s) && isset($s['name']) && $c == $s['name']) {
-					$v[] = $s;
-				}
+			if (!is_scalar($c)) {
+				continue;
+			}
+
+			$key = strval($c);
+
+			if (!isset($index[$key])) {
+				continue;
+			}
+
+			foreach ($index[$key] as $row) {
+				$v[] = $row;
 			}
 		}
 
@@ -753,15 +880,20 @@ class CdnAPI extends API
 
 			$access_path = ep_doc_file($vh['doc_root'], $vh['access']);
 
-			if ($access_path === false || !file_exists($access_path)) {
+			if ($access_path === false) {
 				continue;
 			}
 
-			$access = base64_encode(file_get_contents($access_path));
+			$access = $this->read_doc_file_b64($access_path);
+
+			if ($access === null) {
+				continue;
+			}
+
 			$vh['access_str'] = $access;
 
 			foreach ($info_all as $info) {
-				if ($info['vhost'] == $vh['name']) {
+				if (is_array($info) && isset($info['vhost'], $vh['name']) && $info['vhost'] == $vh['name']) {
 					$vh['info'][] = $info;
 				}
 			}
@@ -965,14 +1097,30 @@ class CdnAPI extends API
 					}
 				}
 
-				if (!preg_match('#^https?://#i', $child->getAttribute('dir'))) {
+				$dir = $child->getAttribute('dir');
+
+				if (!preg_match('#^https?://#i', $dir) || strlen($dir) > 2048
+					|| preg_match('/[\x00-\x20\x7f]/', $dir)) {
 					return false;
 				}
+
+				$label = '';
 
 				foreach ($child->childNodes as $t) {
 					if ($t->nodeType !== XML_TEXT_NODE) {
 						return false;
 					}
+
+					$label .= $t->nodeValue;
+				}
+
+				/* 域名标签必须单段合法字符：被控/异常辅节点塞入空白、引号、
+				 * 换行或任意文本会被 kangle 当作额外 host 语法解析。 */
+				$label = trim($label);
+
+				if ($label === '' || strlen($label) > 255
+					|| !preg_match('/^[\p{L}\p{N}*._:\[\]-]+$/uD', $label)) {
+					return false;
 				}
 			}
 		}
@@ -1000,6 +1148,7 @@ class CdnAPI extends API
 		$poststr['info'] = json_encode($domain);
 		$poststr['mode'] = $mode;
 		$ok = 0;
+		$errors = array();
 
 		foreach ($nodes as $node) {
 			$whm = apicall('nodes', 'makeEpanelWhm', array($node['host'], $node['port'], $node['skey']));
@@ -1010,8 +1159,11 @@ class CdnAPI extends API
 
 			$whmCall = $this->getWhmUrl($node, $a);
 
+			/* 配置缺失时直接 exit 会打断调用方脚本/事务并把原始文本当响应输出，
+			 * 改为记录错误并中止（返回结构与成功路径一致）。 */
 			if ($whmCall === false) {
-				exit('本地节点名称未设置，请联系管理员');
+				$errors[] = '本地节点名称未设置，请联系管理员';
+				break;
 			}
 
 			foreach ($poststr as $k => $v) {
@@ -1020,12 +1172,17 @@ class CdnAPI extends API
 
 			$result = $whm->callEpanel($whmCall, 120);
 
-			if (is_object($result) && $result->getCode() == 200) {
+			if (is_object($result) && method_exists($result, 'getCode') && $result->getCode() == 200) {
 				$ok++;
 			}
 		}
 
-		return array('success' => $ok === count($nodes), 'ok' => $ok, 'total' => count($nodes));
+		return array(
+			'success' => $ok === count($nodes) && count($errors) === 0,
+			'ok' => $ok,
+			'total' => count($nodes),
+			'errors' => $errors,
+		);
 	}
 
 	/**
@@ -1050,16 +1207,19 @@ class CdnAPI extends API
 			return false;
 		}
 
-		$access_file = ep_doc_file($vhost_info['doc_root'], $vhost_info['access']);
+		$access_file = ep_doc_file(isset($vhost_info['doc_root']) ? $vhost_info['doc_root'] : '',
+			$vhost_info['access']);
+		$access_b64 = ($access_file === false) ? null : $this->read_doc_file_b64($access_file);
 
-		if ($access_file === false || !file_exists($access_file)) {
+		if ($access_b64 === null) {
 			return false;
 		}
 
-		$poststr['access'] = base64_encode(file_get_contents($access_file));
+		$poststr['access'] = $access_b64;
 		$poststr['vhost'] = $vhost;
 		$a = 'sync_cdn_access';
 		$ok = 0;
+		$errors = array();
 
 		foreach ($nodes as $node) {
 			$whm = apicall('nodes', 'makeEpanelWhm', array($node['host'], $node['port'], $node['skey']));
@@ -1071,7 +1231,8 @@ class CdnAPI extends API
 			$whmCall = $this->getWhmUrl($node, $a);
 
 			if ($whmCall === false) {
-				exit('本地节点名称未设置，请联系管理员');
+				$errors[] = '本地节点名称未设置，请联系管理员';
+				break;
 			}
 
 			foreach ($poststr as $k => $v) {
@@ -1080,12 +1241,17 @@ class CdnAPI extends API
 
 			$result = $whm->callEpanel($whmCall, 120);
 
-			if (is_object($result) && $result->getCode() == 200) {
+			if (is_object($result) && method_exists($result, 'getCode') && $result->getCode() == 200) {
 				$ok++;
 			}
 		}
 
-		return array('success' => $ok === count($nodes), 'ok' => $ok, 'total' => count($nodes));
+		return array(
+			'success' => $ok === count($nodes) && count($errors) === 0,
+			'ok' => $ok,
+			'total' => count($nodes),
+			'errors' => $errors,
+		);
 	}
 }
 

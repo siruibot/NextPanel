@@ -713,32 +713,76 @@ class CdnPrimaryAPI extends API
 			$GLOBALS['clean_flow_flag'] = 1;
 		}
 
-		try {
-			$pdo->beginTransaction();
+		/* 高并发/可靠性：与 cdn.api 同口径，批量写合并单事务；PDO 抛的是
+		 * Error/PDOException（Throwable），只 catch (Exception) 接不住。
+		 * 任一步失败回滚并显式失败，不再把半写批次当成功。 */
+		$in_tx = false;
 
+		try {
+			$in_tx = (bool) $pdo->beginTransaction();
+		}
+		catch (Throwable $e) {
+			$in_tx = false;
+		}
+
+		$ok = true;
+
+		try {
 			foreach ($vhs as $name => $vh) {
 				if (!is_array($vh) || !isset($vh['flow_limit']) || intval($vh['flow_limit']) <= 0) {
 					continue;
 				}
 
 				$flow_cache = isset($vh['flow_cache']) ? $vh['flow_cache'] : 0;
-				$flowobj->addFlow('flow_hour', $name, $this->hour, $vh['flow_limit'], $flow_cache);
-				$flowobj->addFlow('flow_day', $name, $this->day, $vh['flow_limit'], $flow_cache);
-				$flowobj->addFlow('flow_month', $name, $this->month, $vh['flow_limit'], $flow_cache);
-			}
 
-			$pdo->commit();
+				if ($flowobj->addFlow('flow_hour', $name, $this->hour, $vh['flow_limit'], $flow_cache) === false
+					|| $flowobj->addFlow('flow_day', $name, $this->day, $vh['flow_limit'], $flow_cache) === false
+					|| $flowobj->addFlow('flow_month', $name, $this->month, $vh['flow_limit'], $flow_cache) === false) {
+					$ok = false;
+				}
+			}
 		}
-		catch (Exception $e) {
-			if ($pdo->inTransaction()) {
-				$pdo->rollBack();
+		catch (Throwable $e) {
+			if ($in_tx) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e2) {
+				}
 			}
 
 			trigger_error('insert_flow 失败: ' . $e->getMessage());
 			return false;
 		}
 
-		return true;
+		if ($in_tx) {
+			if (!$ok) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e) {
+				}
+
+				return false;
+			}
+
+			try {
+				if ($pdo->commit() === false) {
+					$ok = false;
+				}
+			}
+			catch (Throwable $e) {
+				try {
+					$pdo->rollBack();
+				}
+				catch (Throwable $e2) {
+				}
+
+				$ok = false;
+			}
+		}
+
+		return $ok;
 	}
 
 	/**
@@ -750,7 +794,8 @@ class CdnPrimaryAPI extends API
 	{
 		$result = apicall('vhost', 'getFlow', array('@', 1));
 
-		if (!$result) {
+		// kangle 不可达时 apicall 可能返回 false/错误字符串：非对象直接失败，避免 ->get() 致命。
+		if (!is_object($result) || !method_exists($result, 'get')) {
 			echo "sync_host_flow not result\r\n";
 			return false;
 		}

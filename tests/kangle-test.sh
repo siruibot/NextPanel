@@ -12670,6 +12670,40 @@ grep -Fq "php tests/php/cdn_slave_backupremote_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 cdn_slave_backupremote_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 92 轮：CDN 旧同步链路边界/站点文件权限/流量事务加固 ──────────────
+R92_CDN="$ROOT/data/kangle/nodewww/webftp/framework/api/cdn.api.php"
+R92_VH="$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php"
+R92_PRI="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnPrimary.api.php"
+grep -Fq 'const MAX_DOC_FILE_BYTES = 8388608;' "$R92_CDN" \
+  && grep -Fq 'private function read_doc_file_b64($path)' "$R92_CDN" \
+  && grep -Fq "public function sync_vhost_cdn(\$node, \$vhostname, \$skip_test = false)" "$R92_CDN" \
+  && grep -Fq "\$this->sync_vhost_cdn(\$node, \$vh['name'], true)" "$R92_CDN" \
+  && grep -Fq "strncmp(\$vh['name'], \$prefix, \$len) !== 0" "$R92_CDN" \
+  && grep -Fq 'is_object($result) && method_exists($result, '\''getCode'\'')' "$R92_CDN" \
+  && grep -Fq "'success' => \$ok === \$total," "$R92_CDN" \
+  && ! grep -Fq "exit('本地节点名称未设置" "$R92_CDN" \
+  && ok "CDN 旧同步链路文件读取上限、非对象结果降级、前缀校验与去重探测" \
+  || bad "cdn.api 仍对非对象结果解引用/无前缀校验/重复探测/缺配置直接 exit"
+grep -Fq "preg_match('/^[\p{L}\p{N}*._:\[\]-]+$/uD', \$label)" "$R92_CDN" \
+  && grep -Fq 'is_link($path) || !is_file($path) || !is_readable($path)' "$R92_CDN" \
+  && ok "CDN 清单校验域名标签字符集并读取前校验文件类型/可读性" \
+  || bad "cdn.api 清单域名/dir 或站点文件读取仍无边界校验"
+grep -Fq 'basename($file) !== $file' "$R92_VH" \
+  && grep -Fq "realpath(rtrim(strval(\$doc_root)" "$R92_VH" \
+  && grep -Fq "strpos(\$real_n, \$base_n . '/') !== 0" "$R92_VH" \
+  && grep -Fq "setLastError('清除缓存失败,请联系管理员');" "$R92_VH" \
+  && ok "setSystemFile 拒绝非单段文件名/软链/越界 realpath，cleanCache 不再 exit" \
+  || bad "setSystemFile 仍可跟随中间目录软链或 cleanCache 直接 exit 打断响应"
+grep -Fq 'catch (Throwable $e)' "$R92_PRI" \
+  && grep -Fq 'if ($pdo->commit() === false) {' "$R92_PRI" \
+  && grep -Fq "if (!is_object(\$result) || !method_exists(\$result, 'get'))" "$R92_PRI" \
+  && ok "cdnPrimary 流量写入捕获 Throwable/回滚并校验 getFlow 结果对象" \
+  || bad "cdnPrimary insert_flow 仍只 catch Exception 或 getFlow 非对象致命"
+grep -Fq "php tests/php/cdn_vhost_sync_hardening_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP cdn_vhost_sync_hardening_test: PASS=" "$ROOT/tests/php/cdn_vhost_sync_hardening_test.php" \
+  && ok "本轮新增 cdn_vhost_sync_hardening_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

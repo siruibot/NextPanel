@@ -86,7 +86,8 @@ class VhostAPI extends API
 		$product_name = isset($params['product_name']) ? $params['product_name'] : '';
 
 		if (!$is_edit) {
-			$msg = apicall('vhost', 'checkName', array($params['name'], true));
+			$vhost_name = isset($params['name']) && is_scalar($params['name']) ? trim(strval($params['name'])) : '';
+			$msg = apicall('vhost', 'checkName', array($vhost_name, true));
 
 			if ($msg !== true) {
 				if ($msg === false) {
@@ -483,7 +484,8 @@ class VhostAPI extends API
 		$whm = apicall('nodes', 'makeWhm', array('localhost'));
 
 		if (!$whm) {
-			exit('清除缓存失败,请联系管理员');
+			setLastError('清除缓存失败,请联系管理员');
+			return false;
 		}
 
 		$whmCall = new WhmCall('core.whm', 'clean_cache');
@@ -858,22 +860,50 @@ class VhostAPI extends API
 			$whm->call($whmCall, 60);
 		}
 		else {
+			/* 解析站点根真实路径：后续每个落点都必须留在其中（中间目录也可能
+			 * 被站点用户换成指向站点外的软链，仅拒绝最后一段 is_link 不够）。 */
+			$base = realpath(rtrim(strval($doc_root), '/\\'));
+
+			if ($base === false || !is_dir($base)) {
+				return false;
+			}
+
+			$base_n = rtrim(str_replace('\\', '/', $base), '/');
+
 			foreach ($files as $file) {
 				// chmod 失败时私钥仍保持 fopen 默认权限（通常 0644），同机其它站点
 				// 用户可直接读取；原实现忽略返回值，调用方仍以为已收紧到 0600。
-				$path = $doc_root . '/' . $file;
+				$file = is_scalar($file) ? trim(strval($file)) : '';
+
+				if ($file === '' || $file === '.' || $file === '..'
+					|| basename($file) !== $file || strpos($file, "\0") !== false) {
+					return false;
+				}
 
 				/* chmod 会跟随软链：站点用户可在两次调用之间把 ssl.key 换成指向
 				 * /etc/passwd 之类的链接，root 的 chmod 就改掉了站点外文件的权限
 				 * （0644 的 passwd 被改成 0600 后系统登录直接失败）。软链与
 				 * 非普通文件一律拒绝，避免以 root 改站点外文件属性。 */
+				$path = $base . '/' . $file;
 				clearstatcache(true, $path);
 
 				if (is_link($path) || !is_file($path)) {
 					return false;
 				}
 
-				if (!@chmod($path, 384)) {
+				$real = realpath($path);
+
+				if ($real === false) {
+					return false;
+				}
+
+				$real_n = str_replace('\\', '/', $real);
+
+				if (strpos($real_n, $base_n . '/') !== 0) {
+					return false;
+				}
+
+				if (!@chmod($real, 384)) {
 					return false;
 				}
 			}

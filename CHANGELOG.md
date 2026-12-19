@@ -185,6 +185,38 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：CDN 旧同步链路边界、站点文件权限隔离与流量写入事务：
+  - [cdn.api.php](data/kangle/nodewww/webftp/framework/api/cdn.api.php)：
+    `sync_vhost_all()`/`sync_old_node()`/`sync_vhost_cdn()`/`sync_vhost_access()`/
+    `getCdnStr()` 读取站点 `access` 统一走 `read_doc_file_b64()`：拒绝软链、非普通
+    文件、不可读及超过 8 MiB 的文件（限长读取并复核竞态增长），避免站点用户以
+    超大文件拖垮 root 同步进程；`test_node()`/`del_node()`/`del_node_cdn()` 对
+    `callEpanel()` 返回 false/null/错误字符串判失败（原直接 `->getCode()` 在 PHP 8
+    致命）；`del_cdn()` 聚合各节点结果返回真实 `success/ok/total/errors`（原恒 true）；
+    `sync_host_flow()` 校验 `getflow2` 返回对象与 200/404 语义、非法 JSON 降级，
+    并为 `sync_vhost_cdn()` 增加 `$skip_test`，批量同步由每站点一次额外探测降为 0
+    （N 次网络往返消除）；`delPrefix()` 精确校验节点前缀并跳过空名，异常辅节点不能
+    借任意 name 误删本地站点；`sync_vhost_domain()`/`sync_vhost_access()` 配置缺失时
+    返回结构化错误而非 `exit()` 打断调用方；`validateListVhResponse()` 校验 `<host>`
+    域名标签字符集与回源 `dir` 长度/控制字符；`getDiffArr()` 由 O(n*m) 改哈希索引。
+  - [vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)：
+    `setSystemFile()` 要求文件名为单段名，并基于 `realpath(doc_root)` 校验最终路径
+    仍在站点根内（阻断中间目录软链越界 chmod），原实现只拦最后一段 `is_link`；
+    `cleanCache()` 引擎不可达时 `setLastError()+return false`（原直接 `exit()` 把
+    原始文本当响应输出）；`addVhost()` 对 `$params['name']` 缺失/数组入参归一。
+  - [cdnPrimary.api.php](data/kangle/nodewww/webftp/framework/api/cdnPrimary.api.php)：
+    `insert_flow()` 改为捕获 `Throwable`、批量写单事务并校验 `addFlow()`/`commit()`
+    返回值，异常/失败回滚后显式返回 false（原 `catch (Exception)` 接不住 PHP 8
+    Error 且忽略写入失败）；`sync_localhost_flow()` 对非对象 `getFlow` 结果安全降级。
+  - 新增 [cdn_vhost_sync_hardening_test.php](tests/php/cdn_vhost_sync_hardening_test.php)
+    （31 PASS）：动态验证站点文件读取上限/软链拒绝、非对象结果降级、del_cdn 聚合、
+    sync_host_flow 异常响应/去重探测/前缀校验、缺配置结构化错误、清单域名校验、
+    getDiffArr 语义、setSystemFile 越界防护、cleanCache 返回与 insert_flow 事务回滚。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 92 轮 5 项静态断言。
+  - 回归：`make php-test` 83 个单测文件全部通过（新增 31 PASS）、
+    `kangle-test.sh` 1566 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：CDN 辅节点同步载荷上限/重载判定与远程备份保存边界：
   - [cdnSlave.api.php](data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php)：
     `noticeKangle()` 原实现只判 `$whm->call()` 真值，内核返回 `WhmResult(status=500)`
