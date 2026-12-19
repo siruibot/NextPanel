@@ -51,6 +51,20 @@ class TplenvAPI extends API
 		$env = (isset($GLOBALS['tplenv']) && is_array($GLOBALS['tplenv'])) ? $GLOBALS['tplenv'] : array();
 		$templete = is_scalar($templete) ? strval($templete) : '';
 		$subtemplete = is_scalar($subtemplete) ? strval($subtemplete) : '';
+
+		/* vhost/name/value 必须为标量：非标量会让 checkEnv 的 preg_match 在
+		 * PHP 8 抛 TypeError，或把 "Array" 当环境变量值写入 vhostinfo。 */
+		if (!is_scalar($vhost) || !is_scalar($name) || !is_scalar($value)) {
+			return false;
+		}
+
+		$name = trim(strval($name));
+		$value = strval($value);
+
+		if ($name === '') {
+			return false;
+		}
+
 		$key = $templete . ':' . $subtemplete;
 		$ret = $this->checkEnv($name, $value, (array) (isset($env[$key]) ? $env[$key] : array()));
 
@@ -59,7 +73,8 @@ class TplenvAPI extends API
 		}
 
 		if ($ret != ENV_CHECK_SUCCESS) {
-			trigger_error('参数值:' . $value . '不合法');
+			// 不回显原始输入：数组/超长/换行文本会污染错误日志，只记录键名。
+			trigger_error('环境变量参数值不合法：' . $name);
 			return false;
 		}
 
@@ -70,11 +85,13 @@ class TplenvAPI extends API
 	{
 		$name = is_scalar($name) ? strval($name) : '';
 
-		/* 调用方可能传入缺失的规则（settingrule 下标不存在）或格式不完整的
-		 * 配置：先逐层判空，避免 Undefined index 与 count(null) TypeError。 */
-		if (!is_array($arr) || !isset($arr[$name]) || !is_array($arr[$name])) {
+		/* 调用方可能传入缺失的规则（settingrule 下标不存在）、非标量值或格式
+		 * 不完整的配置：先逐层判空，避免 TypeError 与 Undefined index。 */
+		if (!is_scalar($value) || !is_array($arr) || !isset($arr[$name]) || !is_array($arr[$name])) {
 			return ENV_CHECK_NOT_FOUND;
 		}
+
+		$value = strval($value);
 
 		$rule = $arr[$name];
 

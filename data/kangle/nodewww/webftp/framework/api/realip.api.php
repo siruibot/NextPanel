@@ -190,6 +190,10 @@ class RealipAPI extends API
 			return array('success' => true, 'msg' => '成功', 'changed' => true);
 		}
 
+		if (!is_scalar($header)) {
+			return array('success' => false, 'msg' => '请输入有效的Header名称', 'changed' => false);
+		}
+
 		$header = trim(strval($header));
 
 		// 表单哨兵值应由控制器先行解析为真实头名（realip.ctl.php save），

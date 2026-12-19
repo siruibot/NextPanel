@@ -12946,6 +12946,31 @@ grep -Fq 'php tests/php/cron_dns_cdn_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 cron_dns_cdn_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 100 轮：tplenv 提示语保留/标量边界与 RealipAPI header 输入边界 ───────
+R100_TPLCTL="$ROOT/data/kangle/nodewww/webftp/vhost/control/tplenv.ctl.php"
+R100_TPLAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/tplenv.api.php"
+R100_REALIP="$ROOT/data/kangle/nodewww/webftp/framework/api/realip.api.php"
+grep -Fq 'public function index($msg = ' "$R100_TPLCTL" \
+  && grep -Fq "if (\$msg !== '') {" "$R100_TPLCTL" \
+  && grep -Fq "return \$this->index('设置成功');" "$R100_TPLCTL" \
+  && grep -Fq "return \$this->index('设置失败');" "$R100_TPLCTL" \
+  && grep -Fq "is_scalar(\$row['name']) && is_scalar(\$row['value'])" "$R100_TPLCTL" \
+  && ok "tplenv setEnv 提示语不再被 index() 清空，脏 vhostinfo 行安全跳过" \
+  || bad "tplenv 设置成功/失败提示仍被 index() 覆盖或对脏行告警"
+grep -Fq 'if (!is_scalar($vhost) || !is_scalar($name) || !is_scalar($value)) {' "$R100_TPLAPI" \
+  && grep -Fq 'if (!is_scalar($value) || !is_array($arr) || !isset($arr[$name])' "$R100_TPLAPI" \
+  && grep -Fq "环境变量参数值不合法：" "$R100_TPLAPI" \
+  && ok "Tplenv API 拒绝非标量 vhost/name/value，错误日志不回显原始输入" \
+  || bad "Tplenv API 仍对数组值 preg_match 抛 TypeError 或日志拼接原始输入"
+grep -Fq "if (!is_scalar(\$header)) {" "$R100_REALIP" \
+  && grep -Fq "请输入有效的Header名称" "$R100_REALIP" \
+  && ok "RealipAPI save 对非标量 header 先拒绝，避免数组转字符串告警" \
+  || bad "RealipAPI 仍直接 trim(strval(header))，数组入参产生告警"
+grep -Fq 'php tests/php/tplenv_realip_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP tplenv_realip_guard_test: PASS=' "$ROOT/tests/php/tplenv_realip_guard_test.php" \
+  && ok "本轮新增 tplenv_realip_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -185,6 +185,29 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：模板环境设置提示语保留、Tplenv API 标量边界与 RealipAPI header 输入边界：
+  - [tplenv.ctl.php](data/kangle/nodewww/webftp/vhost/control/tplenv.ctl.php)：
+    `index($msg = '')` 保留 `$this->assign('msg', '')` 消除模板未赋值告警，同时不再
+    覆盖 `setEnv()` 传入的成功/失败/参数错误提示（原实现先 assign 再调用 `index()`
+    把 msg 清空，用户看不到任何保存结果）；`vhostinfo` 历史脏行缺 name/value 或为
+    非标量时跳过，避免数组键/未定义下标告警。
+  - [tplenv.api.php](data/kangle/nodewww/webftp/framework/api/tplenv.api.php)：
+    `setEnv()` 校验 `vhost`/`name`/`value` 必须为标量，非标量直接返回 false；
+    `checkEnv()` 对非标量值返回 `ENV_CHECK_NOT_FOUND`，避免 PHP 8 `preg_match(array)`
+    抛 TypeError；非法值 `trigger_error` 只记录键名，不回显原始输入（防数组转字符串
+    告警与日志注入）。
+  - [realip.api.php](data/kangle/nodewww/webftp/framework/api/realip.api.php)：
+    `save()` 解析 Header 前先校验标量，数组/对象直接拒绝并返回统一提示，避免
+    `strval(array)` 告警。
+  - 新增 [tplenv_realip_guard_test.php](tests/php/tplenv_realip_guard_test.php)（8 PASS）：
+    动态覆盖 Tplenv checkEnv 非标量/正常 RADIO/TEXT 校验、setEnv 数组拒绝/正常写入/
+    非法值仅记键名、tplenv 页面提示语保留与脏 vhostinfo 行跳过、setEnv
+    成功/失败/参数错误提示路径，以及 RealipAPI header 标量守卫源级回归。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 100 轮 4 项静态断言。
+  - 回归：`make php-test` 91 个单测文件全部通过（新增 8 PASS）、
+    `kangle-test.sh` 1608 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：系统计划任务名/命令边界、外部 DNS 更新字段白名单与 CDN 缺失字段兜底：
   - [cron.api.php](data/kangle/nodewww/webftp/framework/api/cron.api.php)：
     `system_add()`/`system_del()` 新增 `validSystemCronName()` 白名单（字母数字开头、

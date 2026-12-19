@@ -3,7 +3,7 @@ needRole('vhost');
 define('VHOST_INFO_ENV_TYPE', 100);
 class TplenvControl extends Control
 {
-	public function index()
+	public function index($msg = '')
 	{
 		$vhost = getRole('vhost');
 		/* 直接打开该页时会话里可能还没有 user 行；缺失时回落数据库，
@@ -22,13 +22,26 @@ class TplenvControl extends Control
 		}
 
 		while ($i < count($info)) {
-			$val[$info[$i]['name']] = $info[$i]['value'];
+			$row = $info[$i];
+
+			// 历史脏行缺 name/value 或为数组时跳过，避免未定义下标/数组键告警。
+			if (is_array($row) && isset($row['name'], $row['value'])
+				&& is_scalar($row['name']) && is_scalar($row['value'])) {
+				$val[strval($row['name'])] = strval($row['value']);
+			}
+
 			++$i;
 		}
 
 		$this->assign('val', $val);
 		/* tplenv.html 首屏 {{if $msg}} 读取提示信息；index() 不赋值时 PHP 8 告警。 */
 		$this->assign('msg', '');
+
+		// 保留空串赋值以消除模板未赋值告警；setEnv() 传入的提示语不再被覆盖。
+		if ($msg !== '') {
+			$this->assign('msg', $msg);
+		}
+
 		return $this->fetch('tplenv.html');
 	}
 
@@ -44,8 +57,7 @@ class TplenvControl extends Control
 		$name = isset($_REQUEST['name']) && is_string($_REQUEST['name']) ? trim($_REQUEST['name']) : '';
 
 		if ($name === '') {
-			$this->assign('msg', '参数错误');
-			return $this->index();
+			return $this->index('参数错误');
 		}
 
 		$value = isset($_REQUEST[$name]) && !is_array($_REQUEST[$name]) ? strval($_REQUEST[$name]) : '';
@@ -58,13 +70,10 @@ class TplenvControl extends Control
 		));
 
 		if ($ret) {
-			$this->assign('msg', '设置成功');
-		}
-		else {
-			$this->assign('msg', '设置失败');
+			return $this->index('设置成功');
 		}
 
-		return $this->index();
+		return $this->index('设置失败');
 	}
 }
 
