@@ -13250,6 +13250,30 @@ grep -Fq 'php tests/php/admin_migrate_nodes_session_guard_test.php' "$ROOT/Makef
   && ok "本轮新增 admin_migrate_nodes_session_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 109 轮：黑白名单 life_time 数组入参、只读页锁释放与流量/解析分页脏行 ──────
+R109_BANIP="$ROOT/data/kangle/nodewww/webftp/vhost/control/banip.ctl.php"
+R109_WL="$ROOT/data/kangle/nodewww/webftp/vhost/control/whitelist.ctl.php"
+R109_FLOW="$ROOT/data/kangle/nodewww/webftp/admin/control/flow.ctl.php"
+R109_REC="$ROOT/data/kangle/nodewww/webftp/admin/control/record.ctl.php"
+grep -Fq "\$lifetime = intval(ep_request_str('life_time'));" "$R109_BANIP" \
+  && grep -A6 -F 'public function addTableFrom()' "$R109_BANIP" | grep -Fq 'ep_session_release_lock();' \
+  && grep -Fq "\$lifetime = intval(ep_request_str('life_time'));" "$R109_WL" \
+  && grep -A6 -F 'public function addTableFrom()' "$R109_WL" | grep -Fq 'ep_session_release_lock();' \
+  && ok "黑白名单 life_time 走标量解析（数组不再误成 1 分钟）且只读页先释放会话锁" \
+  || bad "banip/whitelist 仍把数组 life_time 当 1 或只读页占用会话锁"
+grep -Fq '$clean_flows = array();' "$R109_FLOW" \
+  && grep -Fq "\$date_val = (isset(\$flows[0]['t']) && is_scalar(\$flows[0]['t'])) ? strval(\$flows[0]['t']) : '';" "$R109_FLOW" \
+  && ok "流量排行跳过非数组脏行并对 date 做标量归一" \
+  || bad "flowSort 仍对脏流量行/数组 t 产生模板告警"
+grep -Fq '$list = is_array($list) ? $list : array();' "$R109_REC" \
+  && grep -Fq '$clean_list = array();' "$R109_REC" \
+  && ok "解析记录分页对 DAO false 兜底并跳过非数组脏行" \
+  || bad "recordPageList 仍直接遍历 false 或让模板访问脏行"
+grep -Fq 'php tests/php/vhost_whitelist_banip_flow_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_whitelist_banip_flow_guard_test: PASS=' "$ROOT/tests/php/vhost_whitelist_banip_flow_guard_test.php" \
+  && ok "本轮新增 vhost_whitelist_banip_flow_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

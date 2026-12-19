@@ -83,6 +83,17 @@ class RecordControl extends Control
 		// 参数名为 order（与模板分页链接一致）；历史拼写 roder 从未被任何页面提交。
 		$order = filterParam(isset($_REQUEST['order']) ? $_REQUEST['order'] : '', 'word');
 		$list = daocall('records', 'recordPageList', array($page, $page_count, &$count, $where, $order !== '' ? $order : null));
+		/* DAO 失败可能返回 false，脏行直接下标会让模板告警；统一归一为空数组并剔除非数组行。 */
+		$list = is_array($list) ? $list : array();
+		$clean_list = array();
+
+		foreach ($list as $row) {
+			if (is_array($row)) {
+				$clean_list[] = $row;
+			}
+		}
+
+		$list = $clean_list;
 		$total_page = (int)ceil($count / $page_count);
 
 		if ($total_page < 1) {

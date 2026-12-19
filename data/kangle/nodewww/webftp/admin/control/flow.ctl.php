@@ -49,11 +49,23 @@ class FlowControl extends control
 			$flows = array();
 		}
 
+		/* 流量库历史脏行（非数组/缺 t）直接跳过，避免模板逐行下标访问告警。 */
+		$clean_flows = array();
+
+		foreach ($flows as $flow) {
+			if (is_array($flow)) {
+				$clean_flows[] = $flow;
+			}
+		}
+
+		$flows = $clean_flows;
+		$date_val = (isset($flows[0]['t']) && is_scalar($flows[0]['t'])) ? strval($flows[0]['t']) : '';
+
 		$this->_tpl->assign('data', $data);
 		$this->_tpl->assign('t', $t_type);
 		$this->_tpl->assign('count', $count);
 		$this->_tpl->assign('flows', $flows);
-		$this->_tpl->assign('date', isset($flows[0]['t']) ? $flows[0]['t'] : '');
+		$this->_tpl->assign('date', $date_val);
 		return $this->_tpl->display('flow/sort.html');
 	}
 }

@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：黑白名单 life_time 数组入参、只读页会话锁释放与流量/解析分页脏行守卫：
+  - [banip.ctl.php](data/kangle/nodewww/webftp/vhost/control/banip.ctl.php)、
+    [whitelist.ctl.php](data/kangle/nodewww/webftp/vhost/control/whitelist.ctl.php)：
+    `addBanip()` 改用 `ep_request_str('life_time')` 解析时长（数组不再被 `intval(array)`
+    误判为 1 分钟而让封禁/放行意外过期）；`addTableFrom()` 只读页在访问链检查/读取前
+    释放文件会话锁，减少同会话并发阻塞。
+  - [flow.ctl.php](data/kangle/nodewww/webftp/admin/control/flow.ctl.php)：
+    `flowSort()` 跳过非数组脏流量行，`date` 仅取标量 `t`，避免模板逐行下标与
+    `strval(array)` 告警。
+  - [record.ctl.php](data/kangle/nodewww/webftp/admin/control/record.ctl.php)：
+    `recordPageList()` 对 DAO 返回 false 归一为空数组并跳过非数组脏行，避免模板遍历
+    告警。
+  - 新增 [vhost_whitelist_banip_flow_guard_test.php](tests/php/vhost_whitelist_banip_flow_guard_test.php)（11 PASS）：
+    动态覆盖黑白名单数组/标量 `life_time`、非法 IP、只读页锁释放顺序、流量排行
+    脏行与查询失败、解析分页脏行与 DAO false 降级。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 109 轮 4 项静态断言。
+  - 回归：`make php-test` 100 个单测文件全部通过（新增 11 PASS）、
+    `kangle-test.sh` 1662 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：迁移数组参数、节点/登录口令标量守卫、线路同步提前释放会话锁与 kangle 断言稳定性：
   - [migrate.ctl.php](data/kangle/nodewww/webftp/admin/control/migrate.ctl.php)：
     `add()` 对 `migrate_port`/`migrate_temp_del`/`migrate_change_uid`/`migrate_nolog`

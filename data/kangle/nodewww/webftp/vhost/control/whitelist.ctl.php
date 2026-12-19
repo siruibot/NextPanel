@@ -35,6 +35,8 @@ class WhitelistControl extends Control
 
 	public function addTableFrom()
 	{
+		// 读取白名单规则链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {
@@ -203,7 +205,7 @@ class WhitelistControl extends Control
 			exit('启用IP白名单失败：不能增加链');
 		}
 
-		$lifetime = isset($_REQUEST['life_time']) ? intval($_REQUEST['life_time']) : 0;
+		$lifetime = intval(ep_request_str('life_time'));
 		$expire = 0;
 
 		if (0 < $lifetime) {
