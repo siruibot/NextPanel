@@ -12641,6 +12641,35 @@ grep -Fq "php tests/php/cache_views_certtask_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 cache_views_certtask_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 91 轮：CDN 辅节点同步上限/重载判定与远程备份保存边界 ──────────────
+R91_SLAVE="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php"
+R91_BKP="$ROOT/data/kangle/nodewww/webftp/admin/control/backupremote.ctl.php"
+grep -Fq 'is_object($result) && method_exists($result, '\''getCode'\'') && $result->getCode() == 200' "$R91_SLAVE" \
+  && grep -Fq '单次缓存清理超过上限' "$R91_SLAVE" \
+  && grep -Fq 'if (count($certs) > 128)' "$R91_SLAVE" \
+  && grep -Fq '附加证书数量超过上限' "$R91_SLAVE" \
+  && grep -Fq "清理站点旧域名失败" "$R91_SLAVE" \
+  && ok "cdnSlave 重载按内核 200 判定、URL/附加证书上限截断且旧域名清理失败显式报错" \
+  || bad "cdnSlave 仍把 500 当重载成功或 url/证书载荷无上限"
+R91_SAVE_BODY="$(sed -n '/public function save()/,/public function testRemote()/p' "$R91_BKP")"
+if printf '%s' "$R91_SAVE_BODY" | grep -Fq 'ep_session_release_lock();' \
+  && R91_LOCK_LINE="$(printf '%s' "$R91_SAVE_BODY" | grep -nF 'ep_session_release_lock();' | head -1 | cut -d: -f1)" \
+  && R91_CRON_LINE="$(printf '%s' "$R91_SAVE_BODY" | grep -nF "apicall('remotestorage', 'install_cron'" | head -1 | cut -d: -f1)" \
+  && [[ -n "$R91_LOCK_LINE" && -n "$R91_CRON_LINE" && "$R91_LOCK_LINE" -lt "$R91_CRON_LINE" ]]; then
+  ok "backupremote save 在写 cron 前释放会话锁"
+else
+  bad "backupremote save 仍持会话锁执行慢动作 install_cron"
+fi
+grep -Fq "远程测试未返回完整结果" "$R91_BKP" \
+  && grep -Fq "远程测试未能执行" "$R91_BKP" \
+  && grep -Fq "\$ret['code'] = is_scalar(\$ret['code'])" "$R91_BKP" \
+  && ok "backupremote testRemote 对 API 返回值补齐/标量归一" \
+  || bad "backupremote testRemote 仍对 API 缺键值直接取下标"
+grep -Fq "php tests/php/cdn_slave_backupremote_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP cdn_slave_backupremote_test: PASS=" "$ROOT/tests/php/cdn_slave_backupremote_test.php" \
+  && ok "本轮新增 cdn_slave_backupremote_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

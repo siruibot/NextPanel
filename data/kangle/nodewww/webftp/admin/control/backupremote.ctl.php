@@ -71,6 +71,8 @@ class BackupremoteControl extends Control
 	public function save()
 	{
 		$this->require_post();
+		// 写库后还会执行 saveRecord/install_cron（写 /etc/cron.d，慢动作），先释放会话锁。
+		ep_session_release_lock();
 		$type = strtolower(trim($this->req('backup_remote_type')));
 
 		if (!in_array($type, array('ftp', 'sftp', 'webdav', 's3'))) {
@@ -284,6 +286,14 @@ class BackupremoteControl extends Control
 
 		if (!is_array($ret)) {
 			$ret = array('result' => false, 'code' => 'E_INTERNAL', 'msg' => '远程测试未能执行');
+		}
+		else {
+			/* API 可能返回缺键/非标量字段：补全后再落 markTest/audit，避免
+			 * Undefined array key 告警混进 JSON 响应或审计出现数组。 */
+			$ret += array('result' => false, 'code' => 'E_INTERNAL', 'msg' => '远程测试未返回完整结果');
+			$ret['result'] = !empty($ret['result']);
+			$ret['code'] = is_scalar($ret['code']) ? strval($ret['code']) : 'E_INTERNAL';
+			$ret['msg'] = is_scalar($ret['msg']) ? strval($ret['msg']) : '';
 		}
 
 		$ret['type'] = $type;

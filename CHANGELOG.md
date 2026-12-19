@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：CDN 辅节点同步载荷上限/重载判定与远程备份保存边界：
+  - [cdnSlave.api.php](data/kangle/nodewww/webftp/framework/api/cdnSlave.api.php)：
+    `noticeKangle()` 原实现只判 `$whm->call()` 真值，内核返回 `WhmResult(status=500)`
+    也被当成重载成功，主节点误判节点已同步；现按 `getCode()==200` 判定（兼容测试桩
+    `true`，null/非对象/false 均失败）。`sync()` 的缓存清理 `url` 数组原先无上限
+    （每个 URL 一次 WHM clean_cache 串行往返），现按 `MAX_ITEMS` 截断并显式报错；
+    `sync_vhost()` 限制单站点附加证书最多 128 张，并在 `delAllInfo` 清理旧域名失败时
+    清理半套站点并显式失败（原残留旧域名仍报成功）。
+  - [backupremote.ctl.php](data/kangle/nodewww/webftp/admin/control/backupremote.ctl.php)：
+    `save()` 在写库后、`install_cron` 写 `/etc/cron.d` 等慢动作前释放会话文件锁；
+    `testRemote()` 对 `remotestorage::testRemote` 返回值补齐 `result/code/msg` 并做
+    标量归一（原缺键/数组值会触发 PHP 8 Undefined array key 告警或审计数组）。
+  - 新增 [cdn_slave_backupremote_test.php](tests/php/cdn_slave_backupremote_test.php)
+    （14 PASS）：动态验证 noticeKangle 结果矩阵、sync URL 超量截断、sync_vhost 附加
+    证书上限、backupremote save 释放锁顺序与 testRemote 返回值归一/失败 JSON。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 91 轮 4 项静态断言。
+  - 回归：`make php-test` 82 个单测文件全部通过（新增 14 PASS）、
+    `kangle-test.sh` 1561 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：缓存属性注入与开启顺序、DNS 线路原子新增与证书任务并发领取：
   - [cache.ctl.php](data/kangle/nodewww/webftp/vhost/control/cache.ctl.php)：
     `cacheAdd()` 对 `max_age`（空值默认 3600，仅允许 1-9 位数字）与 `static`

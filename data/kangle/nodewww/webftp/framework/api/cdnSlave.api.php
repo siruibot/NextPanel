@@ -142,6 +142,14 @@ class CdnSlaveAPI extends API
 		$url_count = 0;
 
 		if (count($url) > 0) {
+			/* 低负载：同步协议允许批量清缓存，但每个 URL 都会触发一次 WHM
+			 * clean_cache 往返；单请求 URL 数不设上限时一个 32MiB 载荷即可
+			 * 放大成数十万次串行调用。与站点同步同样按 MAX_ITEMS 截断。 */
+			if (count($url) > self::MAX_ITEMS) {
+				$url = array_slice($url, 0, self::MAX_ITEMS);
+				$errors[] = '单次缓存清理超过上限 ' . self::MAX_ITEMS . '，仅处理前 ' . self::MAX_ITEMS . ' 个 URL';
+			}
+
 			foreach ($url as $u) {
 				/* 控制字符会进入错误消息并随 WHM XML 响应回传：XML 1.0 不允许
 				 * \x00-\x1F，一个坏 URL 就会让整份同步响应解析失败。与
@@ -187,6 +195,13 @@ class CdnSlaveAPI extends API
 		$vh_name = '@' . $nodename . '_' . $name;
 		$infos = isset($vh['info']) && is_array($vh['info']) ? $vh['info'] : array();
 		$certs = isset($vh['certs']) && is_array($vh['certs']) ? $vh['certs'] : array();
+
+		/* 附加证书逐文件落盘（临时文件 + 延迟 rename）；限制单站点数量，避免
+		 * 一个载荷塞入海量证书文件拖垮临时文件与落盘队列。 */
+		if (count($certs) > 128) {
+			return array('ok' => false, 'error' => '附加证书数量超过上限');
+		}
+
 		$access = isset($vh['access']) ? $vh['access'] : null;
 		$certificate = isset($vh['certificate']) ? $vh['certificate'] : null;
 		$certificate_key = isset($vh['certificate_key']) ? $vh['certificate_key'] : null;
@@ -295,7 +310,12 @@ class CdnSlaveAPI extends API
 			return array('ok' => false, 'error' => '写入站点失败: ' . $vh_name);
 		}
 
-		daocall('vhostinfo', 'delAllInfo', array($vh_name));
+		/* 旧域名清理失败时不能继续追加：残留旧记录会与新站点信息混在一起，
+		 * 主节点却收到同步成功。 */
+		if (daocall('vhostinfo', 'delAllInfo', array($vh_name)) === false) {
+			$this->cleanupFailedVhost($vh_name);
+			return array('ok' => false, 'error' => '清理站点旧域名失败: ' . $vh_name);
+		}
 
 		foreach ($infos as $info) {
 			if (!is_array($info) || !isset($info['name'], $info['type'])
@@ -507,11 +527,16 @@ class CdnSlaveAPI extends API
 		$whmCall = new WhmCall('core.whm', 'reload_vh');
 		$whmCall->addParam('names', $vhs);
 
-		if (!$whm->call($whmCall)) {
-			return false;
+		$result = $whm->call($whmCall);
+
+		/* 兼容测试桩直接返回 true；生产 WhmClient 返回 WhmResult|false|null，
+		 * 原实现只做真值判断会把内核 status=500 的结果当成重载成功，主节点
+		 * 因而误判节点已同步。 */
+		if ($result === true) {
+			return true;
 		}
 
-		return true;
+		return is_object($result) && method_exists($result, 'getCode') && $result->getCode() == 200;
 	}
 
 	private function result($success, $synced, $deleted, $errors, $purged = 0)
