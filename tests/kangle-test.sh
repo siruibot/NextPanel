@@ -13016,6 +13016,54 @@ grep -Fq 'php tests/php/product_cron_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 product_cron_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 103 轮：缓存清理脏域名行、连接信息失败语义与跳转配置输入边界 ──────────
+R103_CACHECLEAN="$ROOT/data/kangle/nodewww/webftp/vhost/control/cacheclean.ctl.php"
+R103_CONN="$ROOT/data/kangle/nodewww/webftp/vhost/control/connection.ctl.php"
+R103_REWRITE="$ROOT/data/kangle/nodewww/webftp/vhost/control/rewrite.ctl.php"
+R103_REWRITES="$ROOT/data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php"
+R103_WEBWAF="$ROOT/data/kangle/nodewww/webftp/vhost/control/webwaf.ctl.php"
+grep -Fq "if (!is_array(\$domain) || !isset(\$domain['name']) || !is_scalar(\$domain['name']))" "$R103_CACHECLEAN" \
+  && grep -Fq '$count = is_scalar($raw_count) ? intval($raw_count) : 0;' "$R103_CACHECLEAN" \
+  && grep -Fq "if (!is_object(\$result) || !method_exists(\$result, 'get')) {" "$R103_CACHECLEAN" \
+  && ok "cachecleanFrom 跳过脏域名行/数组 name，count 标量归一且非对象结果按失败处理" \
+  || bad "cachecleanFrom 仍对脏行/数组 name 告警，或 count 非标量拼接告警"
+! grep -Fq "exit('make whm error')" "$R103_CONN" \
+  && grep -Fq "setLastError('make whm error');" "$R103_CONN" \
+  && grep -Fq 'if (!is_scalar($con)) {' "$R103_CONN" \
+  && grep -Fq 'if (!is_object($result) || !method_exists($result,' "$R103_CONN" \
+  && ok "connectionGet 失败返回 false 由 connectionFrom 渲染提示，connection 非标量兜底" \
+  || bad "connectionGet 仍 exit 中断页面或 connection 缺失时模板告警"
+grep -Fq 'in_array($code, array(0, 301, 302, 303, 307, 308), true)' "$R103_REWRITE" \
+  && grep -Fq "exit('跳转方式不合法')" "$R103_REWRITE" \
+  && grep -Fq "preg_match('/\\s/', \$src_host)" "$R103_REWRITE" \
+  && grep -Fq "preg_match('/\\s/', \$dst_host)" "$R103_REWRITE" \
+  && grep -Fq "str_replace('\$1','*',(string) \$ch['host'])" "$R103_REWRITE" \
+  && ok "rewriteAdd 白名单跳转方式并拒绝空白域名，rewriteFrom 节点显式转字符串" \
+  || bad "rewriteAdd 仍接受任意 code/空白目标或 rewriteFrom 传 null 给 str_replace"
+grep -A4 -F 'if (!$opdir) {' "$R103_REWRITES" | grep -Fq 'return array();' \
+  && ok "getRuleList 目录不可读时返回空数组避免模板 foreach 告警" \
+  || bad "getRuleList 仍返回 false 导致规则列表页 foreach 告警"
+for pair in \
+  'vhost/control/rewrite.ctl.php|rewriteFrom' \
+  'vhost/control/cache.ctl.php|cacheFrom' \
+  'vhost/control/webwaf.ctl.php|webwafFrom'; do
+  f="${pair%%|*}"; m="${pair#*|}"
+  if grep -A4 -F "public function $m()" "$ROOT/data/kangle/nodewww/webftp/$f" | grep -Fq 'ep_session_release_lock();'; then
+    ok "$m 只读读取 WHM/探测前释放会话锁，避免阻塞同会话并发请求"
+  else
+    bad "$m 读取 WHM/探测期间仍占用文件会话锁"
+  fi
+done
+grep -Fq "\$status = (isset(\$_POST['status']) && is_scalar(\$_POST['status'])) ? intval(\$_POST['status']) : 0;" "$R103_WEBWAF" \
+  && grep -Fq "is_scalar(\$probe['reason'])" "$R103_WEBWAF" \
+  && grep -Fq '$installed = is_array($probe) && !empty($probe['"'"'installed'"'"']);' "$R103_WEBWAF" \
+  && ok "webwaf 开关对 status 数组降级为 0，probe 缺失/非标量 reason 安全兜底" \
+  || bad "webwaf 开关仍把 POST status 数组强转为 1 或对 probe 缺失键告警"
+grep -Fq 'php tests/php/vhost_read_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_read_guard_test: PASS=' "$ROOT/tests/php/vhost_read_guard_test.php" \
+  && ok "本轮新增 vhost_read_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

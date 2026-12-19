@@ -16,6 +16,8 @@ class RewriteControl extends Control
 
 	public function rewriteFrom()
 	{
+		// 读取访问链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->rewriteAddTable();
 		$result = $this->access->listChain(TABLENAME);
 		/* rewritefrom.html 的 {{if $at==0}} 与 {{foreach from=$res}} 在站点
@@ -42,7 +44,7 @@ class RewriteControl extends Control
 						$res[$id]['code'] = '域名改写';
 						$res[$id]['id'] = $id;
 					}elseif($name == 'mark_host_rewrite'){
-						$res[$id]['dst'] = str_replace('$1','*',$ch['host']);
+						$res[$id]['dst'] = str_replace('$1','*',(string) $ch['host']);
 						$res[$id]['code'] = '域名改写';
 						$res[$id]['id'] = $id;
 					}
@@ -67,11 +69,24 @@ class RewriteControl extends Control
 		$src_host = trim((isset($_POST['host']) && is_scalar($_POST['host'])) ? strval($_POST['host']) : '');
 		$dst_host = trim((isset($_POST['dst']) && is_scalar($_POST['dst'])) ? strval($_POST['dst']) : '');
 		$code = intval(ep_request_str('code'));
+		/* 跳转方式只接受前端提供的 301/302/0（API 兼容 303/307/308）：
+		 * 任意/负值会写进 kangle mark_rewrite code 并绕过下方跳转域名校验。 */
+		if (!in_array($code, array(0, 301, 302, 303, 307, 308), true)) {
+			exit('跳转方式不合法');
+		}
 		/* 两个域名都会作为 kangle 配置属性（acl_host v / mark_host host /
 		 * mark_rewrite dst）下发：剥离引号/尖括号/反斜杠/控制字符，避免闭合
 		 * 属性注入其他配置节点（与 cron 时间字段同一类注入面）。 */
 		$src_host = ep_strip_html_chars($src_host);
 		$dst_host = ep_strip_html_chars($dst_host);
+		/* 域名/URL 目标不允许内嵌空白：空白会同时绕过 code>0 仅查点号的
+		 * 弱校验并写入永远匹配不到的错误 kangle 配置。 */
+		if (preg_match('/\s/', $src_host)) {
+			exit('域名输入错误');
+		}
+		if (preg_match('/\s/', $dst_host)) {
+			exit('跳转域名输入错误');
+		}
 		if ($src_host == '' || $dst_host == '') {
 			exit('域名不能为空');
 		}

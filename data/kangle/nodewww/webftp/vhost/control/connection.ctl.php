@@ -21,11 +21,18 @@ class ConnectionControl extends Control
 
 		$result = $this->connectionGet();
 
-		if (!$result) {
+		if (!is_object($result) || !method_exists($result, 'get')) {
 			return $this->showMsg('获取连接信息失败，请联系管理员');
 		}
 
 		$con = $result->get('connection');
+
+		/* WHM 响应缺少 connection 节点时 get() 返回 false，直接 assign 给模板
+		 * 在 PHP 8 转字符串会产生告警；统一归一为空串。 */
+		if (!is_scalar($con)) {
+			$con = '';
+		}
+
 		$this->_tpl->assign('con', $con);
 		return $this->_tpl->fetch('connection/connectionfrom.html');
 	}
@@ -37,7 +44,10 @@ class ConnectionControl extends Control
 		$whm = apicall('nodes', 'makeWhm', array('localhost'));
 
 		if (!$whm) {
-			exit('make whm error');
+			/* 返回 false 而不是 exit：connectionFrom() 内部调用时由它渲染
+			 * showMsg 友好提示页，不再在控制器中途输出裸文本中断页面。 */
+			setLastError('make whm error');
+			return false;
 		}
 
 		$whmCall = new WhmCall('core.whm', 'get_connection');

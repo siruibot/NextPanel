@@ -37,6 +37,8 @@ class WebwafControl extends Control
 	 */
 	public function webwafFrom()
 	{
+		// 探测与访问链读取需等待 WHM/套接字返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {
@@ -45,10 +47,14 @@ class WebwafControl extends Control
 		}
 
 		$probe = apicall('webwaf', 'probe', array(false));
-		$installed = !empty($probe['installed']);
+		$installed = is_array($probe) && !empty($probe['installed']);
+		$reason = (is_array($probe) && isset($probe['reason']) && is_scalar($probe['reason']))
+			? strval($probe['reason']) : '';
+		$endpoint = (is_array($probe) && isset($probe['endpoint']) && is_scalar($probe['endpoint']))
+			? strval($probe['endpoint']) : '';
 		$this->_tpl->assign('installed', $installed ? 1 : 0);
-		$this->_tpl->assign('reason', $this->reasonText(isset($probe['reason']) ? $probe['reason'] : ''));
-		$this->_tpl->assign('endpoint', isset($probe['endpoint']) ? $probe['endpoint'] : '');
+		$this->_tpl->assign('reason', $this->reasonText($reason));
+		$this->_tpl->assign('endpoint', $endpoint);
 		$this->_tpl->assign('vhost', getRole('vhost'));
 
 		if ($installed) {
@@ -107,7 +113,7 @@ class WebwafControl extends Control
 			exit('您的空间不支持该功能，请联系管理员');
 		}
 
-		$status = isset($_POST['status']) ? (int) $_POST['status'] : 0;
+		$status = (isset($_POST['status']) && is_scalar($_POST['status'])) ? intval($_POST['status']) : 0;
 
 		if ($status !== 1 && $status !== 2) {
 			exit('开关状态无效');
@@ -117,8 +123,10 @@ class WebwafControl extends Control
 		// 直接写 acl_safeline_waf 链会让内核加载未知 model 而报错/残链）
 		$probe = apicall('webwaf', 'probe', array(false));
 
-		if (empty($probe['installed'])) {
-			audit('webwaf', 'switch', $vhost, 'deny', array('reason' => (string) $probe['reason'], 'status' => $status));
+		if (!is_array($probe) || empty($probe['installed'])) {
+			$reason = (is_array($probe) && isset($probe['reason']) && is_scalar($probe['reason']))
+				? strval($probe['reason']) : '';
+			audit('webwaf', 'switch', $vhost, 'deny', array('reason' => $reason, 'status' => $status));
 			exit('请先安装并启动雷池WAF');
 		}
 

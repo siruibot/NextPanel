@@ -200,7 +200,9 @@ class RewritesControl extends Control
 		$opdir = opendir($dir);
 
 		if (!$opdir) {
-			return false;
+			/* 返回空数组而不是 false：show() 直接把返回值交给模板 foreach，
+			 * PHP 8 对 bool 做 foreach 会告警。 */
+			return array();
 		}
 		$rules = array();
 

@@ -185,6 +185,36 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：缓存清理脏域名行/失败语义、跳转配置输入边界与只读页会话锁释放：
+  - [cacheclean.ctl.php](data/kangle/nodewww/webftp/vhost/control/cacheclean.ctl.php)：
+    `cachecleanFrom()` 跳过非数组/缺 `name`/非标量 `name` 的脏域名行并先转字符串，
+    避免 PHP 8 `strpos(array)` 抛 TypeError 把缓存清理页打成 500；`cacheclean()` 对
+    `apicall` 返回非对象按失败提示处理，`count` 非标量归一为 0、负数归零。
+  - [connection.ctl.php](data/kangle/nodewww/webftp/vhost/control/connection.ctl.php)：
+    `connectionGet()` 在节点配置缺失时不再 `exit` 输出裸文本，改为 `setLastError` 并
+    返回 false，由 `connectionFrom()` 渲染 `showMsg` 友好提示页；`connection` 节点
+    缺失/非标量时归一为空串；结果非对象时按获取失败处理，避免致命方法调用。
+  - [rewrite.ctl.php](data/kangle/nodewww/webftp/vhost/control/rewrite.ctl.php)：
+    `rewriteAdd()` 将跳转方式 `code` 收敛为 `0/301/302/303/307/308` 白名单并拒绝
+    域名内嵌空白（原实现负值/任意 code 会绕过跳转域名校验并写入无效 kangle 配置）；
+    `rewriteFrom()` 对 `mark_host_rewrite` 的 host 属性显式转字符串避免 null 告警，
+    并在读取 WHM 访问链前释放会话锁。
+  - [rewrites.ctl.php](data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php)：
+    `getRuleList()` 在规则目录不可读时返回空数组而非 false，避免模板 `foreach` 告警。
+  - [cache.ctl.php](data/kangle/nodewww/webftp/vhost/control/cache.ctl.php)、
+    [webwaf.ctl.php](data/kangle/nodewww/webftp/vhost/control/webwaf.ctl.php)：
+    `cacheFrom()`/`webwafFrom()` 只读读取 WHM/探测前释放会话锁，减少同会话多标签页
+    并发阻塞；`webwafSwitch()` 对 POST `status` 数组入参降级为 0（原 `(int)array`
+    会变成 1 误触发开启），probe 缺失/非标量 `reason`/`endpoint` 安全兜底。
+  - 新增 [vhost_read_guard_test.php](tests/php/vhost_read_guard_test.php)（23 PASS）：
+    动态覆盖缓存清理脏行/失败语义、connectionFrom/connectionGet 失败与标量兜底、
+    rewriteAdd 跳转方式白名单/空白拒绝/301 与通配改写模型，并源级校验只读页会话锁
+    释放顺序、getRuleList 空数组兜底与 webwaf 输入/probe 兜底。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 103 轮 9 项静态断言。
+  - 回归：`make php-test` 94 个单测文件全部通过（新增 23 PASS）、
+    `kangle-test.sh` 1625 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：产品 API 类型白名单/db 名兜底、站点开通提示语修正与计划任务步长上限：
   - [product.api.php](data/kangle/nodewww/webftp/framework/api/product.api.php)：
     `newProduct()` 对 `$product_type` 做 `^[a-z][a-z0-9_]{0,31}$` 白名单校验并

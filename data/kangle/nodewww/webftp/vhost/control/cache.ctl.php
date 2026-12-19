@@ -67,6 +67,8 @@ class CacheControl extends Control
 
 	public function cacheFrom()
 	{
+		// 读取缓存链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		/* 引用参数必须先初始化：没有缓存链时 $header 保持 null，
 		 * 模板 foreach 未赋值变量会产生 PHP 8 告警。 */
 		$file = array();
