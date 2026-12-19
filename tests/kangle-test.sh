@@ -13192,6 +13192,34 @@ grep -Fq 'php tests/php/admin_notify_slave_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 admin_notify_slave_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 107 轮：过滤关键词导出脏行、访问链只读页锁释放与多节点脏行/数组开关 ──────
+R107_ACC="$ROOT/data/kangle/nodewww/webftp/admin/control/access.ctl.php"
+R107_MN="$ROOT/data/kangle/nodewww/webftp/admin/control/manynode.ctl.php"
+grep -Fq "if (is_array(\$key) && isset(\$key['value']) && is_scalar(\$key['value']))" "$R107_ACC" \
+  && grep -Fq "\$list = is_array(\$list) ? \$list : array();" "$R107_ACC" \
+  && grep -A6 -F 'public function filterFrom()' "$R107_ACC" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 -F 'public function ip()' "$R107_ACC" | grep -Fq 'ep_session_release_lock();' \
+  && ok "过滤关键词导出跳过脏行，过滤/IP 封禁只读页读 WHM 前释放会话锁" \
+  || bad "access saveFile 仍直接输出脏行 value 或只读页占住会话锁"
+grep -Fq "if (!is_array(\$target) || !isset(\$target['node']) || !is_scalar(\$target['node'])) {" "$R107_MN" \
+  && grep -Fq "\$status = isset(\$target['status']) && is_scalar(\$target['status']) ? intval(\$target['status']) : 0;" "$R107_MN" \
+  && grep -Fq "if (!is_array(\$row)) {" "$R107_MN" \
+  && grep -Fq '$clean_list = array();' "$R107_MN" \
+  && ok "多节点列表跳过非数组节点行并安全聚合健康探测脏行/非标量字段" \
+  || bad "manynode pageList 仍对脏节点/探测行直接下标或 strval(array) 告警"
+grep -Fq "\$raw_status = ep_request_str('status', '', null, false);" "$R107_MN" \
+  && grep -Fq "if (\$raw_status !== '0' && \$raw_status !== '1') {" "$R107_MN" \
+  && grep -Fq "if (is_array(\$nodes) && !empty(\$nodes)) {" "$R107_MN" \
+  && grep -Fq "is_scalar(\$result['error'])" "$R107_MN" \
+  && grep -A6 -F 'public function toggle()' "$R107_MN" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 -F 'public function pageList()' "$R107_MN" | grep -Fq 'ep_session_release_lock();' \
+  && ok "多节点自动同步开关严格解析 0/1、停用/列表释放会话锁且脏 error 安全降级" \
+  || bad "manynode autoSync 仍把数组 status 误判为 1 或 toggle/pageList 占用会话锁"
+grep -Fq 'php tests/php/admin_access_manynode_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP admin_access_manynode_guard_test: PASS=' "$ROOT/tests/php/admin_access_manynode_guard_test.php" \
+  && ok "本轮新增 admin_access_manynode_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：过滤关键词导出脏行、访问链只读页会话锁释放与多节点脏行/数组开关守卫：
+  - [access.ctl.php](data/kangle/nodewww/webftp/admin/control/access.ctl.php)：
+    `saveFile()` 导出 `filter.txt` 时跳过非数组/缺 `value`/非标量脏行；`filterFrom()`
+    与 `ip()` 只读页在 `new Access` 等待 WHM 前释放文件会话锁，减少同会话并发阻塞。
+  - [manynode.ctl.php](data/kangle/nodewww/webftp/admin/control/manynode.ctl.php)：
+    `pageList()` 在读取节点/健康探测前释放会话锁，健康聚合循环跳过脏目标行并对
+    `node`/`status`/`latency`/`lastcheck` 标量兜底，节点列表跳过非数组脏行并归一
+    `name`；`autoSync()` 严格解析 `status` 为 `'0'`/`'1'`（拒绝数组/缺省，避免
+    `intval(array)` 误开启）；`toggle()` 释放会话锁并以 `is_array($nodes)` 守卫节点
+    结果；`upgradeNode()` 对数组 `error` 回落「接口返回异常」。
+  - 新增 [admin_access_manynode_guard_test.php](tests/php/admin_access_manynode_guard_test.php)（10 PASS）：
+    动态覆盖过滤导出脏行、多节点列表脏节点/健康探测行、自动同步数组/缺省/0/1 状态、
+    停用非数组结果与升级数组错误，并源级校验只读页会话锁释放顺序。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 107 轮 4 项静态断言。
+  - 回归：`make php-test` 98 个单测文件全部通过（新增 10 PASS）、
+    `kangle-test.sh` 1653 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：通知渠道脏行/数组摘要、辅服务器脏行与 skey 白名单、远程备份历史配置守卫：
   - [notify.ctl.php](data/kangle/nodewww/webftp/admin/control/notify.ctl.php)：
     `decorate()` 跳过非数组脏行并逐字段标量归一，`summarize()` 对数组 `to`/`host`/

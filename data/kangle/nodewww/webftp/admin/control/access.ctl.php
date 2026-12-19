@@ -22,7 +22,10 @@ class AccessControl extends Control
 		$list = is_array($list) ? $list : array();
 
 		foreach ($list as $key) {
-			echo $key['value'] . "\r\n";
+			// 脏行（非数组/缺 value/非标量）跳过，避免导出下载时 strval(array) 告警。
+			if (is_array($key) && isset($key['value']) && is_scalar($key['value'])) {
+				echo strval($key['value']) . "\r\n";
+			}
 		}
 
 		exit();
@@ -336,6 +339,8 @@ class AccessControl extends Control
 
 	public function filterFrom()
 	{
+		// 读取过滤链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access(null, 'response');
 		$keywords = daocall('filter', 'listFilter', array());
 		$keywords = is_array($keywords) ? $keywords : array();
@@ -387,6 +392,8 @@ class AccessControl extends Control
 
 	public function ip()
 	{
+		// 建表/读取 IP 封禁链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$access = new Access();
 		$tables = $access->listTable();
 		$tables = is_array($tables) ? $tables : array();

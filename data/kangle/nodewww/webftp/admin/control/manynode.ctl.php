@@ -517,6 +517,8 @@ class ManynodeControl extends control
 	 */
 	public function pageList()
 	{
+		// 读取节点/健康探测/自动同步状态需等待数据库与桥接返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// 兼容历史表单：仅 POST 时才允许写入设置，GET 打开列表页不得改配置。
 		if (isset($_SERVER['REQUEST_METHOD']) && strtoupper($_SERVER['REQUEST_METHOD']) === 'POST') {
 			$name = ep_request_str('local_cdn_name');
@@ -569,19 +571,23 @@ class ManynodeControl extends control
 
 		if (is_array($targets)) {
 			foreach ($targets as $target) {
-				if (!is_array($target) || empty($target['node'])) {
+				if (!is_array($target) || !isset($target['node']) || !is_scalar($target['node'])) {
 					continue;
 				}
 
 				$node_name = strval($target['node']);
 
+				if ($node_name === '') {
+					continue;
+				}
+
 				if (!isset($health[$node_name])) {
 					$health[$node_name] = array('status' => 0, 'latency' => 0, 'lastcheck' => 0, 'up' => false);
 				}
 
-				$status = intval($target['status']);
-				$latency = intval($target['latency']);
-				$lastcheck = intval($target['lastcheck']);
+				$status = isset($target['status']) && is_scalar($target['status']) ? intval($target['status']) : 0;
+				$latency = isset($target['latency']) && is_scalar($target['latency']) ? intval($target['latency']) : 0;
+				$lastcheck = isset($target['lastcheck']) && is_scalar($target['lastcheck']) ? intval($target['lastcheck']) : 0;
 
 				if ($status === 1) {
 					$health[$node_name]['up'] = true;
@@ -602,15 +608,26 @@ class ManynodeControl extends control
 			}
 		}
 
-		if (is_array($list)) {
-			foreach ($list as $key => $row) {
-				$node_name = isset($row['name']) ? strval($row['name']) : '';
-				$h = ($node_name !== '' && isset($health[$node_name])) ? $health[$node_name] : null;
-				$list[$key]['health_status'] = $h ? intval($h['status']) : -1;
-				$list[$key]['health_latency'] = $h ? intval($h['latency']) : 0;
-				$list[$key]['health_lastcheck'] = $h ? intval($h['lastcheck']) : 0;
-			}
+		if (!is_array($list)) {
+			$list = array();
 		}
+
+		$clean_list = array();
+
+		foreach ($list as $key => $row) {
+			if (!is_array($row)) {
+				continue;
+			}
+
+			$node_name = isset($row['name']) && is_scalar($row['name']) ? strval($row['name']) : '';
+			$h = ($node_name !== '' && isset($health[$node_name])) ? $health[$node_name] : null;
+			$row['health_status'] = $h ? intval($h['status']) : -1;
+			$row['health_latency'] = $h ? intval($h['latency']) : 0;
+			$row['health_lastcheck'] = $h ? intval($h['lastcheck']) : 0;
+			$clean_list[] = $row;
+		}
+
+		$list = $clean_list;
 
 		$this->_tpl->assign('local_cdn_name', $local_cdn_name);
 		$this->_tpl->assign('count', $count);
@@ -645,11 +662,13 @@ class ManynodeControl extends control
 	public function autoSync()
 	{
 		$this->require_post();
-		$status = isset($_REQUEST['status']) ? intval($_REQUEST['status']) : -1;
+		$raw_status = ep_request_str('status', '', null, false);
 
-		if ($status !== 0 && $status !== 1) {
+		if ($raw_status !== '0' && $raw_status !== '1') {
 			exit('参数错误');
 		}
+
+		$status = intval($raw_status);
 
 		// 开关持久化失败时不能继续装/卸 cron 并提示成功：容器重建后 cronresync
 		// 会按 setting 旧值恢复，开关看似生效、重启即回退（静默少跑同步）。
@@ -1067,7 +1086,8 @@ class ManynodeControl extends control
 		ob_end_clean();
 
 		if (!is_array($result) || empty($result['ok'])) {
-			$error = is_array($result) && isset($result['error']) ? $result['error'] : '接口返回异常';
+			$error = (is_array($result) && isset($result['error']) && is_scalar($result['error']))
+				? strval($result['error']) : '接口返回异常';
 			audit('manynode', 'upgradeNode', $name, 'error', array('error' => $error));
 			$this->_tpl->assign('msg', '节点「' . $name . '」升级失败：' . $error);
 			return $this->pageList();
@@ -1090,9 +1110,11 @@ class ManynodeControl extends control
 	public function toggle()
 	{
 		$this->require_post();
+		// 停用需逐个通知远端清理节点并回收计划任务（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$nodes = daocall($this->daoname, 'get', array());
 
-		if (!empty($nodes)) {
+		if (is_array($nodes) && !empty($nodes)) {
 			$removed = 0;
 			$failed = array();
 			$remote_failed = array();
