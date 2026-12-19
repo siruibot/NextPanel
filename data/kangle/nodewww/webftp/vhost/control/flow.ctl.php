@@ -48,15 +48,20 @@ class FlowControl extends Control
 			$flows = array_reverse($flows);
 
 			foreach ($flows as $f) {
+				if (!is_array($f)) {
+					continue;
+				}
+
 				// 数据库中的流量列理论上为整数，仍统一取整，避免空值 / 非数字
 				// 直接拼进 JS 造成语法错误或把「合计」算成 NaN
 				$v = isset($f['flow']) ? intval($f['flow']) : 0;
 				$c = isset($f['flow_cache']) ? intval($f['flow_cache']) : 0;
+				$t_val = isset($f['t']) && is_scalar($f['t']) ? strval($f['t']) : '';
 				$flow_total += $v;
 				$flow_cache_total += $c;
 				$flow .= $v . ',';
 				$flow_cache .= $c . ',';
-				$cate .= '\'' . intval(substr($f['t'], 0 - 2));
+				$cate .= '\'' . intval(substr($t_val, 0 - 2));
 
 				switch ($t_type) {
 				case 'day':

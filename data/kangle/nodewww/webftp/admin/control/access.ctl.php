@@ -38,10 +38,24 @@ class AccessControl extends Control
 			exit('非法的上传来源');
 		}
 
-		$lines = file($_FILES['upfile']['tmp_name']);
+		$upload_tmp = $_FILES['upfile']['tmp_name'];
+		$upload_size = @filesize($upload_tmp);
+
+		/* 限制导入体积与行数：file() 会把整文件读入内存，超大文件再经
+		 * applyFilterChanges 拼成一条正则会同时耗尽 PHP 内存与 kangle 配置体积，
+		 * 页面长时间占用 FPM worker。 */
+		if ($upload_size === false || $upload_size > 2097152) {
+			exit('导入失败：文件过大（最多 2MB）');
+		}
+
+		$lines = file($upload_tmp);
 
 		if (!$lines) {
 			exit('导入失败');
+		}
+
+		if (count($lines) > 20000) {
+			exit('导入失败：文件行数过多（最多 20000 行）');
 		}
 
 		// 导入会重建访问链（WHM 调用可能耗时），只读会话：先释放文件会话锁。
@@ -61,6 +75,10 @@ class AccessControl extends Control
 
 			$values[] = $key;
 			++$total;
+
+			if ($total > 5000) {
+				exit('导入失败：关键词数量过多（最多 5000 条）');
+			}
 		}
 
 		if ($total === 0) {
@@ -188,6 +206,10 @@ class AccessControl extends Control
 			return false;
 		}
 
+		if (count($values) > 5000) {
+			return false;
+		}
+
 		$old_rows = daocall('filter', 'listFilter', array());
 
 		if (!is_array($old_rows)) {
@@ -272,6 +294,13 @@ class AccessControl extends Control
 		}
 
 		$content = apicall('utils', 'mergeKeyword', array($keyword));
+
+		/* 合并失败/空内容绝不能写入 mark_content：空 content 在 kangle 中
+		 * 匹配所有 text/* 响应，等于把整站文本内容清空。 */
+		if (!is_string($content) || trim($content) === '') {
+			return false;
+		}
+
 		$arr = array('action' => 'deny');
 		$models['acl_header'] = array('header' => 'content-type', 'val' => 'text/*', 'regex' => 1);
 		$models['mark_content'] = array('content' => $content, 'charset' => 'utf-8');
@@ -309,6 +338,7 @@ class AccessControl extends Control
 	{
 		$access = new Access(null, 'response');
 		$keywords = daocall('filter', 'listFilter', array());
+		$keywords = is_array($keywords) ? $keywords : array();
 		$keyword = apicall('utils', 'mergeKeyword', array($keywords));
 		$chain = $access->findChain(BEGIN, DENY_FILTER_TABLE);
 		// 链不存在时模板仍引用 $name，未初始化会告警并输出空值。

@@ -39,9 +39,46 @@ if (strlen($stored) !== 32 || !hash_equals($stored, md5($password))) {
     pureftp_auth_deny();
 }
 
-$doc_root = (string) $row[1];
-$ftp_subdir = (string) $row[7];
-$dir = $doc_root . ($ftp_subdir !== '' ? '/' . $ftp_subdir : '') . '/./';
+/* doc_root / ftp_subdir 来自 vhs.db，但历史脏数据或越权写入仍可能带
+ * `..`、反斜杠或控制字符：extauth 协议按行解析，换行可伪造 auth_ok/dir
+ * 字段。这里在输出前归一化，越界/控制字符一律拒绝该账号。 */
+$doc_root = is_scalar($row[1]) ? rtrim(strval($row[1]), '/') : '';
+$ftp_subdir = is_scalar($row[7]) ? strval($row[7]) : '';
+
+if ($doc_root === '' || $doc_root[0] !== '/'
+    || strpos($doc_root, '\\') !== false
+    || preg_match('/[\x00-\x1F\x7F]/', $doc_root)
+    || preg_match('#(^|/)\.\.(/|$)#', $doc_root)) {
+    pureftp_auth_deny();
+}
+
+$sub = str_replace('\\', '/', $ftp_subdir);
+
+if (preg_match('/[\x00-\x1F\x7F]/', $sub)) {
+    pureftp_auth_deny();
+}
+
+$parts = array();
+
+foreach (explode('/', $sub) as $seg) {
+    if ($seg === '' || $seg === '.') {
+        continue;
+    }
+
+    if ($seg === '..') {
+        pureftp_auth_deny();
+    }
+
+    $parts[] = $seg;
+}
+
+$dir = $doc_root;
+
+if (count($parts) > 0) {
+    $dir .= '/' . implode('/', $parts);
+}
+
+$dir .= '/./';
 printf(
     "auth_ok:1\ndir:%s\nuid:%d\ngid:%d\nper_user_max:%d\nthrottling_bandwidth_ul:%d\nthrottling_bandwidth_dl:%d\nend\n",
     $dir,

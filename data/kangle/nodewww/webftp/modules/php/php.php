@@ -28,7 +28,7 @@ function php_precreate($params)
 	 * handler 值污染站点配置。 */
 	if (!php_valid_version_name($default_version)) $default_version = 'php74';
 
-	if ($params['resync']==1) {
+	if (isset($params['resync']) && $params['resync'] == 1) {
 
 		$vhostinfo = apicall('vhostinfo', 'get2', array($params['name'], 'moduleversion', 101));
 		/* 站点未设置过 PHP 版本或查询失败时 get2 返回 false，直接取 value 在
@@ -56,7 +56,7 @@ function php_precreate($params)
 		apicall('vhost', 'addInfo', array($params['name'], '1,php', 3, '1,'.$prefix.$default_version.',*', false));
 		apicall('vhost', 'addInfo', array($params['name'], 'moduleversion', 101, $default_version, false));
 
-		if ($params['default_index']) {
+		if (!empty($params['default_index'])) {
 			$default_indexs = explode(',', $params['default_index']);
 			$indexs = array();
 			$i = 100;

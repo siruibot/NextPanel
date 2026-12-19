@@ -88,6 +88,13 @@ class IndexControl extends Control
 		ep_session_release_lock();
 		load_lib('pub:sysinfo');
 		$sysinfo = sys_info();
+
+		/* sys_info() 在 /proc 不可读或未知平台会返回 false，直接写 ['os']
+		 * 在 PHP 8 触发「Cannot use a scalar value as an array」致命错误。 */
+		if (!is_array($sysinfo)) {
+			$sysinfo = array();
+		}
+
 		$sysinfo['os'] = is_win() ? 'windows' : 'linux';
 		exit(json_encode($sysinfo));
 	}
@@ -98,7 +105,10 @@ class IndexControl extends Control
 		ep_session_release_lock();
 		$json['code'] = 201;
 		$bind_dir = apicall('bind', 'getBindDir', array());
-		if (!file_exists($bind_dir) || is_win()) {
+
+		/* getBindDir 失败返回 false/空串：file_exists(false) 会触发类型告警，
+		 * 直接按未安装处理给出 400。 */
+		if (is_win() || !is_string($bind_dir) || $bind_dir === '' || !file_exists($bind_dir)) {
 			$json['code'] = 400;
 			exit(json_encode($json));
 		}

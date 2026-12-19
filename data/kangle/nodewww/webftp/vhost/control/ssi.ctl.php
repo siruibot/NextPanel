@@ -8,8 +8,24 @@ class SsiControl extends Control
 		$this->require_post();
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$name = intval(ep_request_str('file_ext')) . ',' . filterParam(ep_request_str('value', '', null, false));
-		apicall('vhost', 'addInfo', array(getRole('vhost'), $name, 3, SSI_MAP, true, filterParam(ep_request_str('id'))));
+		$kind = intval(ep_request_str('file_ext')) === 1 ? 1 : 0;
+		$value = trim(ep_strip_html_chars(filterParam(ep_request_str('value', '', null, false))));
+
+		if ($value === '') {
+			exit('映射值不能为空');
+		}
+
+		$name = $kind . ',' . $value;
+		$id = intval(ep_request_str('id'));
+
+		if ($id <= 0 || $id > 9999) {
+			$id = 100;
+		}
+
+		if (!apicall('vhost', 'addInfo', array(getRole('vhost'), $name, 3, SSI_MAP, true, $id))) {
+			exit('添加失败');
+		}
+
 		return $this->show();
 	}
 

@@ -35,6 +35,12 @@ class WhitelistAPI extends API
 	 */
 	public function validateIp($ip)
 	{
+		/* 非标量（数组/null）直接拒绝：strval(array) 会触发数组转字符串告警，
+		 * 且 null/数组本就不可能是合法 IP/CIDR。 */
+		if (!is_scalar($ip)) {
+			return false;
+		}
+
 		$ip = trim(strval($ip));
 
 		if ($ip === '' || strlen($ip) > 128) {
@@ -78,6 +84,10 @@ class WhitelistAPI extends API
 	 */
 	public function validateMeth($meth)
 	{
+		if (!is_scalar($meth)) {
+			return false;
+		}
+
 		$meth = trim(strval($meth));
 
 		if ($meth === '') {
@@ -91,16 +101,28 @@ class WhitelistAPI extends API
 	}
 
 	/**
-	 * 校验 URL 规则串长度（kangle acl_url 走正则/前缀匹配，仅做长度与空白防御）
+	 * 校验 URL 规则串长度与 XML 属性安全（kangle acl_url 走正则/前缀匹配）
 	 *
 	 * @param string $url
 	 * @return bool
 	 */
 	public function validateUrl($url)
 	{
+		if (!is_scalar($url)) {
+			return false;
+		}
+
 		$url = trim(strval($url));
 
-		return $url !== '' && strlen($url) <= 2048;
+		/* URL 规则最终写入 kangle acl_url 的 XML 属性：内核写属性不转义引号/
+		 * 尖括号/&，控制字符可换行截断；必须在入口统一拒绝，避免闭合属性注入
+		 * 新的 chain/mark 节点（白名单/黑名单两个控制器共用本函数）。 */
+		if ($url === '' || strlen($url) > 2048
+			|| preg_match('/[\x00-\x1F\x7F\'"<>&]/', $url)) {
+			return false;
+		}
+
+		return true;
 	}
 }
 

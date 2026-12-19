@@ -12793,6 +12793,59 @@ grep -Fq 'php tests/php/transport_ssl_node_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 transport_ssl_node_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 95 轮：白名单 URL 注入/FTP 认证边界/过滤导入限额与页面健壮性 ────────
+R95_WL="$ROOT/data/kangle/nodewww/webftp/framework/api/whitelist.api.php"
+R95_FTP="$ROOT/data/kangle/bin/pureftp_auth.php"
+R95_ACC="$ROOT/data/kangle/nodewww/webftp/admin/control/access.ctl.php"
+R95_IDX="$ROOT/data/kangle/nodewww/webftp/admin/control/index.ctl.php"
+R95_PHP="$ROOT/data/kangle/nodewww/webftp/modules/php/php.php"
+R95_MIME="$ROOT/data/kangle/nodewww/webftp/vhost/control/mime.ctl.php"
+R95_IF="$ROOT/data/kangle/nodewww/webftp/vhost/control/indexfile.ctl.php"
+R95_SSI="$ROOT/data/kangle/nodewww/webftp/vhost/control/ssi.ctl.php"
+R95_FLOW="$ROOT/data/kangle/nodewww/webftp/vhost/control/flow.ctl.php"
+grep -Fq '[\x00-\x1F\x7F' "$R95_WL" \
+  && grep -Fq 'strlen($url) > 2048' "$R95_WL" \
+  && grep -Fq 'if (!is_scalar($ip)) {' "$R95_WL" \
+  && grep -Fq 'if (!is_scalar($meth)) {' "$R95_WL" \
+  && ok "白名单 URL 校验拒绝引号/尖括号/&/换行终止符，非标量入参安全失败" \
+  || bad "白名单 validateUrl 仍可注入 acl_url XML 属性或非标量告警"
+grep -Fq "preg_match('#(^|/)\\.\\.(/|$)#', \$doc_root)" "$R95_FTP" \
+  && grep -Fq "if (\$seg === '..') {" "$R95_FTP" \
+  && grep -Fq "preg_match('/[\\x00-\\x1F\\x7F]/', \$sub)" "$R95_FTP" \
+  && ok "FTP 认证拒绝非法 doc_root 与 .. 穿越/控制字符 ftp_subdir" \
+  || bad "pureftp_auth 仍直接拼接未校验路径，可能越界或伪造 extauth 协议行"
+grep -Fq '导入失败：文件过大（最多 2MB）' "$R95_ACC" \
+  && grep -Fq 'count($lines) > 20000' "$R95_ACC" \
+  && grep -Fq 'if ($total > 5000) {' "$R95_ACC" \
+  && grep -Fq 'trim($content) ===' "$R95_ACC" \
+  && ok "过滤导入限制体积/行数/关键词数，空 mergeKeyword 结果 fail-closed" \
+  || bad "过滤导入仍可被超大文件拖垮或写入空 mark_content 清空全站文本"
+grep -Fq 'if (!is_array($sysinfo)) {' "$R95_IDX" \
+  && grep -Fq '!is_string($bind_dir)' "$R95_IDX" \
+  && ok "管理首页 sys_info/getBindDir 返回 false 不再触发数组/类型告警" \
+  || bad "admin index 仍直接对 sys_info/getBindDir 的 false 结果取下标"
+grep -Fq "isset(\$params['resync']) && \$params['resync'] == 1" "$R95_PHP" \
+  && grep -Fq "if (!empty(\$params['default_index'])) {" "$R95_PHP" \
+  && ok "php_precreate 对可选 resync/default_index 键判空" \
+  || bad "php_precreate 仍直接读取缺失参数键产生未定义下标告警"
+grep -Fq 'private function normalizeExt($raw)' "$R95_MIME" \
+  && grep -Fq 'private function normalizeMimeType($raw)' "$R95_MIME" \
+  && grep -Fq 'private function normalizeCacheTime($raw)' "$R95_MIME" \
+  && grep -Fq "intval(ep_request_str('gzip')) === 1 ? 1 : 0" "$R95_MIME" \
+  && ok "MIME add/update/del 共用扩展名/MIME/缓存时间校验并归一 gzip" \
+  || bad "mimeUpdate 仍缺长度/字符校验，可写入破坏值结构的扩展名或 MIME"
+grep -Fq '$in = is_array($in) ? $in : array();' "$R95_IF" \
+  && grep -Fq '$id <= 0 || $id > 1000' "$R95_IF" \
+  && grep -Fq "exit('映射值不能为空')" "$R95_SSI" \
+  && grep -Fq '$id <= 0 || $id > 9999' "$R95_SSI" \
+  && grep -Fq "isset(\$f['t']) && is_scalar(\$f['t'])" "$R95_FLOW" \
+  && ok "首页文件/SSI/流量控制器对 DAO 失败与空值/越界顺序号兜底" \
+  || bad "indexfile/ssi/flow 仍直接 foreach false 或接受越界值/缺键告警"
+grep -Fq 'php tests/php/ftp_whitelist_import_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP ftp_whitelist_import_guard_test: PASS=' "$ROOT/tests/php/ftp_whitelist_import_guard_test.php" \
+  && ok "本轮新增 ftp_whitelist_import_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

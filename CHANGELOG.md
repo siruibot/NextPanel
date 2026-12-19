@@ -185,6 +185,45 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：白名单 URL 注入收口、FTP 认证路径边界、过滤导入限额与页面健壮性：
+  - [whitelist.api.php](data/kangle/nodewww/webftp/framework/api/whitelist.api.php)：
+    `validateIp()`/`validateMeth()`/`validateUrl()` 对数组/null 等非标量直接返回 false
+    （避免 `strval(array)` 告警）；`validateUrl()` 拒绝控制字符、单/双引号、`<`、`>`、`&`，
+    阻断 URL 白名单/黑名单规则闭合 kangle `acl_url` XML 属性注入新 chain/mark 节点。
+  - [pureftp_auth.php](data/kangle/bin/pureftp_auth.php)：
+    输出 extauth 协议前校验 `doc_root`（必须绝对路径、无 `..`/反斜杠/控制字符）并归一化
+    `ftp_subdir`（拒绝 `..` 段与换行等控制字符），阻断历史脏数据越界目录或伪造
+    `auth_ok/dir` 协议行；合法账号输出与既有测试协议保持一致。
+  - [access.ctl.php](data/kangle/nodewww/webftp/admin/control/access.ctl.php)：
+    过滤关键词导入 `readFile()` 增加 2 MiB 文件、20000 行、5000 关键词上限（避免整文件
+    `file()` + 巨型正则耗尽内存并长时间占用 FPM）；`applyFilterChanges()` 同样限制 5000
+    条；`writeFilterChain()` 在 `mergeKeyword()` 返回非字符串/空串时 fail-closed（空
+    `mark_content` 会匹配全站 `text/*` 响应）；`filterFrom()` 对 DAO 返回 false 兜底。
+  - [index.ctl.php](data/kangle/nodewww/webftp/admin/control/index.ctl.php)：
+    `getSysInfo()` 对 `sys_info()` 返回 false 归一为空数组再写 `os`（避免 PHP 8 标量
+    当数组致命错误）；`checkBind()` 校验 `getBindDir()` 必须为非空字符串再 `file_exists`。
+  - [php.php](data/kangle/nodewww/webftp/modules/php/php.php)：
+    `php_precreate()` 对可选 `resync` / `default_index` 键做 `isset`/`!empty` 判空，消除
+    新站/无产品建站时的未定义下标告警。
+  - [mime.ctl.php](data/kangle/nodewww/webftp/vhost/control/mime.ctl.php)：
+    新增 `normalizeExt()`/`normalizeMimeType()`/`normalizeCacheTime()` 并让 add/update/del
+    共用：扩展名限 12 字节白名单字符集（拒绝逗号/空格/斜杠等破坏 `mime,gzip,cache`
+    值结构）、MIME 限 64 字节并拒绝 `&`、缓存时间负数归零/超 1 年截断、gzip 归一到 0/1。
+  - [indexfile.ctl.php](data/kangle/nodewww/webftp/vhost/control/indexfile.ctl.php) /
+    [ssi.ctl.php](data/kangle/nodewww/webftp/vhost/control/ssi.ctl.php) /
+    [flow.ctl.php](data/kangle/nodewww/webftp/vhost/control/flow.ctl.php)：
+    首页文件 `getInfo` 失败兜底为空数组且顺序号限制 1-1000；SSI 新增拒绝空映射值、顺序号
+    限制 1-9999 并检查 `addInfo` 结果；流量图对非数组行与缺失 `t` 字段判空。
+  - 新增 [ftp_whitelist_import_guard_test.php](tests/php/ftp_whitelist_import_guard_test.php)
+    （25 PASS）：动态覆盖白名单 IP/方法/URL 注入矩阵、过滤链空内容 fail-closed 与 5000
+    条上限、admin index `sys_info/getBindDir` 降级、`php_precreate` 缺键无告警、MIME
+    三个归一函数，以及 `pureftp_auth.php` 子进程正常认证/错误口令/`..` 穿越/换行注入/
+    非法 doc_root/停用账号。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 95 轮 8 项静态断言。
+  - 回归：`make php-test` 86 个单测文件全部通过（新增 25 PASS）、
+    `kangle-test.sh` 1587 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：WHM/Curl 传输层、证书保存权限窗口与多节点/流量查询收敛：
   - [whm.lib.php](data/kangle/nodewww/webftp/framework/lib/whm.lib.php)：
     `callWhm()` 两处 XML 解析统一使用 `LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING`

@@ -14,6 +14,8 @@ class IndexfileControl extends Control
 	{
 		$result = $this->indexfileList();
 		$in = daocall('vhostinfo', 'getInfo', array(getRole('vhost'), 2));
+		// getInfo 查询失败返回 false，模板 foreach(false) 在 PHP 8 告警。
+		$in = is_array($in) ? $in : array();
 		$this->_tpl->assign('in', $in);
 		return $this->_tpl->fetch('indexfile/indexfilefrom.html');
 	}
@@ -30,7 +32,8 @@ class IndexfileControl extends Control
 		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
 		$file = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'dir');
 
-		if (!$id) {
+		// 顺序号写入 vhostinfo.id 并参与首页文件排序：限制到正整数区间。
+		if ($id <= 0 || $id > 1000) {
 			$id = 100;
 		}
 

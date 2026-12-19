@@ -37,24 +37,15 @@ class MimeControl extends Control
 		ep_session_release_lock();
 		/* 扩展名会写进 kangle 的 MIME 配置：filterParam 只挡控制字符，这里再
 		 * 剥离引号/尖括号/反斜杠，防止闭合配置属性注入其他节点。 */
-		$file_ext = ep_strip_html_chars(filterParam(ep_request_str('file_ext')));
+		$file_ext = $this->normalizeExt(ep_request_str('file_ext'));
+		$mime_type = $this->normalizeMimeType(ep_request_str('mime_type'));
 
-		if (12 < strlen($file_ext)) {
-			exit('文件扩展名输入错误');
+		if ($file_ext === '' || $mime_type === '') {
+			exit('文件扩展名或类型不合法');
 		}
 
-		$mime_type = filterParam(ep_request_str('mime_type'), 'mime');
-
-		if (64 < strlen($mime_type)) {
-			exit('mime类型输入错误');
-		}
-
-		if ($file_ext == '' || $mime_type == '') {
-			exit('error:文件扩展名和类型不能为空');
-		}
-
-		$cache_time = intval(ep_request_str('cache_time'));
-		$gzip = intval(ep_request_str('gzip'));
+		$cache_time = $this->normalizeCacheTime(ep_request_str('cache_time'));
+		$gzip = intval(ep_request_str('gzip')) === 1 ? 1 : 0;
 		$type = 5;
 		$value = $mime_type . ',' . $gzip . ',' . $cache_time;
 		$result = apicall('vhost', 'addInfo', array(getRole('vhost'), $file_ext, $type, $value, false));
@@ -73,10 +64,10 @@ class MimeControl extends Control
 		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$type = 5;
-		$file_ext = ep_strip_html_chars(filterParam(ep_request_str('file_ext')));
+		$file_ext = $this->normalizeExt(ep_request_str('file_ext'));
 
-		if (!$file_ext) {
-			exit('错误:文件扩展名不能为空');
+		if ($file_ext === '') {
+			exit('错误:文件扩展名不合法');
 		}
 
 		if (apicall('vhost', 'delInfo', array($vhost, $file_ext, $type))) {
@@ -92,14 +83,14 @@ class MimeControl extends Control
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$type = 5;
-		$file_ext = ep_strip_html_chars(filterParam(ep_request_str('file_ext')));
-		$mime_type = filterParam(ep_request_str('mime_type'), 'mime');
-		if ($file_ext == '' || $mime_type == '') {
-			exit('error:文件扩展名和类型不能为空');
+		$file_ext = $this->normalizeExt(ep_request_str('file_ext'));
+		$mime_type = $this->normalizeMimeType(ep_request_str('mime_type'));
+		if ($file_ext === '' || $mime_type === '') {
+			exit('文件扩展名或类型不合法');
 		}
 
-		$cache_time = intval(ep_request_str('cache_time'));
-		$gzip = intval(ep_request_str('gzip'));
+		$cache_time = $this->normalizeCacheTime(ep_request_str('cache_time'));
+		$gzip = intval(ep_request_str('gzip')) === 1 ? 1 : 0;
 		$arr['name'] = $file_ext;
 		$arr['value'] = $mime_type . ',' . $gzip . ',' . $cache_time;
 
@@ -108,6 +99,55 @@ class MimeControl extends Control
 		}
 
 		exit('更新失败');
+	}
+
+	/**
+	 * 扩展名归一与校验：add/update/del 共用。
+	 * 扩展名会拼进 vhostinfo 的 `mime,gzip,cache` 配置值并进入引擎配置，
+	 * 仅靠 ep_strip_html_chars 仍允许逗号/空格/超长等破坏值结构。
+	 */
+	private function normalizeExt($raw)
+	{
+		$file_ext = ep_strip_html_chars(filterParam($raw));
+
+		if ($file_ext === '' || strlen($file_ext) > 12
+			|| !preg_match('/^[A-Za-z0-9][A-Za-z0-9._+-]*$/', $file_ext)) {
+			return '';
+		}
+
+		return $file_ext;
+	}
+
+	/**
+	 * MIME 类型归一：沿用白名单字符集并拒绝 &（避免破坏 XML 属性）与超长值。
+	 */
+	private function normalizeMimeType($raw)
+	{
+		$mime_type = filterParam($raw, 'mime');
+
+		if ($mime_type === '' || strlen($mime_type) > 64 || strpos($mime_type, '&') !== false) {
+			return '';
+		}
+
+		return $mime_type;
+	}
+
+	/**
+	 * 缓存秒数归一：负数归零，超过 1 年截断，避免异常值写入引擎配置。
+	 */
+	private function normalizeCacheTime($raw)
+	{
+		$cache_time = intval($raw);
+
+		if ($cache_time < 0) {
+			return 0;
+		}
+
+		if ($cache_time > 31536000) {
+			return 31536000;
+		}
+
+		return $cache_time;
 	}
 }
 
