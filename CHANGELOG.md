@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：HTTP 认证脏行/换行注入/safe_dir、错误文本与恢复页目录列表：
+  - [httpauth.api.php](data/kangle/nodewww/webftp/framework/api/httpauth.api.php)：
+    `sync()` 跳过非数组/缺键/数组值用户行，并对用户名与口令都拒绝换行，防止历史脏数据
+    把一行拆成额外账号或把数组拼入 `.htpasswd`；`getFileName()` 对缺失/非标量 `safe_dir`
+    返回 false（不再写相对路径），并统一去除尾斜杠后拼接 `httpauth/<vhost>.txt`。
+  - [httpauth.ctl.php](data/kangle/nodewww/webftp/vhost/control/httpauth.ctl.php)：
+    `lastError()` 对数组错误回落空串；`index()` 跳过非数组/缺/数组 `user` 脏行后再交模板。
+  - [restore.ctl.php](data/kangle/nodewww/webftp/admin/control/restore.ctl.php)：
+    `restoreForm()` 将数组 `ftp_dir` 归一为空串传给接口，并把目录列表条目过滤为标量，
+    避免模板 `escape`/`substr` 对数组告警。
+  - 新增 [httpauth_restore_guard_test.php](tests/php/httpauth_restore_guard_test.php)（8 PASS）：
+    动态覆盖 `getFileName` safe_dir 缺失/数组、`sync` 脏行与换行注入及 DAO 失败不清空文件、
+    控制器脏列表/数组错误、恢复页数组配置与目录条目过滤、正常 POST 写设置。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 115 轮 4 项静态断言。
+  - 回归：`make php-test` 106 个单测文件全部通过（新增 8 PASS）、
+    `kangle-test.sh` 1686 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：安全预设嵌套错误数组/safe_dir 缺失、MIME/DNS 域名脏行与 Shell 查询输出：
   - [security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php)：
     新增 `scalarErrors()` 将接口 `errors` 收敛为最多 5 条非空标量，避免嵌套数组经

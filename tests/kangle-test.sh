@@ -13396,6 +13396,29 @@ grep -Fq 'php tests/php/admin_security_mime_dnsdomain_shell_guard_test.php' "$RO
   && ok "本轮新增 admin_security_mime_dnsdomain_shell_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 115 轮：HTTP 认证脏行/换行注入/safe_dir、错误文本与恢复目录标量过滤 ──
+R115_HA="$ROOT/data/kangle/nodewww/webftp/framework/api/httpauth.api.php"
+R115_HC="$ROOT/data/kangle/nodewww/webftp/vhost/control/httpauth.ctl.php"
+R115_RC="$ROOT/data/kangle/nodewww/webftp/admin/control/restore.ctl.php"
+grep -Fq "if (!is_array(\$user) || !isset(\$user['user'], \$user['passwd'])" "$R115_HA" \
+  && grep -Fq "strpos(\$pw, \"\\n\") !== false" "$R115_HA" \
+  && grep -Fq "!isset(\$GLOBALS['safe_dir']) || !is_scalar(\$GLOBALS['safe_dir'])" "$R115_HA" \
+  && grep -Fq "return \$base . '/httpauth/' . \$vhost . '.txt';" "$R115_HA" \
+  && ok "HTTP 认证 sync 跳过脏行并拒绝用户名/口令换行注入，safe_dir 缺失返回 false" \
+  || bad "httpauth sync 仍对脏行告警/可换行注入额外账号，或 safe_dir 缺失拼相对路径"
+grep -Fq "if (!isset(\$GLOBALS['last_error']) || !is_scalar(\$GLOBALS['last_error'])) {" "$R115_HC" \
+  && grep -Fq "if (!is_array(\$row) || !isset(\$row['user']) || !is_scalar(\$row['user'])) {" "$R115_HC" \
+  && ok "HTTP 认证控制器错误文本与用户列表对数组/脏行安全降级" \
+  || bad "httpauth 控制器仍 strval(array) 错误或模板渲染脏行告警"
+grep -Fq "\$ftp_dir = is_scalar(\$ftp_dir) ? strval(\$ftp_dir) : '';" "$R115_RC" \
+  && grep -Fq "if (is_scalar(\$row)) {" "$R115_RC" \
+  && ok "恢复页对数组 ftp_dir 与目录列表脏条目安全归一" \
+  || bad "restoreForm 仍把数组 ftp_dir 传给接口或模板对数组条目 escape/substr 告警"
+grep -Fq 'php tests/php/httpauth_restore_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP httpauth_restore_guard_test: PASS=' "$ROOT/tests/php/httpauth_restore_guard_test.php" \
+  && ok "本轮新增 httpauth_restore_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

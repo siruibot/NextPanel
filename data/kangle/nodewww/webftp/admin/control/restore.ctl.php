@@ -15,9 +15,24 @@ class RestoreControl extends Control
 		}
 
 		$ftp_dir = daocall('setting', 'get', array('ftp_dir'));
+		$ftp_dir = is_scalar($ftp_dir) ? strval($ftp_dir) : '';
 		// 远程恢复目录列举需等待 FTP 连接/列表返回，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
+
+		// 模板对每个条目做 escape/substr：数组/对象条目会告警，过滤为标量列表。
+		if (is_array($listdir)) {
+			$clean = array();
+
+			foreach ($listdir as $row) {
+				if (is_scalar($row)) {
+					$clean[] = strval($row);
+				}
+			}
+
+			$listdir = $clean;
+		}
+
 		$this->_tpl->assign('listdir', $listdir);
 		return $this->_tpl->fetch('restore/index.html');
 	}

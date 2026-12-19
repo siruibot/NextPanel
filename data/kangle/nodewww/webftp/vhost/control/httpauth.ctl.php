@@ -9,14 +9,31 @@ class HttpauthControl extends Control
 
 	private function lastError()
 	{
+		if (!isset($GLOBALS['last_error']) || !is_scalar($GLOBALS['last_error'])) {
+			return '';
+		}
+
 		return !empty($GLOBALS['last_error']) ? strval($GLOBALS['last_error']) : '';
 	}
 
 	public function index()
 	{
-		$httpusers = daocall('httpauth', 'getAll', array(getRole('vhost')));
-		// DAO 失败返回 false，模板 foreach(false) 在 PHP 8 告警；统一兜底为空数组。
-		$this->assign('httpusers', is_array($httpusers) ? $httpusers : array());
+		$raw_users = daocall('httpauth', 'getAll', array(getRole('vhost')));
+		$httpusers = array();
+
+		// DAO 失败返回 false，模板 foreach(false) 在 PHP 8 告警；脏行/数组 user 也直接跳过，
+		// 否则模板 $httpuser.user|escape 会告警。
+		if (is_array($raw_users)) {
+			foreach ($raw_users as $row) {
+				if (!is_array($row) || !isset($row['user']) || !is_scalar($row['user'])) {
+					continue;
+				}
+
+				$httpusers[] = array('user' => strval($row['user']));
+			}
+		}
+
+		$this->assign('httpusers', $httpusers);
 		return $this->_tpl->fetch('httpauth/index.html');
 	}
 

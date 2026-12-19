@@ -89,13 +89,22 @@ class HttpauthAPI extends API
 		$str = '';
 
 		foreach ($users as $user) {
-			/* 用户名/哈希由本文件写入时已校验；这里再挡一次换行，避免历史脏数据
-			 * 把一行拆成两个账号。 */
-			if (strpos(strval($user['user']), "\n") !== false || strpos(strval($user['user']), "\r") !== false) {
+			/* 脏行（非数组/缺键/数组值）跳过；用户名与口令都挡换行，避免历史脏数据
+			 * 把一行拆成两个账号或把数组拼进 .htpasswd。 */
+			if (!is_array($user) || !isset($user['user'], $user['passwd'])
+				|| !is_scalar($user['user']) || !is_scalar($user['passwd'])) {
 				continue;
 			}
 
-			$str .= $user['user'] . ':' . $user['passwd'] . "\r\n";
+			$u = strval($user['user']);
+			$pw = strval($user['passwd']);
+
+			if (strpos($u, "\n") !== false || strpos($u, "\r") !== false
+				|| strpos($pw, "\n") !== false || strpos($pw, "\r") !== false) {
+				continue;
+			}
+
+			$str .= $u . ':' . $pw . "\r\n";
 		}
 
 		$filename = $this->getFileName($vhost);
@@ -152,7 +161,18 @@ class HttpauthAPI extends API
 			return false;
 		}
 
-		return $GLOBALS['safe_dir'] . 'httpauth/' . $vhost . '.txt';
+		/* safe_dir 未初始化/非标量时不能拼相对路径：否则会写到当前工作目录。 */
+		if (!isset($GLOBALS['safe_dir']) || !is_scalar($GLOBALS['safe_dir'])) {
+			return false;
+		}
+
+		$base = rtrim(strval($GLOBALS['safe_dir']), '/\\');
+
+		if ($base === '') {
+			return false;
+		}
+
+		return $base . '/httpauth/' . $vhost . '.txt';
 	}
 
 	/**
