@@ -13164,6 +13164,34 @@ grep -Fq 'php tests/php/admin_health_servers_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 admin_health_servers_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 106 轮：通知渠道脏行/数组摘要、辅服务器脏行与 skey 输出、远程备份脏配置 ──
+R106_NOTIFY="$ROOT/data/kangle/nodewww/webftp/admin/control/notify.ctl.php"
+R106_SLAVE="$ROOT/data/kangle/nodewww/webftp/admin/control/slave.ctl.php"
+R106_BKP="$ROOT/data/kangle/nodewww/webftp/admin/control/backupremote.ctl.php"
+grep -Fq "if (!is_array(\$row)) {" "$R106_NOTIFY" \
+  && grep -Fq "isset(\$row['id']) && is_scalar(\$row['id']) ? intval(\$row['id']) : 0" "$R106_NOTIFY" \
+  && grep -Fq "is_scalar(\$cfg['to']) ? strval(\$cfg['to']) : ''" "$R106_NOTIFY" \
+  && grep -Fq "\$ch_name !== '' ? \$ch_name : ('#' . \$id)" "$R106_NOTIFY" \
+  && grep -Fq "isset(\$channel['name']) && is_scalar(\$channel['name']) ? strval(\$channel['name']) : ''" "$R106_NOTIFY" \
+  && ok "通知渠道列表/摘要/删除/切换/测试发送对脏行与数组字段安全降级" \
+  || bad "notify 控制器仍对脏渠道行/数组 config 直接下标或 strval(array) 告警"
+grep -Fq "if (!is_array(\$slave) || !\$slave) {" "$R106_SLAVE" \
+  && grep -Fq "\$node['skey'] = isset(\$slave['skey']) && is_scalar(\$slave['skey']) ? strval(\$slave['skey']) : '';" "$R106_SLAVE" \
+  && grep -Fq "is_array(\$slave) && isset(\$slave['server'], \$slave['slave'])" "$R106_SLAVE" \
+  && grep -Fq "\$json['slaves'] = array_map(function (\$slave) {" "$R106_SLAVE" \
+  && grep -Fq "\$row['ns'] = isset(\$row['ns']) && is_scalar(\$row['ns']) ? strval(\$row['ns']) : '';" "$R106_SLAVE" \
+  && ok "辅服务器检测/列表跳过脏行、skey 标量归一且 JSON 仍按白名单剔除 skey" \
+  || bad "slave 控制器仍对脏 slave 行下标告警或 JSON 泄露 skey"
+grep -Fq "isset(\$setting['backup_remote_type']) && is_scalar(\$setting['backup_remote_type'])" "$R106_BKP" \
+  && grep -Fq "is_scalar(\$saved) && \$saved !== ''" "$R106_BKP" \
+  && grep -Fq "\$host = is_scalar(\$saved_host) ? strval(\$saved_host) : '';" "$R106_BKP" \
+  && ok "远程备份表单/机密沿用/FTP 必填校验对非标量历史设置安全降级" \
+  || bad "backupremote 仍对数组历史设置 trim/返回数组或误判必填"
+grep -Fq 'php tests/php/admin_notify_slave_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP admin_notify_slave_guard_test: PASS=' "$ROOT/tests/php/admin_notify_slave_guard_test.php" \
+  && ok "本轮新增 admin_notify_slave_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -49,7 +49,8 @@ class BackupremoteControl extends Control
 			's3_secret_key' => '', 's3_dir' => '', 's3_timeout' => ''
 		);
 
-		$type = isset($setting['backup_remote_type']) ? strtolower(trim($setting['backup_remote_type'])) : 'ftp';
+		$type = isset($setting['backup_remote_type']) && is_scalar($setting['backup_remote_type'])
+			? strtolower(trim(strval($setting['backup_remote_type']))) : 'ftp';
 
 		if (!in_array($type, array('ftp', 'sftp', 'webdav', 's3'))) {
 			$type = 'ftp';
@@ -332,11 +333,13 @@ class BackupremoteControl extends Control
 			$user = trim($this->req('ftp_user'));
 
 			if ($host === '') {
-				$host = daocall('setting', 'get', array('ftp_host'));
+				$saved_host = daocall('setting', 'get', array('ftp_host'));
+				$host = is_scalar($saved_host) ? strval($saved_host) : '';
 			}
 
 			if ($user === '') {
-				$user = daocall('setting', 'get', array('ftp_user'));
+				$saved_user = daocall('setting', 'get', array('ftp_user'));
+				$user = is_scalar($saved_user) ? strval($saved_user) : '';
 			}
 
 			if ($host === '' || $user === '' || $host === null || $user === null) {
@@ -400,8 +403,8 @@ class BackupremoteControl extends Control
 		if ($value === '') {
 			$saved = daocall('setting', 'get', array($key));
 
-			if ($saved !== null && $saved !== '') {
-				return $saved;
+			if (is_scalar($saved) && $saved !== '') {
+				return strval($saved);
 			}
 		}
 

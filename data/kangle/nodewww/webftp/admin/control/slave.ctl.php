@@ -12,13 +12,13 @@ class SlaveControl extends Control
 		$slave = daocall('slaves', 'slavesGet', array($arr));
 		$json['code'] = 400;
 
-		if (!$slave) {
+		if (!is_array($slave) || !$slave) {
 			$json['msg'] = '该节点不存在';
 			exit(json_encode($json));
 		}
 
 		$node['host'] = $arr['slave'];
-		$node['skey'] = $slave['skey'];
+		$node['skey'] = isset($slave['skey']) && is_scalar($slave['skey']) ? strval($slave['skey']) : '';
 		if (!$node['host'] || !$node['skey']) {
 			$json['msg'] = '主节和安全码不能为空';
 			exit(json_encode($json));
@@ -50,11 +50,22 @@ class SlaveControl extends Control
 			$slaves = array();
 		}
 
-		$json['count'] = count($slaves);
+		/* 脏行先过滤/归一：非数组或缺列行直接下标会告警，且响应仍只按白名单
+		 * 输出 server/slave，不得携带 DAO 行里的 skey。 */
+		$clean = array();
+
+		foreach ($slaves as $slave) {
+			if (is_array($slave) && isset($slave['server'], $slave['slave'])
+				&& is_scalar($slave['server']) && is_scalar($slave['slave'])) {
+				$clean[] = array('server' => strval($slave['server']), 'slave' => strval($slave['slave']));
+			}
+		}
+
+		$json['count'] = count($clean);
 		/* 页面只按 server/slave 发起状态检查，响应不得携带 DAO 行里的 skey。 */
 		$json['slaves'] = array_map(function ($slave) {
 			return array('server' => $slave['server'], 'slave' => $slave['slave']);
-		}, $slaves);
+		}, $clean);
 		exit(json_encode($json));
 	}
 
@@ -105,6 +116,22 @@ class SlaveControl extends Control
 		$where_arr['server'] = $server;
 		$list = daocall('slaves', 'slavePageList', array($page, $page_count, &$count, $where_arr));
 		$list = is_array($list) ? $list : array();
+		/* 脏行/缺列行直接跳过并归一字段，避免模板直接读取 row.server/slave/ns 时
+		 * 产生 PHP 8 未定义下标告警。 */
+		$clean_list = array();
+
+		foreach ($list as $row) {
+			if (!is_array($row) || !isset($row['server'], $row['slave'])
+				|| !is_scalar($row['server']) || !is_scalar($row['slave'])) {
+				continue;
+			}
+
+			$row['ns'] = isset($row['ns']) && is_scalar($row['ns']) ? strval($row['ns']) : '';
+			$row['skey'] = isset($row['skey']) && is_scalar($row['skey']) ? strval($row['skey']) : '';
+			$clean_list[] = $row;
+		}
+
+		$list = $clean_list;
 		$total_page = (int)ceil($count / $page_count);
 
 		if ($total_page < 1) {

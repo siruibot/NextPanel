@@ -190,12 +190,15 @@ class NotifyControl extends Control
 			return $this->msgPage('渠道不存在（id=' . $id . '），可能已被删除。');
 		}
 
+		$ch_name = isset($channel['name']) && is_scalar($channel['name']) ? strval($channel['name']) : '';
+		$ch_type = isset($channel['type']) && is_scalar($channel['type']) ? strval($channel['type']) : '';
+
 		if (!daocall($this->daoname, 'del', array($id))) {
-			audit('notify', 'del', $channel['name'], 'error', array('id' => $id, 'reason' => 'delete failed'));
+			audit('notify', 'del', $ch_name !== '' ? $ch_name : ('#' . $id), 'error', array('id' => $id, 'reason' => 'delete failed'));
 			return $this->msgPage('删除渠道失败，请重试。');
 		}
 
-		audit('notify', 'del', $channel['name'], 'success', array('id' => $id, 'type' => $channel['type']));
+		audit('notify', 'del', $ch_name !== '' ? $ch_name : ('#' . $id), 'success', array('id' => $id, 'type' => $ch_type));
 		return $this->pageList();
 	}
 
@@ -214,14 +217,16 @@ class NotifyControl extends Control
 			return $this->msgPage('渠道不存在（id=' . $id . '）。');
 		}
 
-		$next = intval($channel['enabled']) === 1 ? 0 : 1;
+		$ch_name = isset($channel['name']) && is_scalar($channel['name']) ? strval($channel['name']) : '';
+		$ch_enabled = isset($channel['enabled']) && is_scalar($channel['enabled']) ? intval($channel['enabled']) : 0;
+		$next = $ch_enabled === 1 ? 0 : 1;
 
 		if (!daocall($this->daoname, 'setEnabled', array($id, $next))) {
-			audit('notify', 'toggle', $channel['name'], 'error', array('id' => $id, 'reason' => 'update failed'));
+			audit('notify', 'toggle', $ch_name !== '' ? $ch_name : ('#' . $id), 'error', array('id' => $id, 'reason' => 'update failed'));
 			return $this->msgPage('切换启用状态失败，请重试。');
 		}
 
-		audit('notify', 'toggle', $channel['name'], 'success', array('id' => $id, 'enabled' => $next));
+		audit('notify', 'toggle', $ch_name !== '' ? $ch_name : ('#' . $id), 'success', array('id' => $id, 'enabled' => $next));
 		return $this->pageList();
 	}
 
@@ -259,8 +264,8 @@ class NotifyControl extends Control
 		}
 
 		$channel = daocall($this->daoname, 'get', array($id));
-		$name = is_array($channel) && $channel ? strval($channel['name']) : '';
-		$type = is_array($channel) && $channel ? strval($channel['type']) : '';
+		$name = (is_array($channel) && isset($channel['name']) && is_scalar($channel['name'])) ? strval($channel['name']) : '';
+		$type = (is_array($channel) && isset($channel['type']) && is_scalar($channel['type'])) ? strval($channel['type']) : '';
 
 		try {
 			$r = apicall('notify', 'testSend', array($id));
@@ -280,13 +285,13 @@ class NotifyControl extends Control
 		$success = !empty($r['success']);
 		$out = array(
 			'success'   => $success,
-			'status'    => isset($r['status']) ? strval($r['status']) : ($success ? 'sent' : 'failed'),
+			'status'    => isset($r['status']) && is_scalar($r['status']) ? strval($r['status']) : ($success ? 'sent' : 'failed'),
 			'id'        => $id,
 			'name'      => $name,
 			'type'      => $type,
-			'error'     => isset($r['error']) ? strval($r['error']) : '',
-			'http_code' => isset($r['http_code']) ? intval($r['http_code']) : 0,
-			'msg'       => isset($r['msg']) ? strval($r['msg']) : ($success ? '发送成功' : '发送失败'),
+			'error'     => isset($r['error']) && is_scalar($r['error']) ? strval($r['error']) : '',
+			'http_code' => isset($r['http_code']) && is_scalar($r['http_code']) ? intval($r['http_code']) : 0,
+			'msg'       => isset($r['msg']) && is_scalar($r['msg']) ? strval($r['msg']) : ($success ? '发送成功' : '发送失败'),
 		);
 
 		audit('notify', 'testSend', $name !== '' ? $name : ('#' . $id), $success ? 'success' : 'error',
@@ -516,7 +521,7 @@ class NotifyControl extends Control
 	 */
 	private function prepareForm($channel)
 	{
-		$type = strval($channel['type']);
+		$type = isset($channel['type']) && is_scalar($channel['type']) ? strval($channel['type']) : '';
 		$cfg = $this->decodeConfig($channel);
 
 		$map = array(
@@ -545,6 +550,10 @@ class NotifyControl extends Control
 			$lines = array();
 
 			foreach ($cfg['headers'] as $k => $v) {
+				if (!is_scalar($k) || !is_scalar($v)) {
+					continue;
+				}
+
 				$lines[] = $k . ': ' . $v;
 			}
 
@@ -552,14 +561,14 @@ class NotifyControl extends Control
 		}
 
 		$out = $this->blankChannel($type);
-		$out['id'] = intval($channel['id']);
-		$out['name'] = strval($channel['name']);
-		$out['enabled'] = intval($channel['enabled']);
-		$out['remark'] = strval($channel['remark']);
+		$out['id'] = isset($channel['id']) && is_scalar($channel['id']) ? intval($channel['id']) : 0;
+		$out['name'] = isset($channel['name']) && is_scalar($channel['name']) ? strval($channel['name']) : '';
+		$out['enabled'] = isset($channel['enabled']) && is_scalar($channel['enabled']) ? intval($channel['enabled']) : 0;
+		$out['remark'] = isset($channel['remark']) && is_scalar($channel['remark']) ? strval($channel['remark']) : '';
 		$out['cfg'] = array_merge($out['cfg'], $cfg);
-		$out['last_status'] = intval($channel['last_status']);
-		$out['last_time']   = intval($channel['last_time']);
-		$out['last_error']  = strval($channel['last_error']);
+		$out['last_status'] = isset($channel['last_status']) && is_scalar($channel['last_status']) ? intval($channel['last_status']) : 0;
+		$out['last_time']   = isset($channel['last_time']) && is_scalar($channel['last_time']) ? intval($channel['last_time']) : 0;
+		$out['last_error']  = isset($channel['last_error']) && is_scalar($channel['last_error']) ? strval($channel['last_error']) : '';
 		$out = array_merge($out, $flags);
 
 		return $out;
@@ -577,21 +586,26 @@ class NotifyControl extends Control
 		$out = array();
 
 		foreach ($list as $row) {
-			$type = strval($row['type']);
+			// 脏行（非数组）跳过：避免直接下标/解码告警拖垮整张通知渠道列表。
+			if (!is_array($row)) {
+				continue;
+			}
+
+			$type = isset($row['type']) && is_scalar($row['type']) ? strval($row['type']) : '';
 			$cfg = $this->decodeConfig($row);
 
 			$out[] = array(
-				'id'          => intval($row['id']),
-				'name'        => strval($row['name']),
+				'id'          => isset($row['id']) && is_scalar($row['id']) ? intval($row['id']) : 0,
+				'name'        => isset($row['name']) && is_scalar($row['name']) ? strval($row['name']) : '',
 				'type'        => $type,
 				'type_label'  => $this->typeLabel($type),
-				'enabled'     => intval($row['enabled']),
+				'enabled'     => isset($row['enabled']) && is_scalar($row['enabled']) ? intval($row['enabled']) : 0,
 				'target'      => $this->summarize($type, $cfg),
-				'remark'      => strval($row['remark']),
-				'last_status' => intval($row['last_status']),
-				'last_time'   => intval($row['last_time']),
-				'last_error'  => strval($row['last_error']),
-				'createtime'  => intval($row['createtime']),
+				'remark'      => isset($row['remark']) && is_scalar($row['remark']) ? strval($row['remark']) : '',
+				'last_status' => isset($row['last_status']) && is_scalar($row['last_status']) ? intval($row['last_status']) : 0,
+				'last_time'   => isset($row['last_time']) && is_scalar($row['last_time']) ? intval($row['last_time']) : 0,
+				'last_error'  => isset($row['last_error']) && is_scalar($row['last_error']) ? strval($row['last_error']) : '',
+				'createtime'  => isset($row['createtime']) && is_scalar($row['createtime']) ? intval($row['createtime']) : 0,
 			);
 		}
 
@@ -605,22 +619,26 @@ class NotifyControl extends Control
 	{
 		switch ($type) {
 		case 'smtp':
-			$hosts = array_filter(array_map('trim', explode(',', strval(isset($cfg['to']) ? $cfg['to'] : ''))));
+			$to = isset($cfg['to']) && is_scalar($cfg['to']) ? strval($cfg['to']) : '';
+			$hosts = array_filter(array_map('trim', explode(',', $to)));
 			$first = !empty($hosts) ? reset($hosts) : '';
 			$more = count($hosts) > 1 ? ' 等' . count($hosts) . '人' : '';
+			$host = isset($cfg['host']) && is_scalar($cfg['host']) ? strval($cfg['host']) : '';
+			$port = isset($cfg['port']) && is_scalar($cfg['port']) ? intval($cfg['port']) : 0;
 
-			return strval(isset($cfg['host']) ? $cfg['host'] : '') . ':' . intval(isset($cfg['port']) ? $cfg['port'] : 0)
+			return $host . ':' . $port
 				. ' → ' . ($first !== '' ? $first . $more : '未填收件人');
 
 		case 'telegram':
-			$chat = strval(isset($cfg['chat_id']) ? $cfg['chat_id'] : '');
-			$base = rtrim(strval(isset($cfg['api_base']) ? $cfg['api_base'] : ''), '/');
+			$chat = isset($cfg['chat_id']) && is_scalar($cfg['chat_id']) ? strval($cfg['chat_id']) : '';
+			$base = isset($cfg['api_base']) && is_scalar($cfg['api_base']) ? strval($cfg['api_base']) : '';
+			$base = rtrim($base, '/');
 
 			return ($chat !== '' ? $chat : '未填 chat_id')
 				. ($base !== '' && $base !== 'https://api.telegram.org' ? ' via ' . $base : '');
 
 		case 'webhook':
-			$url = strval(isset($cfg['url']) ? $cfg['url'] : '');
+			$url = isset($cfg['url']) && is_scalar($cfg['url']) ? strval($cfg['url']) : '';
 
 			return $url !== '' ? $url : '未填地址';
 		}

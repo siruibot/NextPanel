@@ -185,6 +185,28 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：通知渠道脏行/数组摘要、辅服务器脏行与 skey 白名单、远程备份历史配置守卫：
+  - [notify.ctl.php](data/kangle/nodewww/webftp/admin/control/notify.ctl.php)：
+    `decorate()` 跳过非数组脏行并逐字段标量归一，`summarize()` 对数组 `to`/`host`/
+    `port`/`chat_id`/`api_base`/`url` 安全降级；`prepareForm()` 对脏行缺失/非标量字段
+    与数组 header 值归一；`del()`/`toggle()` 审计目标对脏 `name`/`type`/`enabled`
+    回落 `#<id>`；`testSend()` 对脏渠道字段与数组结果字段归一为合法 JSON。
+  - [slave.ctl.php](data/kangle/nodewww/webftp/admin/control/slave.ctl.php)：
+    `checkSlave()` 对非数组节点行与数组 `skey` 归一为空并拒绝探测；`slaveGetAll()`
+    过滤脏行后仍按白名单 `server`/`slave` 输出并剔除 `skey`；`slavePageList()` 跳过
+    脏行并归一 `ns`/`skey` 标量，避免模板下标告警。
+  - [backupremote.ctl.php](data/kangle/nodewww/webftp/admin/control/backupremote.ctl.php)：
+    `addForm()` 对非标量 `backup_remote_type` 回落 `ftp`；`preserveSecret()` 仅沿用
+    标量历史值；`validateType()` FTP 分支回填历史主机/账号时做标量守卫，避免数组值
+    误判必填或 `trim(array)` 告警。
+  - 新增 [admin_notify_slave_guard_test.php](tests/php/admin_notify_slave_guard_test.php)（13 PASS）：
+    动态覆盖通知渠道列表/摘要/删除/切换/编辑表单/测试发送脏行、辅服务器检测/JSON/
+    分页脏行与 skey 白名单，以及远程备份抗数组历史配置与 `preserveSecret`/`validateType`。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 106 轮 4 项静态断言。
+  - 回归：`make php-test` 97 个单测文件全部通过（新增 13 PASS）、
+    `kangle-test.sh` 1649 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：健康探测数组开关、服务器/证书分发脏行、备份库配置守卫与 hostcdn 只读页锁释放：
   - [health.ctl.php](data/kangle/nodewww/webftp/admin/control/health.ctl.php)：
     `toggleTarget()`、`setEnabled()`、`saveSettings()` 改用 `ep_request_str()` 解析
