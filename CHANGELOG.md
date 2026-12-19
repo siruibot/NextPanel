@@ -185,6 +185,33 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：防 CC 白名单 XML 注入收口、通知校验返回兜底与证书读取边界：
+  - [anticc.ctl.php](data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php)：
+    `anticcAdd()` 原对 `whiteip` 仅判含 `.` 就拼进 `acl_srcs` 的 `v` 元素文本（与
+    `acl_file_ext` 同属 kangle 不转义 `< > &` 的裸文本模型），普通租户可闭合节点注入
+    代理链；现经 `normalizeWhiteIps()`/`validWhiteIpEntry()` 严格校验 IPv4/IPv6、
+    CIDR（前缀 0-32/0-128）、起止段（同族且有序）、IPv4 通配，限制单条 128 字节、
+    最多 100 条/200 行与 20000 字节原文，同时修复 IPv6 因无 `.` 被静默丢弃；
+    `whiteurl` 增加单条 2048 字节、最多 200 条、控制字符与 `]]>` 终止符校验；
+    `request`/`second` 负数归一为 0；`anticcCheckOn()` 非法 `status` 返回参数错误
+    （原实现空转后仍报成功）。
+  - [notify.ctl.php](data/kangle/nodewww/webftp/admin/control/notify.ctl.php)：
+    `add()` 对 `notify::validate()` 返回 false/非数组/缺键不再直接读 `['ok']`
+    （PHP 8 告警且可能把空配置当通过写库），校验通过但缺 `cfg` 时回退本地归一配置；
+    重名校验补 `isset($dup['id'])` 防止畸形行告警。
+  - [certinfo.api.php](data/kangle/nodewww/webftp/framework/api/certinfo.api.php)：
+    `parse()` 拒绝超过 2 MiB 输入并校验 SAN 扩展为字符串；`readFile()` 基于
+    `realpath(doc_root)` 校验最终路径仍在站点根内、拒绝软链/不可读/超 1,024,000
+    字节；`flatten()` 跳过嵌套非标量；修正 `sig_alg` 读取不存在的
+    `signatureTypeAlg` 导致证书台账算法列恒空（改为 `signatureTypeLN`/`SN` 回退）。
+  - 新增 [anticc_notify_certinfo_test.php](tests/php/anticc_notify_certinfo_test.php)
+    （23 PASS）：动态验证 CC 白名单注入拒绝/合法多格式/规模上限/非法开关、通知
+    validate 返回矩阵与 cfg 回退、证书解析/域名匹配/文件读取越界与大小边界。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 93 轮 4 项静态断言。
+  - 回归：`make php-test` 84 个单测文件全部通过（新增 23 PASS）、
+    `kangle-test.sh` 1570 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：CDN 旧同步链路边界、站点文件权限隔离与流量写入事务：
   - [cdn.api.php](data/kangle/nodewww/webftp/framework/api/cdn.api.php)：
     `sync_vhost_all()`/`sync_old_node()`/`sync_vhost_cdn()`/`sync_vhost_access()`/

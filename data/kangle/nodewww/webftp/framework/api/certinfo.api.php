@@ -27,7 +27,10 @@ class CertinfoAPI extends API
 	 */
 	public function parse($certificate, $domain = null, $now = null)
 	{
-		if (!is_string($certificate) || $certificate === '' || strpos($certificate, "\0") !== false) {
+		/* 管理员可上传任意长度 PEM：openssl_x509_parse 会整段解析，超大输入
+		 * 直接消耗大量内存/CPU（证书台账页批量解析时放大）。证书链合理上限 2MiB。 */
+		if (!is_string($certificate) || $certificate === '' || strlen($certificate) > 2097152
+			|| strpos($certificate, "\0") !== false) {
 			return false;
 		}
 
@@ -58,7 +61,7 @@ class CertinfoAPI extends API
 		// SAN：只取 DNS 与 IP Address 条目，EMAIL/URI 等不进台账展示
 		$sans = array();
 
-		if (isset($info['extensions']['subjectAltName'])) {
+		if (isset($info['extensions']['subjectAltName']) && is_string($info['extensions']['subjectAltName'])) {
 			foreach (explode(',', $info['extensions']['subjectAltName']) as $entry) {
 				if (preg_match('/^\s*(?:DNS|IP Address):\s*(.+)$/i', $entry, $match)) {
 					$sans[] = trim($match[1]);
@@ -105,7 +108,11 @@ class CertinfoAPI extends API
 			'days_left' => ($not_after > 0 ? intval(floor(($not_after - $now) / 86400)) : -1),
 			'domain_mismatch' => $domain_mismatch,
 			'serial' => isset($info['serialNumber']) ? strval($info['serialNumber']) : '',
-			'sig_alg' => isset($info['signatureTypeAlg']) ? strval($info['signatureTypeAlg']) : '',
+			/* openssl_x509_parse 实际字段为 signatureTypeLN/SN（无 signatureTypeAlg），
+			 * 原实现取不存在的键导致台账算法列恒为空；兼容三种键名就近回退。 */
+			'sig_alg' => isset($info['signatureTypeLN']) ? strval($info['signatureTypeLN'])
+				: (isset($info['signatureTypeSN']) ? strval($info['signatureTypeSN'])
+				: (isset($info['signatureTypeAlg']) ? strval($info['signatureTypeAlg']) : '')),
 			'key_bits' => $this->keyBits($certificate),
 		);
 	}
@@ -126,13 +133,40 @@ class CertinfoAPI extends API
 			return '';
 		}
 
-		$file = rtrim(strval($root), '/\\') . '/' . $name;
+		/* 站点根先取真实路径，文件落点再校验仍在其内：doc_root 被站点用户
+		 * 换成软链或传入含 .. 的历史脏值时，不能以 root 读到站点外文件。 */
+		$base = realpath(rtrim(strval($root), '/\\'));
 
-		if (is_link($file) || !is_file($file)) {
+		if ($base === false || !is_dir($base)) {
 			return '';
 		}
 
-		$content = @file_get_contents($file, false, null, 0, 1024000);
+		$file = $base . '/' . $name;
+
+		if (is_link($file) || !is_file($file) || !is_readable($file)) {
+			return '';
+		}
+
+		$real = realpath($file);
+
+		if ($real === false) {
+			return '';
+		}
+
+		$base_n = rtrim(str_replace('\\', '/', $base), '/');
+		$real_n = str_replace('\\', '/', $real);
+
+		if (strpos($real_n, $base_n . '/') !== 0) {
+			return '';
+		}
+
+		$size = @filesize($real);
+
+		if ($size === false || $size > 1024000) {
+			return '';
+		}
+
+		$content = @file_get_contents($real, false, null, 0, 1024000);
 		return $content === false ? '' : $content;
 	}
 
@@ -186,7 +220,15 @@ class CertinfoAPI extends API
 	private function flatten($value)
 	{
 		if (is_array($value)) {
-			return implode(' / ', $value);
+			$parts = array();
+
+			foreach ($value as $item) {
+				if (is_scalar($item)) {
+					$parts[] = strval($item);
+				}
+			}
+
+			return implode(' / ', $parts);
 		}
 
 		return strval($value);

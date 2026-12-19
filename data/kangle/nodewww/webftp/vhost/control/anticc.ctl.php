@@ -142,21 +142,22 @@ class AnticcControl extends Control
 		if(!array_key_exists($mode, $mode_list))exit('未知防护模式');
 		$msg = $mode_list[$mode]['html'];
 
-		$request = intval(ep_request_str('request'));
-		$second = intval(ep_request_str('second'));
+		// 负数写入 mark_anti_cc 属性语义未定义，归一为 0（0,0 表示首次请求验证）
+		$request = max(0, intval(ep_request_str('request')));
+		$second = max(0, intval(ep_request_str('second')));
 		$whiteip = ep_request_str('whiteip', '', null, false);
 		$whiteurl = ep_request_str('whiteurl', '', null, false);
 		$whiteext = ep_request_str('whiteext', '', null, false);
-		if(!empty($whiteip)){
-			$whiteip = str_replace(array("\r\n", "\r", "\n"), "|", $whiteip);
-			$arrs = explode("|",$whiteip);
-			$ipdata = '';
-			foreach($arrs as $ip){
-				$ip = trim($ip);
-				if(empty($ip) || !strpos($ip,'.'))continue;
-				$ipdata .= $ip . '|';
+		$ipdata = '';
+
+		if(trim($whiteip) !== ''){
+			$ips = $this->normalizeWhiteIps($whiteip);
+
+			if($ips === false){
+				exit('白名单IP格式不合法：一行一个，支持 IP、CIDR 网段、起止 IP 段或 IPv4 通配，最多 100 条');
 			}
-			$ipdata = trim($ipdata, '|');
+
+			$ipdata = implode('|', $ips);
 		}
 
 		$wl = 1;
@@ -164,16 +165,33 @@ class AnticcControl extends Control
 		$skip_cache = 1;
 		$arr['action'] = 'continue';
 		$arr['name'] = TABLENAME;
-		if(!empty($ipdata)){
+		if($ipdata !== ''){
+			/* acl_srcs 的 v 与 acl_file_ext 同属「元素文本」模型，kangle 原样落盘
+			 * 不转义 < > &：IP 条目必须严格校验语义/字符集，避免闭合节点注入代理链。 */
 			$modeles['acl_srcs'] = array('revers' => 1, 'split' => '|', 'v' => $ipdata);
 		}
-		if(!empty($whiteurl)){
-			$whiteurl = str_replace(array("\r\n", "\r", "\n"), "[br]", $whiteurl);
-			$arrs = explode("[br]",$whiteurl);
+		if(trim($whiteurl) !== ''){
+			$whiteurl = str_replace(array("\r\n", "\r"), "\n", $whiteurl);
+			$arrs = explode("\n", $whiteurl);
 			$i=0;
 			foreach($arrs as $url){
 				$url = trim($url);
-				if(empty($url))continue;
+				if($url === '')continue;
+
+				/* 每条 URL 都会多一个 acl_url 模型：限制条数与长度，避免一个表单
+				 * 把整份 access.xml 撑大拖慢节点重载；控制字符/]]> 会破坏 CDATA。 */
+				if($i >= 200){
+					exit('白名单URL数量过多（最多 200 条）');
+				}
+
+				if(strlen($url) > 2048){
+					exit('白名单URL过长（单条最多 2048 字节）');
+				}
+
+				if(preg_match('/[\x00-\x1F\x7F]/', $url) || strpos($url, ']]>') !== false){
+					exit('白名单URL包含非法字符或终止符');
+				}
+
 				$modeles['acl_url#'.$i++] = array('revers' => 1, 'nc' => 1, 'url' => $url);
 			}
 		}
@@ -218,6 +236,113 @@ class AnticcControl extends Control
 	}
 
 	/**
+	 * 白名单 IP 列表归一：支持 IPv4/IPv6、CIDR、起止 IP 段与 IPv4 通配。
+	 * 返回合法条目数组（去重保序）；格式非法或超过 100 条返回 false。
+	 */
+	private function normalizeWhiteIps($raw)
+	{
+		$raw = is_scalar($raw) ? strval($raw) : '';
+
+		/* 原始文本与行数设上限：避免超长空白/重复行在逐行 trim + in_array 中
+		 * 放大 CPU 与内存，同时保证写入 access.xml 的规则数量有界。 */
+		if(strlen($raw) > 20000) return false;
+
+		$lines = preg_split('/[\r\n|]+/', $raw);
+
+		if(!is_array($lines)) return array();
+
+		$out = array();
+		$processed = 0;
+
+		foreach($lines as $line){
+			$line = trim(strval($line));
+			if($line === '') continue;
+
+			if(++$processed > 200 || count($out) >= 100) return false;
+			if(!$this->validWhiteIpEntry($line)) return false;
+			if(!in_array($line, $out, true)) $out[] = $line;
+		}
+
+		return $out;
+	}
+
+	/**
+	 * 单个白名单 IP 规则校验：只接受 IP/CIDR/起止段/IPv4 通配。
+	 * 通过后字符串仅含十六进制数字、点、冒号、斜杠、横线与星号，可安全写入
+	 * kangle acl_srcs 元素文本（内核不转义 < > &）。
+	 */
+	private function validWhiteIpEntry($entry)
+	{
+		$entry = is_scalar($entry) ? trim(strval($entry)) : '';
+
+		if($entry === '' || strlen($entry) > 128) return false;
+
+		if(filter_var($entry, FILTER_VALIDATE_IP)) return true;
+
+		// CIDR：IPv4 前缀 0-32，IPv6 前缀 0-128
+		if(strpos($entry, '/') !== false){
+			$parts = explode('/', $entry, 2);
+
+			if(count($parts) !== 2 || $parts[0] === '' || $parts[1] === ''
+				|| !ctype_digit($parts[1]) || strlen($parts[1]) > 3){
+				return false;
+			}
+
+			$is_v4 = filter_var($parts[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+			$is_v6 = filter_var($parts[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false;
+
+			if(!$is_v4 && !$is_v6) return false;
+
+			return intval($parts[1]) <= ($is_v4 ? 32 : 128);
+		}
+
+		// 起止 IP 段：两端必须同族且起点不大于终点
+		if(strpos($entry, '-') !== false){
+			$parts = explode('-', $entry, 2);
+
+			if(count($parts) !== 2 || $parts[0] === '' || $parts[1] === ''){
+				return false;
+			}
+
+			$is_v4_a = filter_var($parts[0], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+			$is_v4_b = filter_var($parts[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) !== false;
+
+			if(!filter_var($parts[0], FILTER_VALIDATE_IP) || !filter_var($parts[1], FILTER_VALIDATE_IP)
+				|| $is_v4_a !== $is_v4_b){
+				return false;
+			}
+
+			$bin_a = @inet_pton($parts[0]);
+			$bin_b = @inet_pton($parts[1]);
+
+			if($bin_a === false || $bin_b === false) return false;
+
+			return strcmp($bin_a, $bin_b) <= 0;
+		}
+
+		// IPv4 通配：1-4 段，每段 0-255 或 *（至少含一个 * 或满 4 段）
+		$segs = explode('.', $entry);
+		$count = count($segs);
+
+		if($count < 1 || $count > 4) return false;
+
+		$has_star = false;
+
+		foreach($segs as $seg){
+			if($seg === '*'){
+				$has_star = true;
+				continue;
+			}
+
+			if($seg === '' || !ctype_digit($seg) || strlen($seg) > 3 || intval($seg) > 255){
+				return false;
+			}
+		}
+
+		return $has_star || $count === 4;
+	}
+
+	/**
 	 * 开关
 	 * Enter description here ...
 	 */
@@ -241,7 +366,8 @@ class AnticcControl extends Control
 			break;
 
 		default:
-			break;
+			// 原实现非法 status 什么都不做却返回成功，调用方误以为开关已切换。
+			exit('参数错误');
 		}
 
 		if (!$chain_ok) {

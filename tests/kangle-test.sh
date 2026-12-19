@@ -12704,6 +12704,36 @@ grep -Fq "php tests/php/cdn_vhost_sync_hardening_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 cdn_vhost_sync_hardening_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 93 轮：防 CC 白名单 XML 注入/通知校验兜底/证书读取边界 ──────────────
+R93_ANTICC="$ROOT/data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php"
+R93_NOTIFY="$ROOT/data/kangle/nodewww/webftp/admin/control/notify.ctl.php"
+R93_CERTINFO="$ROOT/data/kangle/nodewww/webftp/framework/api/certinfo.api.php"
+grep -Fq 'private function normalizeWhiteIps($raw)' "$R93_ANTICC" \
+  && grep -Fq 'private function validWhiteIpEntry($entry)' "$R93_ANTICC" \
+  && grep -Fq '白名单IP格式不合法' "$R93_ANTICC" \
+  && grep -Fq '白名单URL数量过多' "$R93_ANTICC" \
+  && grep -Fq '非法字符或终止符' "$R93_ANTICC" \
+  && grep -Fq "exit('参数错误');" "$R93_ANTICC" \
+  && ok "anticc 白名单 IP/URL 严格校验并限制规模，非法开关状态报错" \
+  || bad "anticc whiteip/whiteurl 仍可注入 Kangle 元素文本或非法状态空转报成功"
+grep -Fq "if (!is_array(\$checked) || empty(\$checked['ok']))" "$R93_NOTIFY" \
+  && grep -Fq '通知渠道配置校验服务不可用' "$R93_NOTIFY" \
+  && grep -Fq 'isset($dup['\''id'\''])' "$R93_NOTIFY" \
+  && grep -Fq '$checked_cfg =' "$R93_NOTIFY" \
+  && ok "notify add 对 validate 非数组/缺键/缺 cfg 做兜底" \
+  || bad "notify add 仍直接读 validate 返回或使用缺失 cfg"
+grep -Fq 'strlen($certificate) > 2097152' "$R93_CERTINFO" \
+  && grep -Fq "is_string(\$info['extensions']['subjectAltName'])" "$R93_CERTINFO" \
+  && grep -Fq "realpath(rtrim(strval(\$root)" "$R93_CERTINFO" \
+  && grep -Fq "strpos(\$real_n, \$base_n . '/') !== 0" "$R93_CERTINFO" \
+  && grep -Fq "signatureTypeLN" "$R93_CERTINFO" \
+  && ok "certinfo 限制证书大小、SAN 类型与 readFile 越界，修正算法字段" \
+  || bad "certinfo 仍无大小限制/可越界读文件/算法字段恒空"
+grep -Fq "php tests/php/anticc_notify_certinfo_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP anticc_notify_certinfo_test: PASS=" "$ROOT/tests/php/anticc_notify_certinfo_test.php" \
+  && ok "本轮新增 anticc_notify_certinfo_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

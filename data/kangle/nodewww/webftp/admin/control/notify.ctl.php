@@ -130,13 +130,19 @@ class NotifyControl extends Control
 
 		$checked = apicall('notify', 'validate', array($type, $cfg));
 
-		if (!$checked['ok']) {
-			return $this->formError($checked['msg'], $id, $type, $name, $remark, $enabled, $cfg);
+		// validate 服务缺失/异常时可能返回 false 或残缺数组：直接读 ['ok'] 在 PHP 8 告警，
+		// 且会把空配置当作校验通过写库。
+		if (!is_array($checked) || empty($checked['ok'])) {
+			$err = (is_array($checked) && isset($checked['msg']) && is_scalar($checked['msg']))
+				? strval($checked['msg']) : '通知渠道配置校验服务不可用';
+			return $this->formError($err, $id, $type, $name, $remark, $enabled, $cfg);
 		}
+
+		$checked_cfg = (isset($checked['cfg']) && is_array($checked['cfg'])) ? $checked['cfg'] : $cfg;
 
 		$dup = daocall($this->daoname, 'getByName', array($name));
 
-		if (is_array($dup) && intval($dup['id']) !== $id) {
+		if (is_array($dup) && isset($dup['id']) && intval($dup['id']) !== $id) {
 			return $this->formError('渠道名称「' . $name . '」已存在，请换一个名字。', $id, $type, $name, $remark, $enabled, $cfg);
 		}
 
@@ -144,7 +150,7 @@ class NotifyControl extends Control
 			'name'    => $name,
 			'type'    => $type,
 			'enabled' => $enabled,
-			'config'  => $this->encodeConfig($checked['cfg']),
+			'config'  => $this->encodeConfig($checked_cfg),
 			'remark'  => $remark,
 		);
 
