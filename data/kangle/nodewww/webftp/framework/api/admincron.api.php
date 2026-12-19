@@ -786,7 +786,9 @@ class AdmincronAPI extends API
 				$step = substr($part, $pos + 1);
 				$part = substr($part, 0, $pos);
 
-				if (!ctype_digit($step) || intval($step) < 1) {
+				/* 步长必须落在字段取值范围内（分钟 1-59、小时 1-23 等）：
+				 * 原实现只校验 >=1，超大 step（如 999999999999）会被原样写进 cron。 */
+				if (!ctype_digit($step) || intval($step) < 1 || intval($step) > $max) {
 					return false;
 				}
 			}

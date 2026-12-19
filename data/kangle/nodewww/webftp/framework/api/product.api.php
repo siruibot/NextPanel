@@ -21,15 +21,25 @@ class ProductAPI extends API
 	 */
 	public function getDbName($array)
 	{
-		if ($array['db_name'] != '') {
-			return $array['db_name'];
+		if (!is_array($array)) {
+			return '';
 		}
 
-		if (substr($array['uid'], 0, 1) == 'a') {
-			return $array['uid'];
+		if (isset($array['db_name']) && is_scalar($array['db_name']) && strval($array['db_name']) !== '') {
+			return strval($array['db_name']);
 		}
 
-		return 'a' . $array['uid'];
+		$uid = (isset($array['uid']) && is_scalar($array['uid'])) ? strval($array['uid']) : '';
+
+		if ($uid === '') {
+			return '';
+		}
+
+		if (substr($uid, 0, 1) === 'a') {
+			return $uid;
+		}
+
+		return 'a' . $uid;
 	}
 
 	protected function getVhostProducts(&$products)
@@ -88,10 +98,21 @@ class ProductAPI extends API
 	 */
 	public function newProduct($product_type)
 	{
+		/* 类型会拼进 load_lib('pub:<type>Product') 路径与类名：只允许小写标识符，
+		 * 阻断 ../ 目录穿越加载任意文件；加载后确认类存在再 new，避免 PHP 7/8
+		 * 对不存在类名抛致命 Error 把整页打成 500。 */
+		if (!is_string($product_type) || !preg_match('/^[a-z][a-z0-9_]{0,31}$/D', $product_type)) {
+			return false;
+		}
+
 		$className = $product_type . 'Product';
-		$lib = 'pub:' . $className;
-		load_lib($lib);
+		load_lib('pub:' . $className);
 		$className[0] = strtoupper($className[0]);
+
+		if (!class_exists($className, false)) {
+			return false;
+		}
+
 		return new $className();
 	}
 }

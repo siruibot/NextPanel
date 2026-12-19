@@ -12993,6 +12993,29 @@ grep -Fq 'php tests/php/acme_shell_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 acme_shell_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 102 轮：产品 API 类型白名单/开通提示语与计划任务步长上限 ────────────
+R102_PRODAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/product.api.php"
+R102_PRODCTL="$ROOT/data/kangle/nodewww/webftp/admin/control/product.ctl.php"
+R102_CRON="$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php"
+grep -Fq "preg_match('/^[a-z][a-z0-9_]{0,31}\$/D', \$product_type)" "$R102_PRODAPI" \
+  && grep -Fq 'if (!class_exists($className, false)) {' "$R102_PRODAPI" \
+  && grep -Fq 'if (!is_array($array)) {' "$R102_PRODAPI" \
+  && ok "ProductAPI newProduct 类型白名单/类存在校验，getDbName 缺键兜底" \
+  || bad "ProductAPI 仍可按 ../ 类型加载任意类或对缺键数组告警"
+grep -Fq 'if ($msg !== true) {' "$R102_PRODCTL" \
+  && grep -Fq "\$msg = (\$is_edit ? '修改网站' : '创建网站') . '失败';" "$R102_PRODCTL" \
+  && grep -Fq "\$msg = (\$is_edit ? '修改网站' : '创建网站') . '成功';" "$R102_PRODCTL" \
+  && ! grep -Fq 'if ($msg != true)' "$R102_PRODCTL" \
+  && ok "站点开通严格以 !== true 判成败并保留错误文本/末次错误" \
+  || bad "站点开通仍用 != true 弱比较，非空错误串会被误报为成功"
+grep -Fq 'intval($step) < 1 || intval($step) > $max' "$R102_CRON" \
+  && ok "计划任务字段步长不超过字段上限（拒绝超大 step）" \
+  || bad "计划任务 */999999999999 等超大 step 仍可写入 cron"
+grep -Fq 'php tests/php/product_cron_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP product_cron_guard_test: PASS=' "$ROOT/tests/php/product_cron_guard_test.php" \
+  && ok "本轮新增 product_cron_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

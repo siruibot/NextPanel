@@ -185,6 +185,28 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：产品 API 类型白名单/db 名兜底、站点开通提示语修正与计划任务步长上限：
+  - [product.api.php](data/kangle/nodewww/webftp/framework/api/product.api.php)：
+    `newProduct()` 对 `$product_type` 做 `^[a-z][a-z0-9_]{0,31}$` 白名单校验并
+    `class_exists()` 后再 `new`，阻断类型拼进 `load_lib('pub:<type>Product')` 的
+    目录穿越加载以及未知类型触发致命 Error；`getDbName()` 对非数组/缺失
+    `db_name`/`uid` 与非标量值安全降级为空串。
+  - [product.ctl.php](data/kangle/nodewww/webftp/admin/control/product.ctl.php)：
+    `sell()` 改用 `$msg !== true` 严格判定 `addVhost()` 结果（原 `$msg != true`
+    对非空错误字符串弱比较为 false，会把失败误报为「创建网站成功」）；失败时保留
+    字符串错误或生成「修改/创建网站失败」并拼接 `last_error`，`true` 时按 edit
+    输出「创建/修改网站成功」。
+  - [admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)：
+    `checkCronField()` 校验步长 `step` 不超过当前字段上限 `$max`（分钟 ≤59、
+    小时 ≤23 等），拒绝 `*/999999999999` 等超大 step 写入 cron 表达式。
+  - 新增 [product_cron_guard_test.php](tests/php/product_cron_guard_test.php)（4 PASS）：
+    动态覆盖 newProduct 白名单/未知类安全失败、getDbName 缺键/非标量兜底、sell
+    成功/失败/字符串错误/末次错误提示，以及 checkCronField 合法范围与超大 step 拒绝。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 102 轮 4 项静态断言。
+  - 回归：`make php-test` 93 个单测文件全部通过（新增 4 PASS）、
+    `kangle-test.sh` 1616 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：acme 证书部署低负载缓存/数据库更新告警与 shell CLI 入口参数兜底：
   - [apply_all_acme_certs.php](data/kangle/bin/apply_all_acme_certs.php)：
     `findVhostByDomain()` 原来每个证书都重新 `listVhostNotcdn()` 并逐站点查询

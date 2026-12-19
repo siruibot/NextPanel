@@ -97,22 +97,25 @@ class ProductControl extends Control
 		}
 
 		$msg = apicall('vhost', 'addVhost', array($_REQUEST));
+		$is_edit = intval(ep_request_str('edit')) === 1;
 
-		if ($msg != true) {
-			$msg .= '失败 ' . $msg;
+		/* 严格用 !== true 判定成功：原实现 $msg != true 在 $msg 为非空错误字符串时
+		 * 会被 PHP 弱比较转成 false，把失败提示误报为「创建网站成功」；false 直接
+		 * 拼接则只剩「失败 」丢掉操作名。 */
+		if ($msg !== true) {
+			if (is_string($msg) && $msg !== '') {
+				$msg = $msg;
+			}
+			else {
+				$msg = ($is_edit ? '修改网站' : '创建网站') . '失败';
+			}
 
 			if (isset($GLOBALS['last_error']) && $GLOBALS['last_error']) {
-				$msg .= $GLOBALS['last_error'];
+				$msg .= '：' . $GLOBALS['last_error'];
 			}
 		}
 		else {
-			$msg = '创建网站';
-
-			if (intval(ep_request_str('edit')) === 1) {
-				$msg = '修改网站';
-			}
-
-			$msg .= '成功';
+			$msg = ($is_edit ? '修改网站' : '创建网站') . '成功';
 		}
 
 		return $this->displayMyMsg($msg);
