@@ -124,7 +124,7 @@ class HealthControl extends Control
 	{
 		$this->require_post();
 		$name = ep_request_str('name');
-		$enabled = isset($_REQUEST['enabled']) && intval($_REQUEST['enabled']) === 1 ? 1 : 0;
+		$enabled = intval(ep_request_str('enabled')) === 1 ? 1 : 0;
 
 		if ($name === '') {
 			exit(json_encode(array('success' => false, 'msg' => '缺少名称')));
@@ -190,7 +190,7 @@ class HealthControl extends Control
 	public function setEnabled()
 	{
 		$this->require_post();
-		$on = isset($_REQUEST['enabled']) && intval($_REQUEST['enabled']) === 1 ? 1 : 0;
+		$on = intval(ep_request_str('enabled')) === 1 ? 1 : 0;
 		$return = apicall('healthprobe', 'setEnabled', array($on));
 		audit('health', 'setEnabled', 'global', $return ? 'success' : 'error', array('enabled' => $on));
 		$this->_tpl->assign('msg', $return ? ($on ? '健康探测已开启（cron 已安装）' : '健康探测已禁用（cron 文件已删除）') : ('设置失败：' . (isset($GLOBALS['last_error']) && $GLOBALS['last_error'] ? $GLOBALS['last_error'] : 'cron 文件写入异常')));
@@ -203,8 +203,8 @@ class HealthControl extends Control
 	public function saveSettings()
 	{
 		$this->require_post();
-		$auto = isset($_REQUEST['auto_del']) && intval($_REQUEST['auto_del']) === 1 ? 1 : 0;
-		$notify = isset($_REQUEST['notify']) && intval($_REQUEST['notify']) === 0 ? 0 : 1;
+		$auto = intval(ep_request_str('auto_del')) === 1 ? 1 : 0;
+		$notify = intval(ep_request_str('notify', '1')) === 0 ? 0 : 1;
 
 		// 原实现不检查写入结果，数据库异常时仍跳转 success=1，健康探测选项实际未保存；
 		// 两项选项单事务写入，避免只保存其中一项导致「自动移除」与通知开关错配。

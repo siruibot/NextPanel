@@ -13124,6 +13124,46 @@ grep -Fq 'php tests/php/vhost_render_ssl_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 vhost_render_ssl_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 105 轮：健康探测数组开关、服务器/证书分发脏行、备份库配置守卫与 hostcdn 锁释放 ──
+R105_HEALTH="$ROOT/data/kangle/nodewww/webftp/admin/control/health.ctl.php"
+R105_SERVERS="$ROOT/data/kangle/nodewww/webftp/admin/control/servers.ctl.php"
+R105_CDEP="$ROOT/data/kangle/nodewww/webftp/admin/control/certdeploy.ctl.php"
+R105_BACKUP="$ROOT/data/kangle/nodewww/webftp/admin/control/backup.ctl.php"
+R105_HCDN="$ROOT/data/kangle/nodewww/webftp/admin/control/hostcdn.ctl.php"
+! grep -Fq "intval(\$_REQUEST['enabled'])" "$R105_HEALTH" \
+  && ! grep -Fq "intval(\$_REQUEST['auto_del'])" "$R105_HEALTH" \
+  && ! grep -Fq "intval(\$_REQUEST['notify'])" "$R105_HEALTH" \
+  && grep -Fq "ep_request_str('notify', '1')" "$R105_HEALTH" \
+  && ok "健康探测开关/选项改用 ep_request_str，POST 数组不再被 intval 误判为 1" \
+  || bad "health 控制器仍对数组 enabled/auto_del/notify 做 intval 误开启或告警"
+grep -Fq "if (is_array(\$slave) && isset(\$slave['slave']) && is_scalar(\$slave['slave']))" "$R105_SERVERS" \
+  && grep -Fq '$clean_list = array();' "$R105_SERVERS" \
+  && grep -Fq "if (!is_array(\$li) || !isset(\$li['server']) || !is_scalar(\$li['server'])) {" "$R105_SERVERS" \
+  && grep -Fq "if (is_array(\$sl) && isset(\$sl['server'], \$sl['slave']) && is_scalar(\$sl['server']) && is_scalar(\$sl['slave'])" "$R105_SERVERS" \
+  && grep -Fq "\$li['slaves'] = array();" "$R105_SERVERS" \
+  && ok "服务器工具页/分页列表跳过脏辅服务器与脏主机行并归一 ns/slaves" \
+  || bad "servers 控制器仍对脏 slave/server 行下标访问或聚合缺失键告警"
+grep -Fq "if (is_array(\$n) && isset(\$n['name']) && is_scalar(\$n['name']))" "$R105_CDEP" \
+  && grep -Fq "\$target = 'task#' . \$id;" "$R105_CDEP" \
+  && grep -Fq "is_scalar(\$task['vhost']) && is_scalar(\$task['node'])" "$R105_CDEP" \
+  && ok "证书分发列表跳过脏节点行，删除审计目标对脏 task 行安全回落" \
+  || bad "certdeploy 仍对脏节点/任务行下标拼接告警"
+grep -Fq "isset(\$GLOBALS['node_cfg']['localhost']) && is_array(\$GLOBALS['node_cfg']['localhost'])" "$R105_BACKUP" \
+  && grep -Fq "\$port = isset(\$G['db_port']) && is_scalar(\$G['db_port']) ? intval(\$G['db_port']) : 3306;" "$R105_BACKUP" \
+  && grep -Fq "\$user = isset(\$G['db_user']) && is_scalar(\$G['db_user']) ? strval(\$G['db_user']) : '';" "$R105_BACKUP" \
+  && grep -Fq 'if ($port <= 0) {' "$R105_BACKUP" \
+  && ok "check_mysql 对缺失 node_cfg 与非标量 db_user/db_passwd/db_port 安全降级" \
+  || bad "check_mysql 仍直接下标访问 node_cfg/db_* 或把数组端口拼进 DSN"
+if grep -A4 -F 'public function hostcdn()' "$R105_HCDN" | grep -Fq 'ep_session_release_lock();'; then
+  ok "hostcdn 只读页在 WHM 建表/读链前释放会话锁，避免阻塞同会话并发请求"
+else
+  bad "hostcdn 读取 WHM 期间仍占用文件会话锁"
+fi
+grep -Fq 'php tests/php/admin_health_servers_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP admin_health_servers_guard_test: PASS=' "$ROOT/tests/php/admin_health_servers_guard_test.php" \
+  && ok "本轮新增 admin_health_servers_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

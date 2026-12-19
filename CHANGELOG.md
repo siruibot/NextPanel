@@ -185,6 +185,31 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：健康探测数组开关、服务器/证书分发脏行、备份库配置守卫与 hostcdn 只读页锁释放：
+  - [health.ctl.php](data/kangle/nodewww/webftp/admin/control/health.ctl.php)：
+    `toggleTarget()`、`setEnabled()`、`saveSettings()` 改用 `ep_request_str()` 解析
+    `enabled`/`auto_del`/`notify`，避免 POST 数组被 `intval(array)` 误判为 1 而意外
+    开启健康探测/自动移除；`notify` 缺省仍保持开启语义。
+  - [servers.ctl.php](data/kangle/nodewww/webftp/admin/control/servers.ctl.php)：
+    `tools()` 跳过非数组/缺 `slave` 键/非标量的脏辅服务器行；`serverPageList()`
+    过滤非数组及缺 `server` 标量的脏主机行，缺失/非标量 `ns` 补空串，聚合辅服务器
+    时校验 `server`/`slave` 标量，保留每行 `slaves` 初始空数组避免模板 `count(null)`。
+  - [certdeploy.ctl.php](data/kangle/nodewww/webftp/admin/control/certdeploy.ctl.php)：
+    `pageList()` 跳过脏节点行，`del()` 对脏任务行安全回落 `task#<id>` 审计目标。
+  - [backup.ctl.php](data/kangle/nodewww/webftp/admin/control/backup.ctl.php)：
+    `check_mysql()` 对缺失/非数组 `node_cfg['localhost']` 及非标量
+    `db_user`/`db_passwd`/`db_port` 兜底（端口缺失/非法回落 3306），避免空账号
+    连接与 PHP 8 下标/字符串转换告警。
+  - [hostcdn.ctl.php](data/kangle/nodewww/webftp/admin/control/hostcdn.ctl.php)：
+    `hostcdn()` 只读页在 WHM 建表/读链前释放文件会话锁，减少同会话并发请求阻塞。
+  - 新增 [admin_health_servers_guard_test.php](tests/php/admin_health_servers_guard_test.php)（18 PASS）：
+    动态覆盖健康探测数组开关与缺省语义、服务器工具页/分页列表脏行与辅服务器聚合、
+    证书分发脏节点/任务行、`check_mysql` 缺失与脏配置，并源级校验只读页锁释放。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 105 轮 6 项静态断言。
+  - 回归：`make php-test` 96 个单测文件全部通过（新增 18 PASS）、
+    `kangle-test.sh` 1645 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：域名/SSI/证书台账脏行防护、SSL 域名边界、改库密输入与只读页会话锁释放：
   - [domain.ctl.php](data/kangle/nodewww/webftp/vhost/control/domain.ctl.php)：
     `show()` 在普通站点与 CDN 两个分支跳过非数组脏 `vhostinfo` 行，CDN 回源串对

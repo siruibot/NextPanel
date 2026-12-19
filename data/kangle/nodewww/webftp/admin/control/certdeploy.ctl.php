@@ -64,7 +64,10 @@ class CertdeployControl extends control
 
 		if (is_array($nodes)) {
 			foreach ($nodes as $n) {
-				$nodeNames[] = $n['name'];
+				// 脏节点行跳过：缺 name/非标量会让下拉框构建产生告警。
+				if (is_array($n) && isset($n['name']) && is_scalar($n['name'])) {
+					$nodeNames[] = strval($n['name']);
+				}
 			}
 		}
 
@@ -179,7 +182,13 @@ class CertdeployControl extends control
 		$id = intval(ep_request_str('id'));
 		$task = daocall('certtask', 'get', array($id));
 		$ok = apicall('certtask', 'deleteTask', array($id));
-		audit('certdeploy', 'del', $task ? ($task['vhost'] . '@' . $task['node']) : 'task#' . $id, $ok ? 'success' : 'error', array('task_id' => $id));
+		$target = 'task#' . $id;
+
+		if (is_array($task) && isset($task['vhost'], $task['node']) && is_scalar($task['vhost']) && is_scalar($task['node'])) {
+			$target = strval($task['vhost']) . '@' . strval($task['node']);
+		}
+
+		audit('certdeploy', 'del', $target, $ok ? 'success' : 'error', array('task_id' => $id));
 		$this->_tpl->assign('msg', $ok ? '任务已删除。' : '删除失败。');
 		$this->_tpl->assign('jump_url', '?c=certdeploy&a=pageList');
 		return $this->_tpl->fetch('msg.html');

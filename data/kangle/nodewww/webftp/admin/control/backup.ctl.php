@@ -313,10 +313,18 @@ class BackupControl extends control
  	 */
 	public function check_mysql()
 	{
-		$G = $GLOBALS['node_cfg']['localhost'];
-		$user = $G['db_user'];
-		$passwd = $G['db_passwd'];
-		$port = $G['db_port'];
+		/* node.cfg 缺失/脏行时直接取下标在 PHP 8 会告警，且 PDO 以空账号
+		 * 重试没有意义；统一按数组/标量归一后再判断。 */
+		$G = (isset($GLOBALS['node_cfg']['localhost']) && is_array($GLOBALS['node_cfg']['localhost']))
+			? $GLOBALS['node_cfg']['localhost'] : array();
+		$user = isset($G['db_user']) && is_scalar($G['db_user']) ? strval($G['db_user']) : '';
+		$passwd = isset($G['db_passwd']) && is_scalar($G['db_passwd']) ? strval($G['db_passwd']) : '';
+		$port = isset($G['db_port']) && is_scalar($G['db_port']) ? intval($G['db_port']) : 3306;
+
+		if ($port <= 0) {
+			$port = 3306;
+		}
+
 		if (!$user || !$passwd) {
 			return false;
 		}

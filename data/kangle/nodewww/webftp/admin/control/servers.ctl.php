@@ -65,7 +65,10 @@ class ServersControl extends Control
 		$slaves = is_array($slaves) ? $slaves : array();
 
 		foreach ($slaves as $slave) {
-			$nodes[] = $slave['slave'];
+			// 脏行（非数组/缺 slave 键/非标量）跳过，否则写入节点下拉会告警。
+			if (is_array($slave) && isset($slave['slave']) && is_scalar($slave['slave'])) {
+				$nodes[] = strval($slave['slave']);
+			}
 		}
 
 		$this->assign('nodes', $nodes);
@@ -141,24 +144,39 @@ class ServersControl extends Control
 		$slaves = is_array($slaves) ? $slaves : array();
 
 		/* 模板对每行执行 count($row.slaves)；没有辅服务器时该键不存在，
-		 * PHP 8 会抛 TypeError 让服务器列表页 500。先统一补空数组。 */
-		foreach ($list as &$li) {
+		 * PHP 8 会抛 TypeError 让服务器列表页 500。先剔除非数组脏行并统一补空数组。 */
+		$clean_list = array();
+
+		foreach ($list as $li) {
+			if (!is_array($li) || !isset($li['server']) || !is_scalar($li['server'])) {
+				continue;
+			}
+
+			if (!isset($li['ns']) || !is_scalar($li['ns'])) {
+				$li['ns'] = '';
+			}
+
 			$li['slaves'] = array();
+			$clean_list[] = $li;
 		}
 
-		unset($li);
+		$list = $clean_list;
 
 		if (!empty($slaves)) {
-			foreach ($list as &$li) {
+			foreach ($list as $k => $li) {
+				$server_key = isset($li['server']) && is_scalar($li['server']) ? strval($li['server']) : '';
+
+				if ($server_key === '') {
+					continue;
+				}
+
 				foreach ($slaves as $sl) {
-					if ($li['server'] == $sl['server']) {
-						$li['slaves'][] = $sl;
+					if (is_array($sl) && isset($sl['server'], $sl['slave']) && is_scalar($sl['server']) && is_scalar($sl['slave'])
+						&& $server_key === strval($sl['server'])) {
+						$list[$k]['slaves'][] = $sl;
 					}
 				}
 			}
-
-			// 及时断开引用，避免后续复用 $li 变量时意外改写最后一个元素
-			unset($li);
 		}
 
 		$total_page = (int)ceil($count / $page_count);

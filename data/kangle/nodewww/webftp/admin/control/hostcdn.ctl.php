@@ -14,6 +14,8 @@ class HostcdnControl extends control
 
 	public function hostcdn()
 	{
+		// 建表/读取 CDN 规则链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->addTable();
 		$access = new Access();
 		$result = $access->listChain(CDN_TABLE, 1);
