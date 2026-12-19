@@ -80,11 +80,13 @@ class WebwafAPI extends API
 	 */
 	public function buildStatus($probe, $code = 0)
 	{
+		$probe = is_array($probe) ? $probe : array();
+
 		return array(
 			'code' => intval($code),
 			'installed' => !empty($probe['installed']),
-			'reason' => isset($probe['reason']) ? strval($probe['reason']) : 'unknown',
-			'endpoint' => isset($probe['endpoint']) ? strval($probe['endpoint']) : '',
+			'reason' => (isset($probe['reason']) && is_scalar($probe['reason'])) ? strval($probe['reason']) : 'unknown',
+			'endpoint' => (isset($probe['endpoint']) && is_scalar($probe['endpoint'])) ? strval($probe['endpoint']) : '',
 		);
 	}
 
@@ -201,7 +203,14 @@ class WebwafAPI extends API
 	 */
 	private function writeCache($result)
 	{
-		daocall('setting', 'add', array(self::CACHE_KEY, time() . '|' . base64_encode(json_encode($result))));
+		$json = json_encode($result);
+
+		/* 编码失败（非法 UTF-8 等）时不写入残缺缓存，避免下次命中返回坏数据。 */
+		if (!is_string($json) || $json === '') {
+			return;
+		}
+
+		daocall('setting', 'add', array(self::CACHE_KEY, time() . '|' . base64_encode($json)));
 	}
 }
 

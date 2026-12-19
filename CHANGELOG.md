@@ -185,6 +185,25 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：ACME 节流数组参数/safe_dir 缺失、WebWAF 状态与缓存编码、HTTP3 未来缓存：
+  - [acmethrottle.api.php](data/kangle/nodewww/webftp/framework/api/acmethrottle.api.php)：
+    `pdo()` 对 `safe_dir` 缺失/非标量直接返回 null（不再拼接 `/vhs.db` 产生弃用告警）；
+    `norm()` 对数组域名返回空串；`recordFail()` 将 `err`/`provider`/`ca` 标量归一
+    （保留既有空白压缩行契约）；`listBlocked()` 对 `fetchAll()` 非数组返回空列表。
+  - [webwaf.api.php](data/kangle/nodewww/webftp/framework/api/webwaf.api.php)：
+    `buildStatus()` 对非数组探测结果归空数组、对数组 `reason`/`endpoint` 回落
+    `unknown`/空串；`writeCache()` 对 JSON 编码失败（非法 UTF-8 等）跳过写入，避免
+    保存残缺缓存。
+  - [http3.api.php](data/kangle/nodewww/webftp/framework/api/http3.api.php)：
+    `supportsHttp3()` 将未来时间戳/损坏缓存按过期处理（`age >= 0`），避免缓存永不失效。
+  - 新增 [api_throttle_webwaf_http3_guard_test.php](tests/php/api_throttle_webwaf_http3_guard_test.php)（11 PASS）：
+    动态覆盖 WebWAF 数组探测/非法 UTF-8 缓存跳过与正常写入、HTTP3 新鲜/未来缓存、
+    ACME 节流数组域名、safe_dir 缺失默认返回、数组错误参数落库与阻塞列表，并源级校验接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 113 轮 4 项静态断言。
+  - 回归：`make php-test` 104 个单测文件全部通过（新增 11 PASS）、
+    `kangle-test.sh` 1677 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：WebappAPI 参数/异常响应守卫与 DockerApi 非标量容器 ID/标签值守卫：
   - [webapp.api.php](data/kangle/nodewww/webftp/framework/api/webapp.api.php)：
     `getPhyDir()` 对 `domain`/`dir`/`add_dir` 做标量归一后再比较/拼接，并跳过远端 host

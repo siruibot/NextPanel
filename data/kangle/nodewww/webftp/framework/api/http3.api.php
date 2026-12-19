@@ -59,8 +59,13 @@ class Http3API extends API
 			if (is_scalar($cached) && $cached !== '') {
 				$parts = explode(':', strval($cached));
 
-				if (count($parts) == 2 && (time() - intval($parts[0])) < self::CACHE_TTL) {
-					return intval($parts[1]) === 1;
+				if (count($parts) == 2) {
+					$age = time() - intval($parts[0]);
+
+					/* 未来时间戳/损坏缓存按过期处理，避免缓存永不过期。 */
+					if ($age >= 0 && $age < self::CACHE_TTL) {
+						return intval($parts[1]) === 1;
+					}
 				}
 			}
 		}

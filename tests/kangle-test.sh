@@ -13342,6 +13342,29 @@ grep -Fq 'php tests/php/api_webapp_docker_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 api_webapp_docker_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 113 轮：ACME 节流数组参数/safe_dir 缺失、WebWAF 状态与缓存、HTTP3 未来缓存 ──
+R113_TH="$ROOT/data/kangle/nodewww/webftp/framework/api/acmethrottle.api.php"
+R113_WF="$ROOT/data/kangle/nodewww/webftp/framework/api/webwaf.api.php"
+R113_H3="$ROOT/data/kangle/nodewww/webftp/framework/api/http3.api.php"
+grep -Fq "\$base = (isset(\$GLOBALS['safe_dir']) && is_scalar(\$GLOBALS['safe_dir']))" "$R113_TH" \
+  && grep -Fq "if (!is_scalar(\$domain)) {" "$R113_TH" \
+  && grep -Fq "\$err = is_scalar(\$err) ? strval(\$err) : '';" "$R113_TH" \
+  && grep -Fq "\$clean = preg_replace('/\s+/', ' ', strval(\$err));" "$R113_TH" \
+  && grep -Fq "\$rows = \$st->fetchAll(PDO::FETCH_ASSOC);" "$R113_TH" \
+  && ok "acmethrottle 对 safe_dir 缺失/数组域名与错误参数标量归一，保留既有空白压缩契约" \
+  || bad "acmethrottle 仍对数组参数 strval 告警、safe_dir 缺失拼 /vhs.db 或未守卫 fetchAll"
+grep -Fq "\$probe = is_array(\$probe) ? \$probe : array();" "$R113_WF" \
+  && grep -Fq "if (!is_string(\$json) || \$json === '') {" "$R113_WF" \
+  && ok "webwaf buildStatus 对数组探测结果兜底，writeCache 对编码失败不写坏缓存" \
+  || bad "webwaf 仍对数组 reason/endpoint strval 告警或写入残缺缓存"
+grep -Fq "if (\$age >= 0 && \$age < self::CACHE_TTL) {" "$R113_H3" \
+  && ok "http3 未来时间戳缓存按过期处理，避免缓存永不过期" \
+  || bad "http3 未来时间戳缓存仍长期命中"
+grep -Fq 'php tests/php/api_throttle_webwaf_http3_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP api_throttle_webwaf_http3_guard_test: PASS=' "$ROOT/tests/php/api_throttle_webwaf_http3_guard_test.php" \
+  && ok "本轮新增 api_throttle_webwaf_http3_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

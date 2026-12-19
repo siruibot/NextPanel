@@ -42,7 +42,14 @@ class AcmethrottleApi extends API
 		if ($pdo !== null) {
 			return $pdo;
 		}
-		$file = rtrim($GLOBALS['safe_dir'], '/') . '/vhs.db';
+		$base = (isset($GLOBALS['safe_dir']) && is_scalar($GLOBALS['safe_dir']))
+			? rtrim(strval($GLOBALS['safe_dir']), '/') : '';
+
+		if ($base === '') {
+			return null;
+		}
+
+		$file = $base . '/vhs.db';
 		try {
 			// 同 dnsapi：busy 等待压到 5s，避免快速连点时顶穿 kangle 60s CGI 超时
 			$pdo = new PDO('sqlite:' . $file, null, null, array(PDO::ATTR_TIMEOUT => 5));
@@ -115,7 +122,16 @@ class AcmethrottleApi extends API
 	/** 归一化域名（与 dnsapi 一致：小写、去 *./去尾点） */
 	private function norm($domain)
 	{
-		$d = strtolower(trim((string) $domain, " \t\n\r\0\x0B."));
+		if (!is_scalar($domain)) {
+			return '';
+		}
+
+		$d = strtolower(trim(strval($domain), " \t\n\r\0\x0B."));
+
+		if ($d === '') {
+			return '';
+		}
+
 		return preg_replace('/^\*\./', '', $d);
 	}
 
@@ -204,6 +220,11 @@ class AcmethrottleApi extends API
 			return false;
 		}
 		$now = time();
+		/* CA 错误文本/提供方/CA 可能来自脏配置或上游数组：先做标量归一，
+		 * 避免 strval(array) 告警或 PDO 绑定数组失败。 */
+		$err = is_scalar($err) ? strval($err) : '';
+		$provider = is_scalar($provider) ? strval($provider) : '';
+		$ca = is_scalar($ca) ? strval($ca) : '';
 		/* 不带 /u：CA 错误文本可能含非法 UTF-8，带 /u 的 preg_replace 会返回 null
 		 * 并让 mb_substr(null) 产生弃用告警；按字节压缩空白后截断仍安全。 */
 		$clean = preg_replace('/\s+/', ' ', strval($err));
@@ -304,7 +325,13 @@ class AcmethrottleApi extends API
 		$now = time();
 		$st = $this->pdo()->prepare('SELECT * FROM acme_order_guard WHERE fail_count>=? AND blocked_until>? ORDER BY blocked_until DESC');
 		$st->execute(array(self::FAIL_LIMIT, $now));
-		foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
+		$rows = $st->fetchAll(PDO::FETCH_ASSOC);
+
+		if (!is_array($rows)) {
+			return $out;
+		}
+
+		foreach ($rows as $row) {
 			$out[] = array(
 				'domain'     => $row['domain'],
 				'fail_count' => intval($row['fail_count']),
