@@ -11,9 +11,16 @@ class MimeControl extends Control
 		$mime = array();
 
 		foreach ($mimes as $m) {
-			$exp = explode(',', isset($m['value']) ? strval($m['value']) : '');
+			/* vhostinfo 脏行（非数组/数组 value）不能直接 strval，否则模板渲染告警或 500。 */
+			if (!is_array($m)) {
+				continue;
+			}
+
+			$mime_value = (isset($m['value']) && is_scalar($m['value'])) ? strval($m['value']) : '';
+			$mime_name = (isset($m['name']) && is_scalar($m['name'])) ? strval($m['name']) : '';
+			$exp = explode(',', $mime_value);
 			$mime[] = array(
-				'file_ext' => isset($m['name']) ? $m['name'] : '',
+				'file_ext' => $mime_name,
 				'mime_type' => isset($exp[0]) ? $exp[0] : '',
 				'cache_time' => isset($exp[2]) ? $exp[2] : '',
 				'gzip' => isset($exp[1]) ? $exp[1] : ''

@@ -255,8 +255,11 @@ class ShellControl extends Control
 			$ret['out'] = null;
 		}
 		else {
-			$ret['code'] = $result->getCode();
-			$ret['out'] = (string) $result->get('out');
+			$code = $result->getCode();
+			$out = $result->get('out');
+			$ret['code'] = is_scalar($code) ? strval($code) : '500';
+			/* 节点返回的 out 若为数组/对象，(string) 会触发 Array to string conversion 告警。 */
+			$ret['out'] = is_scalar($out) ? strval($out) : '';
 		}
 
 		echo json_encode($ret);
@@ -294,8 +297,9 @@ class ShellControl extends Control
 	{
 		$vh = getRole('vhost');
 		$user = ep_vhost_user($vh);
-		$uid = isset($user['uid']) ? intval($user['uid']) : 0;
-		$safe_dir = isset($GLOBALS['safe_dir']) ? rtrim($GLOBALS['safe_dir'], '/') : '';
+		$uid = (isset($user['uid']) && is_scalar($user['uid'])) ? intval($user['uid']) : 0;
+		$safe_dir = (isset($GLOBALS['safe_dir']) && is_scalar($GLOBALS['safe_dir']))
+			? rtrim(strval($GLOBALS['safe_dir']), '/') : '';
 
 		if ($uid <= 0 || $safe_dir === '' || !in_array($kind, array('local', 'remote'), true)) {
 			return '';

@@ -13365,6 +13365,37 @@ grep -Fq 'php tests/php/api_throttle_webwaf_http3_guard_test.php' "$ROOT/Makefil
   && ok "本轮新增 api_throttle_webwaf_http3_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 114 轮：安全预设错误数组/safe_dir、MIME 脏行、DNS 域名分页与 Shell 查询输出 ──
+R114_SEC="$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php"
+R114_MIME="$ROOT/data/kangle/nodewww/webftp/vhost/control/mime.ctl.php"
+R114_SHELL="$ROOT/data/kangle/nodewww/webftp/vhost/control/shell.ctl.php"
+R114_DNSD="$ROOT/data/kangle/nodewww/webftp/admin/control/dnsdomain.ctl.php"
+grep -Fq 'private function scalarErrors($errors)' "$R114_SEC" \
+  && grep -Fq "implode('；', \$this->scalarErrors(\$errors))" "$R114_SEC" \
+  && grep -Fq 'if (count($out) >= 5) {' "$R114_SEC" \
+  && grep -Fq "安全目录未初始化，无法保存证书" "$R114_SEC" \
+  && grep -Fq "(isset(\$setting['security_preset_mode']) && is_scalar(\$setting['security_preset_mode']))" "$R114_SEC" \
+  && ok "安全预设错误数组收敛为标量并限制 5 条，safe_dir 缺失拒绝写证书、脏设置值安全降级" \
+  || bad "security 控制器仍对嵌套错误 implode/数组设置 strval 告警，或 safe_dir 缺失写相对证书路径"
+grep -Fq "if (!is_array(\$m)) {" "$R114_MIME" \
+  && grep -Fq "\$mime_value = (isset(\$m['value']) && is_scalar(\$m['value'])) ? strval(\$m['value']) : '';" "$R114_MIME" \
+  && ok "MIME 页跳过非数组脏行并归一数组 name/value" \
+  || bad "mimeFrom 仍对脏行/数组 value strval 告警"
+grep -Fq "is_scalar(\$out) ? strval(\$out) : ''" "$R114_SHELL" \
+  && grep -Fq "(isset(\$user['uid']) && is_scalar(\$user['uid'])) ? intval(\$user['uid']) : 0" "$R114_SHELL" \
+  && grep -Fq "(isset(\$GLOBALS['safe_dir']) && is_scalar(\$GLOBALS['safe_dir']))" "$R114_SHELL" \
+  && ok "Shell 查询输出标量归一，mysqlDefaults 对数组 uid/safe_dir 安全返回空串" \
+  || bad "shell query 仍 (string)数组或 mysqlDefaults 对脏 uid/safe_dir 告警/写错路径"
+grep -Fq "\$raw_list = daocall('domains', 'domainPageList'" "$R114_DNSD" \
+  && grep -Fq "is_scalar(\$count) ? intval(\$count) : 0" "$R114_DNSD" \
+  && grep -Fq "'max_record' => (isset(\$row['max_record']) && is_scalar(\$row['max_record'])) ? intval(\$row['max_record']) : 0," "$R114_DNSD" \
+  && ok "DNS 域名分页对 DAO false/脏行安全归一，count 标量兜底" \
+  || bad "dnsdomainPageList 仍把 false/脏行交给模板或 count 非标量"
+grep -Fq 'php tests/php/admin_security_mime_dnsdomain_shell_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP admin_security_mime_dnsdomain_shell_guard_test: PASS=' "$ROOT/tests/php/admin_security_mime_dnsdomain_shell_guard_test.php" \
+  && ok "本轮新增 admin_security_mime_dnsdomain_shell_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

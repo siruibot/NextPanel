@@ -37,13 +37,15 @@ class SecurityControl extends Control
 
 		$this->_tpl->assign('setting', $setting);
 
-		$mode = isset($setting['security_preset_mode']) ? strtolower(trim(strval($setting['security_preset_mode']))) : '';
+		$mode = (isset($setting['security_preset_mode']) && is_scalar($setting['security_preset_mode']))
+			? strtolower(trim(strval($setting['security_preset_mode']))) : '';
 
 		if (!in_array($mode, array('strict', 'balanced', 'off'), true)) {
 			$mode = '';
 		}
 
-		$presetTime = isset($setting['security_preset_time']) ? intval($setting['security_preset_time']) : 0;
+		$presetTime = (isset($setting['security_preset_time']) && is_scalar($setting['security_preset_time']))
+			? intval($setting['security_preset_time']) : 0;
 		$this->_tpl->assign('preset_mode', $mode);
 		$this->_tpl->assign('preset_label', $mode === 'strict' ? '严格防御（默认）' : ($mode === 'balanced' ? '均衡防护' : ''));
 		$this->_tpl->assign('preset_recommended', 'strict');
@@ -51,26 +53,30 @@ class SecurityControl extends Control
 		$this->_tpl->assign('preset_time', $presetTime);
 		$this->_tpl->assign('preset_time_text', $presetTime > 0 ? date('Y-m-d H:i:s', $presetTime) : '');
 
-		$cdnMode = isset($setting['cdn_preset_mode']) ? strtolower(trim(strval($setting['cdn_preset_mode']))) : '';
+		$cdnMode = (isset($setting['cdn_preset_mode']) && is_scalar($setting['cdn_preset_mode']))
+			? strtolower(trim(strval($setting['cdn_preset_mode']))) : '';
 
 		if (!in_array($cdnMode, array('strict', 'balanced', 'off'), true)) {
 			$cdnMode = '';
 		}
 
-		$cdnTime = isset($setting['cdn_preset_time']) ? intval($setting['cdn_preset_time']) : 0;
+		$cdnTime = (isset($setting['cdn_preset_time']) && is_scalar($setting['cdn_preset_time']))
+			? intval($setting['cdn_preset_time']) : 0;
 		$this->_tpl->assign('cdn_preset_mode', $cdnMode);
 		$this->_tpl->assign('cdn_preset_label', $cdnMode === 'strict' ? '严格防御（默认）' : ($cdnMode === 'balanced' ? '均衡防护' : ''));
 		$this->_tpl->assign('cdn_preset_applied', ($cdnMode === 'strict' || $cdnMode === 'balanced') ? 1 : 0);
 		$this->_tpl->assign('cdn_preset_time', $cdnTime);
 		$this->_tpl->assign('cdn_preset_time_text', $cdnTime > 0 ? date('Y-m-d H:i:s', $cdnTime) : '');
 
-		$dnsMode = isset($setting['dns_preset_mode']) ? strtolower(trim(strval($setting['dns_preset_mode']))) : '';
+		$dnsMode = (isset($setting['dns_preset_mode']) && is_scalar($setting['dns_preset_mode']))
+			? strtolower(trim(strval($setting['dns_preset_mode']))) : '';
 
 		if (!in_array($dnsMode, array('strict', 'balanced', 'off'), true)) {
 			$dnsMode = '';
 		}
 
-		$dnsTime = isset($setting['dns_preset_time']) ? intval($setting['dns_preset_time']) : 0;
+		$dnsTime = (isset($setting['dns_preset_time']) && is_scalar($setting['dns_preset_time']))
+			? intval($setting['dns_preset_time']) : 0;
 		$this->_tpl->assign('dns_preset_mode', $dnsMode);
 		$this->_tpl->assign('dns_preset_label', $dnsMode === 'strict' ? '严格防御（默认）' : ($dnsMode === 'balanced' ? '均衡防护' : ''));
 		$this->_tpl->assign('dns_preset_applied', ($dnsMode === 'strict' || $dnsMode === 'balanced') ? 1 : 0);
@@ -161,11 +167,40 @@ class SecurityControl extends Control
 		$msg .= '（新增防护链 ' . $applied . ' 项，已存在跳过 ' . $skipped . ' 项），后续新建站点自动套用。';
 
 		if (!empty($errors)) {
-			$msg .= ' 失败详情：' . implode('；', array_slice($errors, 0, 5));
+			$msg .= ' 失败详情：' . implode('；', $this->scalarErrors($errors));
 		}
 
 		$this->panelMsg = $msg;
 		return $this->addFrom();
+	}
+
+	/**
+	 * 把接口错误数组收敛为最多 5 条标量文本：脏响应中的数组/对象元素直接跳过，
+	 * 避免 implode() 触发 Array to string conversion 告警或输出 "Array"。
+	 */
+	private function scalarErrors($errors)
+	{
+		$out = array();
+
+		if (!is_array($errors)) {
+			return $out;
+		}
+
+		foreach ($errors as $e) {
+			if (is_scalar($e)) {
+				$s = strval($e);
+
+				if ($s !== '') {
+					$out[] = $s;
+
+					if (count($out) >= 5) {
+						break;
+					}
+				}
+			}
+		}
+
+		return $out;
 	}
 
 	/**
@@ -238,7 +273,7 @@ class SecurityControl extends Control
 
 			$this->panelMsg = !empty($res['ok'])
 				? '已关闭 CDN 预设：既有站点与节点规则保留，新站点不再自动套用。'
-				: '关闭 CDN 预设失败：' . implode('；', array_slice($errors, 0, 5));
+				: '关闭 CDN 预设失败：' . implode('；', $this->scalarErrors($errors));
 			return $this->addFrom();
 		}
 
@@ -274,7 +309,7 @@ class SecurityControl extends Control
 		}
 
 		if (!empty($errors)) {
-			$msg .= ' 失败详情：' . implode('；', array_slice($errors, 0, 5));
+			$msg .= ' 失败详情：' . implode('；', $this->scalarErrors($errors));
 		}
 
 		$this->panelMsg = $msg;
@@ -309,7 +344,7 @@ class SecurityControl extends Control
 		if (empty($res['ok'])) {
 			audit('security', 'dns_preset', $mode, 'error', array('errors' => $errors));
 			$this->panelMsg = 'DNS 预设失败：' . (!empty($errors)
-				? implode('；', array_slice($errors, 0, 5))
+				? implode('；', $this->scalarErrors($errors))
 				: 'BIND 配置校验或重载失败');
 			return $this->addFrom();
 		}
@@ -457,13 +492,13 @@ class SecurityControl extends Control
 		));
 
 		if (empty($settings) && $errors !== array()) {
-			$msg = '全套严格防御失败：' . implode('；', array_slice($errors, 0, 5));
+			$msg = '全套严格防御失败：' . implode('；', $this->scalarErrors($errors));
 		}
 		else {
 			$msg = '全套严格防御已执行：' . implode('；', $parts);
 
 			if (!empty($errors)) {
-				$msg .= ' 失败详情：' . implode('；', array_slice($errors, 0, 5));
+				$msg .= ' 失败详情：' . implode('；', $this->scalarErrors($errors));
 			}
 		}
 
@@ -473,8 +508,11 @@ class SecurityControl extends Control
 
 	public function sslForm()
 	{
-		$crtfile = $GLOBALS['safe_dir'] . 'server.crt';
-		$keyfile = $GLOBALS['safe_dir'] . 'server.key';
+		/* safe_dir 未初始化/非标量时不再直接拼接：避免未定义全局告警与相对路径读文件。 */
+		$safe_dir = (isset($GLOBALS['safe_dir']) && is_scalar($GLOBALS['safe_dir']))
+			? rtrim(strval($GLOBALS['safe_dir']), '/') . '/' : '';
+		$crtfile = $safe_dir !== '' ? $safe_dir . 'server.crt' : '';
+		$keyfile = $safe_dir !== '' ? $safe_dir . 'server.key' : '';
 		$crt = file_exists($crtfile) ? file_get_contents($crtfile) : '';
 		$key = file_exists($keyfile) ? file_get_contents($keyfile) : '';
 
@@ -517,8 +555,15 @@ class SecurityControl extends Control
 			exit("<script language='javascript'>alert('{$check}');history.go(-1);</script>");
 		}
 
-		$crtfile = $GLOBALS['safe_dir'] . 'server.crt';
-		$keyfile = $GLOBALS['safe_dir'] . 'server.key';
+		$safe_dir = (isset($GLOBALS['safe_dir']) && is_scalar($GLOBALS['safe_dir']))
+			? rtrim(strval($GLOBALS['safe_dir']), '/') . '/' : '';
+
+		if ($safe_dir === '') {
+			exit("<script language='javascript'>alert('安全目录未初始化，无法保存证书');history.go(-1);</script>");
+		}
+
+		$crtfile = $safe_dir . 'server.crt';
+		$keyfile = $safe_dir . 'server.key';
 		/* 先写同目录临时文件再 rename：直接覆盖会先截断旧证书，写入中途
 		 * 失败会让面板 TLS 失效；rename 在 POSIX 上是原子替换。 */
 		$crt_tmp = $crtfile . '.tmp.' . getmypid() . '.' . random_int(1000, 999999);

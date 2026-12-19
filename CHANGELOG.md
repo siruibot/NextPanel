@@ -185,6 +185,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：安全预设嵌套错误数组/safe_dir 缺失、MIME/DNS 域名脏行与 Shell 查询输出：
+  - [security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php)：
+    新增 `scalarErrors()` 将接口 `errors` 收敛为最多 5 条非空标量，避免嵌套数组经
+    `implode()` 触发 Array to string conversion；`addFrom()` 对数组设置值与时间标量兜底；
+    `sslForm()`/`ssl()` 统一归一 `safe_dir`，缺失/非标量时不再拼接相对路径，`ssl()` 直接中止保存。
+  - [mime.ctl.php](data/kangle/nodewww/webftp/vhost/control/mime.ctl.php)：`mimeFrom()` 跳过非数组
+    `vhostinfo` 脏行，对数组 `name`/`value` 归一为空串，避免模板渲染告警或 500。
+  - [dnsdomain.ctl.php](data/kangle/nodewww/webftp/admin/control/dnsdomain.ctl.php)：
+    `dnsdomainPageList()` 对 DAO 返回 false 归一为空列表，逐行只保留模板所需标量字段，
+    `count` 做标量兜底。
+  - [shell.ctl.php](data/kangle/nodewww/webftp/vhost/control/shell.ctl.php)：`query()` 对节点返回的
+    数组/对象 `code`/`out` 标量归一，避免 `(string)array` 告警；`mysqlDefaults()` 对脏
+    `uid`/`safe_dir` 安全降级，不再告警或拼错专用目录路径。
+  - 新增 [admin_security_mime_dnsdomain_shell_guard_test.php](tests/php/admin_security_mime_dnsdomain_shell_guard_test.php)（11 PASS）：
+    动态覆盖安全预设嵌套错误、脏设置、`safe_dir` 缺失、MIME 脏行、DNS 域名分页脏行与
+    DAO 失败、Shell `mysqlDefaults` 与 `query()` 输出归一，并源级校验接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 114 轮 5 项静态断言。
+  - 回归：`make php-test` 105 个单测文件全部通过（新增 11 PASS）、
+    `kangle-test.sh` 1682 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：ACME 节流数组参数/safe_dir 缺失、WebWAF 状态与缓存编码、HTTP3 未来缓存：
   - [acmethrottle.api.php](data/kangle/nodewww/webftp/framework/api/acmethrottle.api.php)：
     `pdo()` 对 `safe_dir` 缺失/非标量直接返回 null（不再拼接 `/vhs.db` 产生弃用告警）；

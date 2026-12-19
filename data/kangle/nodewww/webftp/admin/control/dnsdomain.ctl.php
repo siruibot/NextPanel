@@ -129,7 +129,26 @@ class DnsdomainControl extends Control
 		}
 
 		$order = filterParam(isset($_REQUEST['order']) ? $_REQUEST['order'] : '', 'word');
-		$list = daocall('domains', 'domainPageList', array($page, $page_count, &$count, $where, $order !== '' ? $order : null));
+		$raw_list = daocall('domains', 'domainPageList', array($page, $page_count, &$count, $where, $order !== '' ? $order : null));
+		$list = array();
+
+		/* DAO 失败返回 false 或脏行时模板 row.name/max_record/server/status 逐行告警。 */
+		if (is_array($raw_list)) {
+			foreach ($raw_list as $row) {
+				if (!is_array($row)) {
+					continue;
+				}
+
+				$list[] = array(
+					'name' => (isset($row['name']) && is_scalar($row['name'])) ? strval($row['name']) : '',
+					'max_record' => (isset($row['max_record']) && is_scalar($row['max_record'])) ? intval($row['max_record']) : 0,
+					'server' => (isset($row['server']) && is_scalar($row['server'])) ? strval($row['server']) : '',
+					'status' => (isset($row['status']) && is_scalar($row['status'])) ? intval($row['status']) : 0,
+				);
+			}
+		}
+
+		$count = is_scalar($count) ? intval($count) : 0;
 		$total_page = (int)ceil($count / $page_count);
 
 		if ($total_page < 1) {
