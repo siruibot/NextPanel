@@ -185,6 +185,30 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：php.ini 注释行解析、通知错误 UTF-8 截断、HSTS 参数与 /proc 解析健壮性：
+  - [phpini.lib.php](data/kangle/nodewww/webftp/framework/lib/phpini.lib.php)：
+    `np_ini_match_value()` 改为行首锚定并允许键/值前后空白，忽略 `;` 注释掉的历史
+    配置行（修复 `; memory_limit = 256M` 被当成当前生效值回显/回写）、兼容 CRLF 行尾
+    不再返回尾部 `\r`；非标量键名返回 null 避免 `strval(array)` 告警。
+  - [notifychannel.dao.php](data/kangle/nodewww/webftp/framework/dao/notifychannel.dao.php)：
+    `cutUtf8()` 修复截断正好落在多字节首字节（如 max=1 截断「é」只剩 0xC3）时直接
+    返回导致非法 UTF-8、`json_encode()` 整包失败的缺陷，丢弃残缺首字节；并拒绝
+    5-8 字节非法 UTF-8 首字节。
+  - [hsts.api.php](data/kangle/nodewww/webftp/framework/api/hsts.api.php)：
+    `checkSslPort()` 对缺失/非标量 `port` 字段安全降级；`buildHeaderValue()` 对数组
+    `max_age` 直接返回 false；`normalizeDomain()` 非标量返回空串。
+  - [sysinfo.lib.php](data/kangle/nodewww/webftp/framework/lib/sysinfo.lib.php)：
+    `/proc/uptime` 与 `/proc/loadavg` 解析改为 `preg_split` 并先判空，空内容/裁剪
+    容器不再触发未定义下标告警，`loadAvg` 稳定返回字符串。
+  - 新增 [ini_utf8_hsts_sysinfo_test.php](tests/php/ini_utf8_hsts_sysinfo_test.php)
+    （10 PASS）：覆盖 php.ini 注释行/CRLF/前缀键/非标量键、UTF-8 截断矩阵（ASCII、
+    2/3/4 字节字符全部截断位置与长中文错误）、HSTS 归一化/头值/端口缺失字段降级及
+    sys_info 无告警调用。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 98 轮 5 项静态断言。
+  - 回归：`make php-test` 89 个单测文件全部通过（新增 10 PASS）、
+    `kangle-test.sh` 1600 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：WebApp 安装失败回滚/轮询路径边界与后台分页健壮性：
   - [webapp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php)：
     `ajaxInstall()` 在新建安装记录失败时直接中止（不再继续在节点落地代码），

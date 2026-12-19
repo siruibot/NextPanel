@@ -184,7 +184,9 @@ class HstsAPI extends API
 			return array('ok' => false, 'msg' => '主机信息读取失败');
 		}
 
-		if (strpos(strval($user['port']), 's') === false) {
+		$port = isset($user['port']) && is_scalar($user['port']) ? strval($user['port']) : '';
+
+		if (strpos($port, 's') === false) {
 			return array('ok' => false, 'msg' => '您的账号未开启SSL端口，不能开启HSTS');
 		}
 
@@ -287,6 +289,11 @@ class HstsAPI extends API
 		$max_age = '';
 
 		if (is_array($opts) && isset($opts['max_age'])) {
+			// 数组/对象直接 strval 会触发转字符串告警并把 "Array" 当参数校验。
+			if (!is_scalar($opts['max_age'])) {
+				return false;
+			}
+
 			$max_age = trim(strval($opts['max_age']));
 		}
 
@@ -319,6 +326,10 @@ class HstsAPI extends API
 
 	private function normalizeDomain($domain)
 	{
+		if (!is_scalar($domain)) {
+			return '';
+		}
+
 		return strtolower(trim(strval($domain)));
 	}
 

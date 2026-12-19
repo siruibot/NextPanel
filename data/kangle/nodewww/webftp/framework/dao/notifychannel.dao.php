@@ -233,8 +233,17 @@ class NotifychannelDAO extends DAO
 			break;
 		}
 
-		// 结尾是纯 ASCII：没有残缺，直接用
+		// 结尾是纯 ASCII 还是被截断的多字节首字节
 		if ($k === 0) {
+			/* max=1 截断「é」时 $cut 只剩 0xC3（2 字节首字节，0 个续字节），
+			 * 旧逻辑直接返回会导致 json_encode 整包 false；首字节 0xC0..0xFF
+			 * 且后续字节已被切光时，必须丢弃这个残缺首字节。 */
+			$last = ord($cut[$max - 1]);
+
+			if ($last >= 0xC0) {
+				return substr($cut, 0, $max - 1);
+			}
+
 			return $cut;
 		}
 
@@ -247,7 +256,11 @@ class NotifychannelDAO extends DAO
 
 		$o = ord($cut[$leadPos]);
 
-		if ($o >= 0xF0) {
+		if ($o >= 0xF8) {
+			// 5-8 字节首字节属非法 UTF-8，保守砍掉整段尾巴
+			return substr($cut, 0, $leadPos);
+		}
+		elseif ($o >= 0xF0) {
 			$want = 4;
 		}
 		elseif ($o >= 0xE0) {

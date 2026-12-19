@@ -158,13 +158,17 @@ if (!function_exists('np_ini_match_value')) {
 	 */
 	function np_ini_match_value($data, $name)
 	{
+		if (!is_scalar($name)) {
+			return null;
+		}
+
 		$name = (string)$name;
 		$esc = preg_quote($name, '/');
 
-		if (preg_match('/' . $esc . ' = (.*)/', $data, $m)) {
-			return $m[1];
-		}
-		if (preg_match('/' . $esc . '=(.*)/', $data, $m)) {
+		/* 行首锚定 + 允许键/值前后空白：旧实现 /key = (.*)/ 会先命中被分号
+		 * 注释掉的历史行（; memory_limit = 256M），把注释值当成当前生效配置
+		 * 回显并可能在下次保存时回写；\r? 同时兼容 CRLF 的 ini 文件。 */
+		if (preg_match('/^[ \t]*' . $esc . '[ \t]*=[ \t]*(.*?)[ \t]*\r?$/m', $data, $m)) {
 			return $m[1];
 		}
 

@@ -12892,6 +12892,34 @@ grep -Fq 'php tests/php/webapp_pagination_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 webapp_pagination_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 98 轮：php.ini 解析注释行/UTF-8 截断/HSTS 参数与 /proc 解析健壮性 ────
+R98_INI="$ROOT/data/kangle/nodewww/webftp/framework/lib/phpini.lib.php"
+R98_NC="$ROOT/data/kangle/nodewww/webftp/framework/dao/notifychannel.dao.php"
+R98_HSTS="$ROOT/data/kangle/nodewww/webftp/framework/api/hsts.api.php"
+R98_SYS="$ROOT/data/kangle/nodewww/webftp/framework/lib/sysinfo.lib.php"
+grep -Fq "'/^[ \t]*' . \$esc . '[ \t]*=[ \t]*(.*?)[ \t]*\r?\$/m'" "$R98_INI" \
+  && grep -Fq 'if (!is_scalar($name)) {' "$R98_INI" \
+  && ok "php.ini 解析锚定行首忽略注释行并兼容 CRLF/空白" \
+  || bad "php.ini 解析仍命中注释历史行或 CRLF 值尾带 \\r"
+grep -Fq '$last = ord($cut[$max - 1]);' "$R98_NC" \
+  && grep -Fq 'if ($last >= 0xC0) {' "$R98_NC" \
+  && grep -Fq 'if ($o >= 0xF8) {' "$R98_NC" \
+  && ok "通知错误 UTF-8 截断丢弃残缺首字节并拒绝 5-8 字节非法首字节" \
+  || bad "通知错误截断仍可能残留非法 UTF-8 导致 json_encode 整包失败"
+grep -Fq 'if (!is_scalar($opts['"'"'max_age'"'"'])) {' "$R98_HSTS" \
+  && grep -Fq 'if (!is_scalar($domain)) {' "$R98_HSTS" \
+  && grep -Fq "\$port = isset(\$user['port']) && is_scalar(\$user['port'])" "$R98_HSTS" \
+  && ok "HSTS 参数/域名/端口字段对数组与缺失键安全降级" \
+  || bad "HSTS 仍对非标量参数或缺失 port 字段产生告警/误判"
+grep -Fq "preg_split('/\\s+/', trim(implode('', \$str)))" "$R98_SYS" \
+  && grep -Fq "isset(\$chunks[0]) ? implode(' ', \$chunks[0]) : ''" "$R98_SYS" \
+  && ok "系统信息解析对空 /proc uptime/loadavg 内容判空" \
+  || bad "系统信息仍直接取拆分结果下标，空 /proc 产生告警"
+grep -Fq 'php tests/php/ini_utf8_hsts_sysinfo_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP ini_utf8_hsts_sysinfo_test: PASS=' "$ROOT/tests/php/ini_utf8_hsts_sysinfo_test.php" \
+  && ok "本轮新增 ini_utf8_hsts_sysinfo_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

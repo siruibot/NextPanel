@@ -5,9 +5,15 @@ function sys_linux()
 		return false;
 	}
 
-	$str = explode(' ', implode('', $str));
-	$str = trim($str[0]);
-	$min = $str / 60;
+	/* /proc/uptime 在裁剪容器/异常内核下可能为空：拆分为空时返回 false，
+	 * 避免直接取 $str[0] 产生 PHP 8 未定义下标告警。 */
+	$parts = preg_split('/\s+/', trim(implode('', $str)));
+
+	if (!is_array($parts) || !isset($parts[0]) || $parts[0] === '') {
+		return false;
+	}
+
+	$min = floatval($parts[0]) / 60;
 	$hours = $min / 60;
 	$days = floor($hours / 24);
 	$hours = floor($hours - $days * 24);
@@ -54,9 +60,15 @@ function sys_linux()
 		return false;
 	}
 
-	$str = explode(' ', implode('', $str));
-	$str = array_chunk($str, 4);
-	$res['loadAvg'] = implode(' ', $str[0]);
+	$parts = preg_split('/\s+/', trim(implode('', $str)));
+
+	if (!is_array($parts) || count($parts) === 0 || $parts[0] === '') {
+		$res['loadAvg'] = '';
+	}
+	else {
+		$chunks = array_chunk($parts, 4);
+		$res['loadAvg'] = isset($chunks[0]) ? implode(' ', $chunks[0]) : '';
+	}
 
 	// disk usage (root filesystem)
 	$diskTotal = @disk_total_space('/');
