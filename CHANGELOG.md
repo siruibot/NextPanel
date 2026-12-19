@@ -209,11 +209,11 @@
     返回值，异常/失败回滚后显式返回 false（原 `catch (Exception)` 接不住 PHP 8
     Error 且忽略写入失败）；`sync_localhost_flow()` 对非对象 `getFlow` 结果安全降级。
   - 新增 [cdn_vhost_sync_hardening_test.php](tests/php/cdn_vhost_sync_hardening_test.php)
-    （31 PASS）：动态验证站点文件读取上限/软链拒绝、非对象结果降级、del_cdn 聚合、
+    （32 PASS）：动态验证站点文件读取上限/软链拒绝、非对象结果降级、del_cdn 聚合、
     sync_host_flow 异常响应/去重探测/前缀校验、缺配置结构化错误、清单域名校验、
     getDiffArr 语义、setSystemFile 越界防护、cleanCache 返回与 insert_flow 事务回滚。
   - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 92 轮 5 项静态断言。
-  - 回归：`make php-test` 83 个单测文件全部通过（新增 31 PASS）、
+  - 回归：`make php-test` 83 个单测文件全部通过（新增 32 PASS）、
     `kangle-test.sh` 1566 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
     `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
     `smoke.sh --static` 35 PASS。
