@@ -7,6 +7,21 @@ class DnsControl extends Control
 		$this->require_post();
 		// 重建全部域名 zone 文件（逐域调用 BIND）可能耗时较长，只读会话：先释放会话锁。
 		ep_session_release_lock();
+		/* 重建范围以 domains 表为主：旧实现只遍历 records 的 domain 列，
+		 * 没有任何解析记录的空域名（刚创建/清空后）会被漏掉、重建后仍缺 zone 文件；
+		 * 同时并入 records 中出现的域名，兼容历史孤儿记录。 */
+		$domains = array();
+		$domain_rows = daocall('domains', 'domainList', array(null, array('name')));
+
+		if (is_array($domain_rows)) {
+			foreach ($domain_rows as $dr) {
+				$d = (isset($dr['name']) && is_scalar($dr['name'])) ? trim(strval($dr['name'])) : '';
+				if ($d !== '') {
+					$domains[$d] = true;
+				}
+			}
+		}
+
 		$records = daocall('records', 'recordList', array());
 
 		// DAO 失败返回 false；且原实现把整行记录数组传给 domainAdd(string)，
@@ -14,8 +29,6 @@ class DnsControl extends Control
 		if (!is_array($records)) {
 			$records = array();
 		}
-
-		$domains = array();
 
 		foreach ($records as $re) {
 			$d = (isset($re['domain']) && is_scalar($re['domain'])) ? trim(strval($re['domain'])) : '';

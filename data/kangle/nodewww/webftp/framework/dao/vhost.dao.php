@@ -420,6 +420,38 @@ class VhostDAO extends DAO
 		return (is_array($row) && isset($row['count'])) ? intval($row['count']) : 0;
 	}
 
+	/**
+	 * 统计 CDN 站点（@ 前缀）数量：单行 SQL COUNT(*) 聚合（低负载）。
+	 * @param string $prefix
+	 * @return int 查询失败返回 0
+	 */
+	public function countCdnVhost($prefix = '@')
+	{
+		$prefix = (string) $prefix;
+		$sql = 'SELECT COUNT(*) AS `count` FROM ' . $this->_TABLE
+			. ' WHERE substr(`name`,0,' . strlen($prefix) . ')=\''
+			. $this->daddslashes($prefix) . '\'';
+		$row = $this->executex($sql, 'row');
+
+		return (is_array($row) && isset($row['count'])) ? intval($row['count']) : 0;
+	}
+
+	/**
+	 * 统计非 CDN（非 @ 前缀）站点数量（CDN 同步范围）：单行 COUNT(*) 聚合。
+	 * @param string $prefix
+	 * @return int 查询失败返回 0
+	 */
+	public function countVhostNotCdn($prefix = '@')
+	{
+		$prefix = (string) $prefix;
+		$sql = 'SELECT COUNT(*) AS `count` FROM ' . $this->_TABLE
+			. ' WHERE substr(`name`,0,' . strlen($prefix) . ')!=\''
+			. $this->daddslashes($prefix) . '\'';
+		$row = $this->executex($sql, 'row');
+
+		return (is_array($row) && isset($row['count'])) ? intval($row['count']) : 0;
+	}
+
 	public function listMyVhost($username, $result = 'rows')
 	{
 		if ($username == '' || $username == null) {

@@ -185,6 +185,41 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：平台/DNS 计数改 SQL 聚合、导入/修复参数边界与空域名重建：
+  - [vhost.dao.php](data/kangle/nodewww/webftp/framework/dao/vhost.dao.php) /
+    [domains.dao.php](data/kangle/nodewww/webftp/framework/dao/domains.dao.php) /
+    [records.dao.php](data/kangle/nodewww/webftp/framework/dao/records.dao.php)：
+    新增 `countCdnVhost($prefix)`、`countVhostNotCdn($prefix)`、`domainCount()`、
+    `recordCount()` 四个单行 `SELECT COUNT(*)` 聚合方法（前缀参与 SQL 前统一
+    `daddslashes`，查询失败分别返回 0 / false）。
+  - [platform_ctl.php](data/kangle/nodewww/webftp/crontab/platform_ctl.php)：
+    `platform_status()` 原先把 vhost 全行、DNS 全表 domains/records 读进 PHP 只为
+    `count()`（`np.sh status` / `health` / reconcile 周期调用，DNS 记录量大时
+    内存与 IO 放大明显）；现新增容错 `platform_count()` 并全部改走 SQL 聚合；
+    同时修正 `vhosts.cdn`——原调用 `listCdnVhost(null, ...)` 无前缀过滤返回
+    全部站点，导致 cdn 数恒等于 total，现真正统计 `@` 前缀 CDN 站点数。
+  - [cdn_ctl.php](data/kangle/nodewww/webftp/crontab/cdn_ctl.php)：
+    `status` 的 `local_vhosts` 改为 `countVhostNotCdn('@')` 聚合，不再用
+    `listVhostNotcdn('@', array('name'))` 拉取全部站点名仅做计数。
+  - [dns.ctl.php](data/kangle/nodewww/webftp/admin/control/dns.ctl.php)：
+    「重建全部域名 zone」原只遍历 `records.domain`，没有任何解析记录的空域名
+    （刚创建/清空后）会被漏建；现以 `domains.domainList(null, array('name'))`
+    为主并集 records 中出现的域名（兼容历史孤儿记录）。
+  - [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)：
+    `syncVhost()` 对 `db_host`/`db_name`/`db_port` 做白名单与 1-65535 校验（三者
+    直接拼进 PDO DSN，`;`/空白/斜杠/引号可注入额外 DSN 参数或指向本地 socket），
+    `fixPriv()` 同样拒绝畸形 `db_host`（`mysqli_connect` 支持 host:port/socket
+    路径）；`syncVhost()` 导入时 passwd 写 SQL `NULL`（原 `$pdo->quote('null')`
+    会写入字符串 `'null'`），并转义输出站点名（`htmlspecialchars`）。
+  - 新增 [platform_count_lowload_test.php](tests/php/platform_count_lowload_test.php)
+    （20 PASS）：用桩 DAO 验证四个 COUNT 方法 SQL/转义/失败返回值、提取真实
+    `platform_count()` 验证数字/非数字/异常分支、动态验证 `syncVhost`/`fixPriv`
+    拒绝畸形 DSN 参数且不触发查库/连接，并断言全部源码接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 88 轮 6 项静态断言。
+  - 回归：`make php-test` 79 个单测文件全部通过（新增 20 PASS）、
+    `kangle-test.sh` 1542 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS zone 发布单查询、记录边界校验与节点配置归一：
   - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)：
     `getDomainZones()` 原用 `recordListByDomain($domain, false)` +

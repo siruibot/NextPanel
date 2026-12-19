@@ -70,6 +70,21 @@ class DomainsDAO extends DAO
 		return $this->select($fields, $where);
 	}
 
+	/**
+	 * 统计域名总数：单行 SQL COUNT(*) 聚合（低负载；查询失败返回 false）。
+	 * @return int|false
+	 */
+	public function domainCount()
+	{
+		$row = $this->executex('SELECT COUNT(*) AS `count` FROM ' . $this->_TABLE, 'row');
+
+		if (!is_array($row) || !isset($row['count'])) {
+			return false;
+		}
+
+		return intval($row['count']);
+	}
+
 	public function getDomain($arr = array(), $fields = null)
 	{
 		$where = '';

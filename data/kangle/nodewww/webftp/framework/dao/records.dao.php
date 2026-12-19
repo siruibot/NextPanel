@@ -130,6 +130,21 @@ class RecordsDAO extends DAO
 		return $this->update($arr, $where);
 	}
 
+	/**
+	 * 统计解析记录总数：单行 SQL COUNT(*) 聚合（低负载；查询失败返回 false）。
+	 * @return int|false
+	 */
+	public function recordCount()
+	{
+		$row = $this->executex('SELECT COUNT(*) AS `count` FROM ' . $this->_TABLE, 'row');
+
+		if (!is_array($row) || !isset($row['count'])) {
+			return false;
+		}
+
+		return intval($row['count']);
+	}
+
 	public function recordListByDomain($domain, $any)
 	{
 		/* 原实现先拼 view，再在 !$any 时插一个 '!'，最终得到

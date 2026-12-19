@@ -76,6 +76,18 @@ function platform_emit($data, $json)
 	}
 }
 
+/** 防御式 COUNT 聚合：DA0 不可用 / 查询失败 / 非数字时返回 0 */
+function platform_count($dao, $method, $args = array())
+{
+	try {
+		$ret = daocall($dao, $method, $args);
+		return is_numeric($ret) ? intval($ret) : 0;
+	}
+	catch (Throwable $e) {
+		return 0;
+	}
+}
+
 /** 防御式计数：DAO 不可用 / 表不存在时返回 0，而不是把 CLI 打崩 */
 function platform_rows($dao, $method, $args = array())
 {
@@ -91,16 +103,19 @@ function platform_rows($dao, $method, $args = array())
 function platform_status()
 {
 	$setting = platform_rows('setting', 'getAll');
-	$vhosts = platform_rows('vhost', 'listVhost', array(null, 'rows', array('name', 'status')));
-	$cdn_vhosts = platform_rows('vhost', 'listCdnVhost', array(null, array('name')));
+	/* 低负载：原实现把 vhost 全行、DNS 全表域名/解析记录读进 PHP 只为 count()。
+	 * status/health 会被 np.sh reconcile/监控周期调用，DNS 记录量大的部署内存与
+	 * IO 放大明显；改为单行 SQL COUNT(*) 聚合（DAO 不可用时计数为 0 不崩）。 */
+	$vhost_total = platform_count('vhost', 'countVhost');
+	$cdn_vhost_total = platform_count('vhost', 'countCdnVhost', array('@'));
 	$nodes = platform_rows('manynode', 'get');
 	$cron = platform_rows('admincron', 'getList');
 	$cert = platform_rows('certtask', 'countByStatus');
 
 	// DNS 使用独立 dns.db；文件不存在时不要用 DAO 触发建库副作用。
 	$dns_db = isset($GLOBALS['safe_dir']) ? $GLOBALS['safe_dir'] . 'dns.db' : '';
-	$domains = ($dns_db !== '' && is_file($dns_db)) ? platform_rows('domains', 'domainList') : array();
-	$records = ($dns_db !== '' && is_file($dns_db)) ? platform_rows('records', 'recordList') : array();
+	$domain_total = ($dns_db !== '' && is_file($dns_db)) ? platform_count('domains', 'domainCount') : 0;
+	$record_total = ($dns_db !== '' && is_file($dns_db)) ? platform_count('records', 'recordCount') : 0;
 
 	$node_failed = 0;
 	$last_sync = 0;
@@ -142,7 +157,7 @@ function platform_status()
 		'php' => PHP_VERSION,
 		'mode' => (getenv('CDN_ONLY') === '1' || (isset($setting['KANGLE_MODE']) && $setting['KANGLE_MODE'] === 'cdn')) ? 'cdn' : 'full',
 		'local_cdn_name' => isset($setting['local_cdn_name']) ? $setting['local_cdn_name'] : '',
-		'vhosts' => array('total' => count($vhosts), 'cdn' => count($cdn_vhosts)),
+		'vhosts' => array('total' => $vhost_total, 'cdn' => $cdn_vhost_total),
 		'cdn' => array(
 			'nodes_total' => count($nodes),
 			'nodes_failed' => $node_failed,
@@ -150,7 +165,7 @@ function platform_status()
 		),
 		'cert' => is_array($cert) ? $cert : array(),
 		'cron' => array('enabled' => $cron_enabled, 'failed' => $cron_failed),
-		'dns' => array('domains' => count($domains), 'records' => count($records)),
+		'dns' => array('domains' => $domain_total, 'records' => $record_total),
 		'log' => array(
 			'php_error_bytes' => $log_size,
 			'php_error_mtime' => $log_mtime > 0 ? date('Y-m-d H:i:s', $log_mtime) : '',

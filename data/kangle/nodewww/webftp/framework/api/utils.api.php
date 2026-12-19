@@ -308,6 +308,19 @@ class UtilsAPI extends API
 	 */
 	public function syncVhost($db_host, $db_user, $db_passwd, $db_name, $user, $db_port = '3306')
 	{
+		/* host/dbname/port 会直接拼进 PDO DSN：空白、分号、斜杠、引号可注入额外
+		 * DSN 参数或指向本地 socket；入口统一白名单收敛，非法直接失败。 */
+		$db_host = is_scalar($db_host) ? trim(strval($db_host)) : '';
+		$db_name = is_scalar($db_name) ? trim(strval($db_name)) : '';
+		$db_port = intval($db_port);
+
+		if ($db_host === '' || $db_name === ''
+			|| !preg_match('/^[A-Za-z0-9_.\-:]{1,253}$/', $db_host)
+			|| !preg_match('/^[A-Za-z0-9_.$\-]{1,64}$/', $db_name)
+			|| $db_port <= 0 || $db_port > 65535) {
+			return false;
+		}
+
 		$vhs = daocall('vhost', 'getAllVhostByProduct_id', array());
 
 		if (!is_array($vhs)) {
@@ -335,7 +348,7 @@ class UtilsAPI extends API
 
 		foreach ($vhs as $vh) {
 			$name = $vh['name'];
-			$passwd = 'null';
+			$safe_name = htmlspecialchars(is_scalar($name) ? strval($name) : '', ENT_QUOTES, 'UTF-8');
 			$doc_root = $vh['doc_root'];
 			$gid = '1100';
 			$templete = $vh['templete'];
@@ -350,20 +363,20 @@ class UtilsAPI extends API
 			// $user 映射为 username 来自安装表单，其余字段虽来自本地库，仍统一用
 			// PDO quote 包裹字符串、intval 处理数值，避免任何字段中的引号闭合 SQL。
 			$sql = 'insert into vhost(name,passwd,doc_root,gid,templete,subtemplete,create_time,expire_time,status,node,product_id,username,flow) values(';
-			$sql .= $pdo->quote($name) . ',' . $pdo->quote($passwd) . ',' . $pdo->quote($doc_root) . ',' . intval($gid) . ',';
+			$sql .= $pdo->quote($name) . ',NULL,' . $pdo->quote($doc_root) . ',' . intval($gid) . ',';
 			$sql .= $pdo->quote($templete) . ',' . $pdo->quote($subtemplete) . ',' . $pdo->quote($create_time) . ',' . $pdo->quote($expire_time) . ',';
 			$sql .= intval($status) . ',' . $pdo->quote($node) . ',' . intval($product_id) . ',' . $pdo->quote($username) . ',' . intval($flow) . ')';
 
 			try {
 				$pdo->query($sql);
 				echo 'sync ';
-				echo $vh['name'];
+				echo $safe_name;
 				echo ' success<br>';
 			}
 			catch (PDOException $e) {
 				$ok = false;
 				echo '<font color=red>sync ';
-				echo $vh['name'];
+				echo $safe_name;
 				echo ' failed（' . htmlspecialchars($e->getMessage()) . '）</font><br>';
 			}
 		}
@@ -373,8 +386,15 @@ class UtilsAPI extends API
 
 	public function fixPriv($db_host, $db_user, $old_passwd, $db_passwd)
 	{
-		if (!$db_host) {
+		/* db_host 进入 mysqli_connect（支持 host:port / 本地 socket 路径）：空白、
+		 * 分号、斜杠、引号可改变连接目标；非 IPv4/IPv6/域名/安全字符一律拒绝。 */
+		$db_host = is_scalar($db_host) ? trim(strval($db_host)) : '';
+
+		if ($db_host === '') {
 			$db_host = 'localhost';
+		}
+		else if (!preg_match('/^[A-Za-z0-9_.\-:]{1,253}$/', $db_host)) {
+			return false;
 		}
 
 		if ($db_user != '') {

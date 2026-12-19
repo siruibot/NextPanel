@@ -135,7 +135,16 @@ switch ($cmd) {
 case 'status':
 	$nodes = cdn_ctl_nodes();
 	$local = daocall('setting', 'get', array('local_cdn_name'));
-	$vhs = daocall('vhost', 'listVhostNotcdn', array('@', array('name')));
+	/* 低负载：只统计可同步的本地站点数，不再读取全部站点名仅做 count()。 */
+	$local_vhosts = 0;
+
+	try {
+		$local_vhosts = intval(daocall('vhost', 'countVhostNotCdn', array('@')));
+	}
+	catch (Throwable $e) {
+		$local_vhosts = 0;
+	}
+
 	$failed = 0;
 
 	foreach ($nodes as $n) {
@@ -147,7 +156,7 @@ case 'status':
 	$data = array(
 		'local_cdn_name' => $local ? $local : '(未设置)',
 		'version' => defined('NEXPANEL_VERSION') ? NEXPANEL_VERSION : '',
-		'local_vhosts' => is_array($vhs) ? count($vhs) : 0,
+		'local_vhosts' => $local_vhosts,
 		'nodes_total' => count($nodes),
 		'nodes_failed' => $failed,
 		'nodes' => $nodes,

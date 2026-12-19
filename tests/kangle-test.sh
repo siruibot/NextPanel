@@ -12476,6 +12476,48 @@ grep -Fq "php tests/php/dns_bind_guard_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 dns_bind_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 88 轮：平台/DNS 计数聚合低负载、导入/修复校验与空域名重建 ─────────
+R88_VDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/vhost.dao.php"
+R88_DDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/domains.dao.php"
+R88_RDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/records.dao.php"
+R88_PF="$ROOT/data/kangle/nodewww/webftp/crontab/platform_ctl.php"
+R88_CDNCTL="$ROOT/data/kangle/nodewww/webftp/crontab/cdn_ctl.php"
+R88_ADNS="$ROOT/data/kangle/nodewww/webftp/admin/control/dns.ctl.php"
+R88_UTILS="$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"
+grep -Fq 'public function countCdnVhost($prefix = '\''@'\'')' "$R88_VDAO" \
+  && grep -Fq 'public function countVhostNotCdn($prefix = '\''@'\'')' "$R88_VDAO" \
+  && grep -Fq 'public function domainCount()' "$R88_DDAO" \
+  && grep -Fq 'public function recordCount()' "$R88_RDAO" \
+  && ok "DAO 新增 COUNT(*) 聚合方法（CDN/非 CDN 站点、DNS 域名与解析记录）" \
+  || bad "DAO 仍缺聚合计数方法，平台统计需全表读入"
+grep -Fq "platform_count('vhost', 'countVhost')" "$R88_PF" \
+  && grep -Fq "platform_count('vhost', 'countCdnVhost', array('@'))" "$R88_PF" \
+  && grep -Fq "platform_count('domains', 'domainCount')" "$R88_PF" \
+  && grep -Fq "platform_count('records', 'recordCount')" "$R88_PF" \
+  && ! grep -Fq "platform_rows('records', 'recordList'" "$R88_PF" \
+  && ! grep -Fq "platform_rows('domains', 'domainList'" "$R88_PF" \
+  && ! grep -Fq 'listCdnVhost' "$R88_PF" \
+  && ok "platform_ctl 状态/健康统计改用 SQL COUNT 聚合并修正 cdn 计数语义" \
+  || bad "platform_ctl 仍全表读取或 cdn 计数恒等于 total"
+grep -Fq "daocall('vhost', 'countVhostNotCdn', array('@'))" "$R88_CDNCTL" \
+  && ! grep -Fq 'listVhostNotcdn' "$R88_CDNCTL" \
+  && ok "cdn_ctl status 本地站点数改 COUNT 聚合（不再读全部站点名）" \
+  || bad "cdn_ctl status 仍 listVhostNotcdn 全表读入仅计数"
+grep -Fq "daocall('domains', 'domainList', array(null, array('name')))" "$R88_ADNS" \
+  && grep -Fq '没有任何解析记录的空域名' "$R88_ADNS" \
+  && grep -Fq '重建完成' "$R88_ADNS" \
+  && ok "重建全部 zone 并入 domains 表，空记录域名不再漏建" \
+  || bad "重建全部 zone 仍只遍历 records.domain，空域名被漏"
+grep -Fq '$pdo->quote($name) . '\'',NULL,'\'' . $pdo->quote($doc_root)' "$R88_UTILS" \
+  && grep -Fq '$safe_name = htmlspecialchars(is_scalar($name) ? strval($name) : '\'''\'', ENT_QUOTES, '\''UTF-8'\'');' "$R88_UTILS" \
+  && grep -Fq "preg_match('/^[A-Za-z0-9_.\\-:]{1,253}$/', \$db_host)" "$R88_UTILS" \
+  && ok "syncVhost/fixPriv 校验 host/dbname/port，passwd 写 NULL 且站点名输出转义" \
+  || bad "导入/修复仍接受畸形 DSN 参数、写字符串 null 或输出未转义站点名"
+grep -Fq "php tests/php/platform_count_lowload_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP platform_count_lowload_test: PASS=" "$ROOT/tests/php/platform_count_lowload_test.php" \
+  && ok "本轮新增 platform_count_lowload_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
