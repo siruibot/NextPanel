@@ -506,6 +506,12 @@ class SecurityControl extends Control
 			exit("<script language='javascript'>alert('SSL证书不能为空');history.go(-1);</script>");
 		}
 
+		/* 与站点侧 SSL 表单读取上限一致：单份 PEM 不超过 1 MiB，避免超大请求体
+		 * 被整段写入 safe_dir 并拖慢 openssl 解析。 */
+		if (strlen($crt) > 1048576 || strlen($key) > 1048576) {
+			exit("<script language='javascript'>alert('SSL证书或私钥内容过大');history.go(-1);</script>");
+		}
+
 		$check = $this->check_cert($crt, $key);
 		if($check !== true){
 			exit("<script language='javascript'>alert('{$check}');history.go(-1);</script>");
@@ -515,21 +521,34 @@ class SecurityControl extends Control
 		$keyfile = $GLOBALS['safe_dir'] . 'server.key';
 		/* 先写同目录临时文件再 rename：直接覆盖会先截断旧证书，写入中途
 		 * 失败会让面板 TLS 失效；rename 在 POSIX 上是原子替换。 */
-		$crt_tmp = $crtfile . '.tmp.' . getmypid();
-		$key_tmp = $keyfile . '.tmp.' . getmypid();
+		$crt_tmp = $crtfile . '.tmp.' . getmypid() . '.' . random_int(1000, 999999);
+		$key_tmp = $keyfile . '.tmp.' . getmypid() . '.' . random_int(1000, 999999);
+
+		if (is_link($crt_tmp) || is_link($key_tmp)) {
+			exit("<script language='javascript'>alert('证书临时文件异常，已取消保存');history.go(-1);</script>");
+		}
 
 		// 磁盘满时 file_put_contents 返回已写字节数而非 false，必须比对长度。
 		$crt_ok = (file_put_contents($crt_tmp, $crt) === strlen($crt));
+		/* 私钥临时文件创建瞬间即收紧为属主可读：先 umask(0077) 再写，避免
+		 * 默认 0644 到 chmod 之间的窗口被同机其它站点用户读取。 */
+		$old_umask = umask(0077);
 		$key_ok = (file_put_contents($key_tmp, $key) === strlen($key));
+		umask($old_umask);
 
 		if (!$crt_ok || !$key_ok) {
 			@unlink($crt_tmp);
 			@unlink($key_tmp);
 			exit("<script language='javascript'>alert('证书写入失败，请检查目录权限或磁盘空间');history.go(-1);</script>");
 		}
-		/* 面板级私钥收紧为 0600：safe_dir 默认 755，0644 会被同机站点用户读取。 */
+		/* 面板级私钥收紧为 0600：safe_dir 默认 755，0644 会被同机站点用户读取；
+		 * chmod 失败必须中止替换，否则新私钥仍以宽权限落盘。 */
 		@chmod($crt_tmp, 0644);
-		@chmod($key_tmp, 0600);
+		if (!@chmod($key_tmp, 0600)) {
+			@unlink($crt_tmp);
+			@unlink($key_tmp);
+			exit("<script language='javascript'>alert('设置私钥权限失败，已取消保存');history.go(-1);</script>");
+		}
 
 		/* 证书与私钥必须成对切换：原实现先 rename 证书再 rename 私钥，后者失败时
 		 * 新证书配旧私钥直接导致面板 TLS 握手失败且旧证书已被覆盖。先把旧文件移到
@@ -583,9 +602,10 @@ class SecurityControl extends Control
 	}
 
 	private function check_cert($cert, $key){
-		if(!openssl_x509_read($cert)) return 'SSL证书填写错误，请检查！';
-		if(!openssl_get_privatekey($key)) return 'SSL证书密钥填写错误，请检查！';
-		if(!openssl_x509_check_private_key($cert, $key)) return 'SSL证书与密钥不匹配！';
+		// 非法 PEM 会触发 openssl 扩展 E_WARNING，抑制后按统一提示返回，避免污染输出/日志。
+		if(!@openssl_x509_read($cert)) return 'SSL证书填写错误，请检查！';
+		if(!@openssl_get_privatekey($key)) return 'SSL证书密钥填写错误，请检查！';
+		if(!@openssl_x509_check_private_key($cert, $key)) return 'SSL证书与密钥不匹配！';
 		return true;
 	}
 }

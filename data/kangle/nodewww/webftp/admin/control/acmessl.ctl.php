@@ -947,13 +947,13 @@ class AcmesslControl extends control
 		if (!$certificate || !$certificate_key) {
 			return '读取证书失败';
 		}
-		if (!openssl_x509_read($certificate)) {
+		if (!@openssl_x509_read($certificate)) {
 			return '证书文件无效';
 		}
-		if (!openssl_get_privatekey($certificate_key)) {
+		if (!@openssl_get_privatekey($certificate_key)) {
 			return '证书密钥无效';
 		}
-		if (!openssl_x509_check_private_key($certificate, $certificate_key)) {
+		if (!@openssl_x509_check_private_key($certificate, $certificate_key)) {
 			return '证书与密钥不匹配';
 		}
 		$docRoot = rtrim($user['doc_root'], '/');

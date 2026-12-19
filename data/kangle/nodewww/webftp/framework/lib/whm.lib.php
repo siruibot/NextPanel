@@ -242,7 +242,7 @@ class WhmClient
 		$opts = array(
 			'http' => array(
 				'method' => WHM_CALL_METHOD,
-				'header' => 'Authorization: ' . $this->auth . "\r\n",
+				'header' => 'Authorization: ' . str_replace(array("\r", "\n"), '', strval($this->auth)) . "\r\n",
 				'follow_location' => 1,
 				'max_redirects' => 3,
 			),
@@ -302,22 +302,28 @@ class WhmClient
 			$msg = stream_get_contents($fp, 33554432);
 			fclose($fp);
 
-			// 响应头从 stream 元数据读取：PHP 8.5 已弃用预定义局部变量
-			// $http_response_header，继续使用每次加载本文件都会产生 Deprecated。
-			if (isset($meta['wrapper_data']) && is_array($meta['wrapper_data'])
-				&& isset($meta['wrapper_data'][0]) && is_string($meta['wrapper_data'][0])) {
-				$status_line = trim($meta['wrapper_data'][0]);
+			/* 响应头从 stream 元数据读取（PHP 8.5 已弃用 $http_response_header）。
+			 * 跟随重定向时 wrapper_data 可能含多段状态行：取最后一段，才能
+			 * 正确识别最终响应的 401/403，而不是只看首个 301/302。 */
+			if (isset($meta['wrapper_data']) && is_array($meta['wrapper_data'])) {
+				foreach ($meta['wrapper_data'] as $hdr) {
+					if (is_string($hdr) && preg_match('/^HTTP\/\d(?:\.\d)?\s+(\d{3})/', trim($hdr))) {
+						$status_line = trim($hdr);
+					}
+				}
 			}
 		}
 
 		if ($msg === FALSE) {
-			$this->err_msg = 'cann\'t connect to host' . $url . "\n";
+			/* 只记录节点根地址，不把 $url 拼进错误：URL 含 s/s2 签名参数，
+			 * 会随 last_error 进入页面/日志造成不必要的信息暴露。 */
+			$this->err_msg = 'cann\'t connect to host ' . $this->whm_url . "\n";
 			setLastError($this->err_msg);
 			return false;
 		}
 
 		// 识别 HTTP 401/403 等认证错误，便于上层给出准确提示
-		if ($status_line !== '' && preg_match('/^HTTP\/\d\.\d\s+(\d{3})/', $status_line, $m)) {
+		if ($status_line !== '' && preg_match('/^HTTP\/\d(?:\.\d)?\s+(\d{3})/', $status_line, $m)) {
 			$http_code = intval($m[1]);
 			if ($http_code == 401 || $http_code == 403) {
 				$this->err_msg = 'WHM authentication failed (' . $http_code . ')';
@@ -326,13 +332,15 @@ class WhmClient
 			}
 		}
 
+		/* LIBXML_NONET + 关闭 libxml 错误输出：禁止 XML 响应触发外部 DTD/实体
+		 * 网络访问（XXE/SSRF 纵深防御），畸形响应走下方 catch 降级而不刷日志。 */
 		try {
-			$xml = new SimpleXMLElement($msg);
+			$xml = new SimpleXMLElement($msg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
 		}
 		catch (Exception $e) {
 			try {
 				$msg = mb_convert_encoding($msg, 'UTF-8', 'GBK');
-				$xml = new SimpleXMLElement($msg);
+				$xml = new SimpleXMLElement($msg, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
 			}
 			catch (Exception $e) {
 				setLastError('callwhm error msg =' . $msg);
@@ -445,7 +453,7 @@ class WhmValue extends ArrayObject
 
 	public function __toString()
 	{
-		return (string) $this->childs[0];
+		return isset($this->childs[0]) ? (string) $this->childs[0] : '';
 	}
 
 	public function getName()

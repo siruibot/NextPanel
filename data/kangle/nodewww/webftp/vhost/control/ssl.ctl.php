@@ -558,9 +558,10 @@ class SslControl extends Control
 	}
 
 	private function check_cert($cert, $key){
-		if(!openssl_x509_read($cert)) return 'SSL证书填写错误，请检查！';
-		if(!openssl_get_privatekey($key)) return 'SSL证书密钥填写错误，请检查！';
-		if(!openssl_x509_check_private_key($cert, $key)) return 'SSL证书与密钥不匹配！';
+		// 非法 PEM 会触发 openssl 扩展 E_WARNING，抑制后按统一提示返回，避免污染输出/日志。
+		if(!@openssl_x509_read($cert)) return 'SSL证书填写错误，请检查！';
+		if(!@openssl_get_privatekey($key)) return 'SSL证书密钥填写错误，请检查！';
+		if(!@openssl_x509_check_private_key($cert, $key)) return 'SSL证书与密钥不匹配！';
 		return true;
 	}
 }

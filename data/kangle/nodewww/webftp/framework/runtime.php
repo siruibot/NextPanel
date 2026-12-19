@@ -3945,6 +3945,10 @@ function ep_write_file_atomic($file, $content, $mode = null)
 		return false;
 	}
 
+	/* 创建后、写内容前先收紧权限：0600 令牌/凭据临时文件不再有默认 0644
+	 * 的暴露窗口（最终落盘前仍会再校验一次 chmod 结果）。 */
+	@chmod($tmp, $mode);
+
 	$len = strlen($content);
 	$written = 0;
 	$ok = true;

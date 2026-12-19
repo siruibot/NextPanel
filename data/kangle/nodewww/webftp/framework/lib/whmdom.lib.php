@@ -10,14 +10,27 @@ class WhmdomCall
 	private $package = '';
 	private $params = array();
 
-	public function WhmCall($package, $callName)
+	public function __construct($package, $callName)
 	{
 		$this->package = $package;
 		$this->callName = $callName;
 	}
 
+	/* 兼容旧式显式调用：类名是 WhmdomCall，旧方法名不会被 PHP 当作构造函数，
+	 * 历史上 `new WhmdomCall(...)` 得到的 callName/package 恒为空。 */
+	public function WhmCall($package, $callName)
+	{
+		$this->__construct($package, $callName);
+	}
+
 	public function addParam($name, $value)
 	{
+		/* 参数最终经 urlencode() 拼进请求体：数组/对象在 PHP 8 抛 TypeError，
+		 * 统一降级为空串，与 WhmCall::addParam() 同口径。 */
+		if (!is_scalar($value)) {
+			$value = '';
+		}
+
 		$this->params[$name] = $value;
 	}
 
@@ -39,6 +52,10 @@ class WhmdomCall
 		foreach ($this->params as $name => $val) {
 			if ($url != '') {
 				$url .= '&';
+			}
+
+			if (!is_scalar($val)) {
+				$val = '';
 			}
 
 			$url .= $name . '=' . urlencode($val);
@@ -103,7 +120,7 @@ class WhmdomClient
 		$opts = array(
 			'http' => array(
 				'method' => WHM_CALL_METHOD,
-				'header' => 'Authorization: ' . $this->auth . "\r\n",
+				'header' => 'Authorization: ' . str_replace(array("\r", "\n"), '', strval($this->auth)) . "\r\n",
 				'follow_location' => 1,
 				'max_redirects' => 3,
 			),
@@ -181,11 +198,13 @@ class WhmdomClient
 
 	public function get($name, $index = 0)
 	{
-		$value = $this->result[$name];
-
-		if (!$value) {
+		/* 连接/解析失败时 result 为空或 null，缺节点也属常态：直接取下标会在
+		 * PHP 8 触发 Undefined array key / count(null) TypeError。 */
+		if (!is_array($this->result) || !isset($this->result[$name]) || !is_array($this->result[$name])) {
 			return false;
 		}
+
+		$value = $this->result[$name];
 
 		if (count($value) <= $index) {
 			return false;

@@ -29,6 +29,16 @@ function ep_replace_cert_pair($crt_target, $key_target, $certificate, $certifica
 	$certificate = is_scalar($certificate) ? strval($certificate) : '';
 	$certificate_key = is_scalar($certificate_key) ? strval($certificate_key) : '';
 
+	/* 空内容一律 fail-closed：调用方本应先做 openssl 校验，若中间被空值/异常
+	 * 路径绕过，继续 rename 会把线上证书或私钥替换成 0 字节文件，TLS 直接中断。 */
+	if ($certificate === '') {
+		return 'write_crt';
+	}
+
+	if ($certificate_key === '') {
+		return 'write_key';
+	}
+
 	$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 999999);
 	$suffix = '.' . getmypid() . '.' . $rand;
 
@@ -43,7 +53,12 @@ function ep_replace_cert_pair($crt_target, $key_target, $certificate, $certifica
 		return 'write_crt';
 	}
 
+	/* 私钥临时文件从创建瞬间就收紧为属主可读：站点 doc_root 目录本身对
+	 * 站点用户可写，默认 umask 下先以 0644 落下再 chmod 存在被同机其他
+	 * 用户/并发进程读到的窗口。umask(0077) 让文件创建即 0600。 */
+	$old_umask = umask(0077);
 	$written = @file_put_contents($key_tmp, $certificate_key);
+	umask($old_umask);
 
 	if ($written === false || $written !== strlen($certificate_key)) {
 		@unlink($crt_tmp);

@@ -49,42 +49,35 @@ class Flow
 	 */
 	public function getAll($table, $t, $count)
 	{
-		$sql = 'SELECT flow/1024 as flow,flow_cache/1024 as flow_cache ,name as name , t as t from ';
+		/* 表名是 SQL 结构的一部分，不能参数化，必须白名单；其余值取整后拼接。
+		 * 旧实现在未知表名时落入 default 留下残缺 SQL（from  = ...）再去查询，
+		 * 既产生一次无效查询也掩盖调用方传错表名。 */
+		static $tables = array('flow_hour' => true, 'flow_day' => true, 'flow_month' => true);
+		$table = (string) $table;
 
-		switch ($table) {
-		case 'flow_day':
-			$sql .= 'flow_day where t';
-			break;
-
-		case 'flow_month':
-			$sql .= 'flow_month where t';
-			break;
-
-		case 'flow_hour':
-			$sql .= 'flow_hour where t';
-			break;
-
-		default:
-			break;
+		if (!isset($tables[$table])) {
+			return false;
 		}
 
-		if (!($t = intval($t))) {
+		$t = intval($t);
+
+		if ($t <= 0) {
 			trigger_error('时间格式不正确');
 			return false;
 		}
 
-		$sql .= ' = ' . $t . ' order by flow desc limit 0';
 		$count = intval($count);
 
 		if ($count < 1) {
 			$count = 25;
 		}
 
-		$sql .= ' ,' . $count;
-
 		if (!is_object($this->pdo)) {
 			return false;
 		}
+
+		$sql = 'SELECT flow/1024 as flow,flow_cache/1024 as flow_cache ,name as name , t as t from '
+			. $table . ' where t = ' . $t . ' order by flow desc limit 0,' . $count;
 
 		if ($result = $this->pdo->query($sql)) {
 			return $result->fetchAll(PDO::FETCH_ASSOC);

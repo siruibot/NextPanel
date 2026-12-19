@@ -185,6 +185,54 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：WHM/Curl 传输层、证书保存权限窗口与多节点/流量查询收敛：
+  - [whm.lib.php](data/kangle/nodewww/webftp/framework/lib/whm.lib.php)：
+    `callWhm()` 两处 XML 解析统一使用 `LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING`
+    （阻断响应触发外部 DTD/实体网络请求并静默 libxml 告警）；跟随重定向后遍历全部
+    `wrapper_data` 取最终 HTTP 状态行（兼容 HTTP/2）再判 401/403；连接失败错误只记录
+    节点根地址，不再把含 `s`/`s2` 签名的完整 URL 拼进 `last_error`/日志；`call()`
+    构造 `Authorization` 头前剔除 CR/LF；`WhmValue::__toString()` 空子节点返回空串。
+  - [whmdom.lib.php](data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php)：
+    补齐 `__construct()`（旧方法名 `WhmCall()` 不会被 PHP 当构造函数，实例化后
+    `callName/package` 恒空）并保留旧调用兼容；`addParam()`/`buildPostData()`
+    非标量值降级为空串（PHP 8 `urlencode(array)` 抛 TypeError）；认证头去 CR/LF；
+    `WhmdomClient::get()` 对未初始化/缺节点/非数组结果先判空，避免告警与 `count(null)`。
+  - [curl.lib.php](data/kangle/nodewww/webftp/framework/lib/curl.lib.php)：
+    仅接受带主机名的 http/https；URL 自带端口优先于 scheme 默认端口（修复显式
+    `:8080` 被 `CURLOPT_PORT=80` 覆盖）；端口/超时归一（0/负数回退 15 秒、超过 300
+    截断，避免 `CURLOPT_TIMEOUT=0` 无限阻塞）；启用 `CURLOPT_NOSIGNAL` 提升超时可靠性；
+    `init()/addParam()/call()` 未初始化安全失败；响应超过 4MiB 标记 overflow 后
+    fail-closed 返回失败，不再把截断 JSON 交给业务。
+  - [certpair.php](data/kangle/nodewww/webftp/framework/lib/certpair.php) /
+    [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)：
+    `ep_replace_cert_pair()` 对空证书/空私钥直接 fail-closed（`write_crt`/`write_key`），
+    写入私钥临时文件前 `umask(0077)` 并在结束后恢复，消除默认 0644 到 chmod 间窗口；
+    `ep_write_file_atomic()` 在 `fopen('xb')` 创建临时文件后、写入内容前立即 chmod 到
+    目标权限，0600 令牌/凭据临时文件不再先以 0644 写入。
+  - [security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php) 及
+    [ssl.ctl.php](data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php) /
+    [cert.ctl.php](data/kangle/nodewww/webftp/api/control/cert.ctl.php) /
+    [acmessl.ctl.php](data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php)：
+    面板 SSL 保存限制单份 PEM ≤1 MiB，临时文件改用随机后缀并拒绝软链；私钥同样先
+    `umask(0077)` 写入且 `chmod($key_tmp, 0600)` 失败即清理并中止替换（原忽略返回值）；
+    四个证书入口的 openssl 校验加 `@` 抑制非法 PEM 的 E_WARNING 污染输出/JSON。
+  - [manynode.ctl.php](data/kangle/nodewww/webftp/admin/control/manynode.ctl.php)：
+    `syncDelNodeCdn()` 对 name/host/port/skey 按与 add() 同口径白名单校验（阻断借管理员
+    会话向任意 host:port 发请求的盲 SSRF/头污染）；`toggle()` 停用节点时补调
+    `cdn::del_node` 通知远端清理并汇总失败告警；`resolveHostIps()` 增加请求内静态缓存，
+    解析检查重复主机不再重复阻塞 DNS。
+  - [flow.lib.php](data/kangle/nodewww/webftp/framework/lib/flow.lib.php)：
+    `getAll()` 对表名做静态白名单校验并提前返回 false，未知表名不再拼出 `from  = ...`
+    残缺 SQL 再查询；时间参数统一取整并拒绝 ≤0。
+  - 新增 [transport_ssl_node_guard_test.php](tests/php/transport_ssl_node_guard_test.php)
+    （39 PASS）：动态覆盖 WHM 结果/空值转换、whmdom 构造与参数归一、Curl 构造归一/
+    协议拒绝/未初始化失败、证书成对空值 fail-closed 与 umask 权限、原子写 0600、
+    security check_cert 无告警、Flow 白名单聚合读取等路径。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 94 轮 9 项静态断言。
+  - 回归：`make php-test` 85 个单测文件全部通过（新增 39 PASS）、
+    `kangle-test.sh` 1579 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：防 CC 白名单 XML 注入收口、通知校验返回兜底与证书读取边界：
   - [anticc.ctl.php](data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php)：
     `anticcAdd()` 原对 `whiteip` 仅判含 `.` 就拼进 `acl_srcs` 的 `v` 元素文本（与

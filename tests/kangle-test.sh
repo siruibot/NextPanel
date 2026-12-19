@@ -12734,6 +12734,65 @@ grep -Fq "php tests/php/anticc_notify_certinfo_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 anticc_notify_certinfo_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 94 轮：WHM/Curl 传输层、证书保存权限窗口、多节点与流量查询收敛 ──────
+R94_WHM="$ROOT/data/kangle/nodewww/webftp/framework/lib/whm.lib.php"
+R94_WHD="$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php"
+R94_CURL="$ROOT/data/kangle/nodewww/webftp/framework/lib/curl.lib.php"
+R94_CP="$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php"
+R94_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+R94_SEC="$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php"
+R94_MN="$ROOT/data/kangle/nodewww/webftp/admin/control/manynode.ctl.php"
+R94_FLOW="$ROOT/data/kangle/nodewww/webftp/framework/lib/flow.lib.php"
+[ "$(grep -Fc 'LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING' "$R94_WHM")" -ge 2 ] \
+  && grep -Fq '$status_line = trim($hdr);' "$R94_WHM" \
+  && grep -Fq "connect to host ' . \$this->whm_url" "$R94_WHM" \
+  && grep -Fq 'isset($this->childs[0]) ? (string) $this->childs[0] :' "$R94_WHM" \
+  && ok "WHM 响应 XML 禁用外部 DTD/网络，认证状态取最终响应且错误不回显签名 URL" \
+  || bad "whm.lib 仍可解析外部 DTD、401 只看首行或错误泄漏签名 URL"
+grep -Fq 'public function __construct($package, $callName)' "$R94_WHD" \
+  && grep -Fq 'is_scalar($val)' "$R94_WHD" \
+  && grep -Fq '!is_array($this->result) || !isset($this->result[$name])' "$R94_WHD" \
+  && ok "whmdom 构造函数补齐、非标量参数归一、未初始化结果读取安全" \
+  || bad "whmdom 仍无真正构造函数或对 null 结果取下标告警"
+grep -Fq "in_array(\$scheme, array('http', 'https'), true)" "$R94_CURL" \
+  && grep -Fq 'parse_url($this->url, PHP_URL_PORT)' "$R94_CURL" \
+  && grep -Fq 'CURLOPT_NOSIGNAL' "$R94_CURL" \
+  && grep -Fq '$this->overflow = true;' "$R94_CURL" \
+  && grep -Fq 'response exceeds 4194304 bytes' "$R94_CURL" \
+  && ok "Curl 协议白名单/URL 端口优先/超时归一/NOSIGNAL/响应超限失败关闭" \
+  || bad "Curl 仍接受非 HTTP 协议、0 超时无限等待或静默截断超大响应"
+grep -Fq 'umask(0077)' "$R94_CP" \
+  && grep -Fq "if (\$certificate_key === '')" "$R94_CP" \
+  && grep -Fq 'umask(0077)' "$R94_SEC" \
+  && grep -Fq 'if (!@chmod($key_tmp, 0600))' "$R94_SEC" \
+  && grep -Fq 'strlen($crt) > 1048576 || strlen($key) > 1048576' "$R94_SEC" \
+  && ok "证书成对替换空值 fail-closed，面板私钥创建即收紧权限并校验 chmod" \
+  || bad "证书空内容仍可覆盖线上文件，或私钥存在 0644 暴露窗口"
+grep -Fq '@chmod($tmp, $mode);' "$R94_RT" \
+  && grep -Fq '$len = strlen($content);' "$R94_RT" \
+  && ok "ep_write_file_atomic 创建临时文件后先收紧权限再写入内容" \
+  || bad "ep_write_file_atomic 0600 临时文件仍先以 0644 写入内容"
+grep -Fq '$remote_failed = array();' "$R94_MN" \
+  && grep -Fq "apicall('cdn', 'del_node', array(\$node)) === false" "$R94_MN" \
+  && grep -Fq '以下节点的远端数据清理失败' "$R94_MN" \
+  && grep -Fq 'static $cache = array();' "$R94_MN" \
+  && grep -Fq "strlen(\$skey) > 512" "$R94_MN" \
+  && ok "多节点停用通知远端清理并汇总失败，解析检查请求内缓存且清理接口校验参数" \
+  || bad "manynode 停用残留远端数据/解析重复查询或清理入口仍可盲 SSRF"
+grep -Fq "static \$tables = array('flow_hour' => true, 'flow_day' => true, 'flow_month' => true);" "$R94_FLOW" \
+  && grep -Fq 'if (!isset($tables[$table])) {' "$R94_FLOW" \
+  && ok "Flow getAll 对表名做白名单校验，未知表名不再发出残缺 SQL" \
+  || bad "Flow getAll 仍拼接未知表名构造残缺查询"
+grep -Fq '@openssl_x509_read($cert)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
+  && grep -Fq '@openssl_x509_read($certificate)' "$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php" \
+  && grep -Fq '@openssl_x509_read($certificate)' "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+  && ok "证书控制器非法 PEM 不再泄漏 openssl E_WARNING" \
+  || bad "证书控制器 openssl 校验仍可能输出 E_WARNING 污染响应"
+grep -Fq 'php tests/php/transport_ssl_node_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP transport_ssl_node_guard_test: PASS=' "$ROOT/tests/php/transport_ssl_node_guard_test.php" \
+  && ok "本轮新增 transport_ssl_node_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

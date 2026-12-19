@@ -1041,13 +1041,13 @@ class CertControl extends Control
 	 */
 	private function deployPair($vh, $certificate, $certificate_key)
 	{
-		if (!openssl_x509_read($certificate)) {
+		if (!@openssl_x509_read($certificate)) {
 			return '证书内容无效（openssl_x509_read 失败）';
 		}
-		if (!openssl_get_privatekey($certificate_key)) {
+		if (!@openssl_get_privatekey($certificate_key)) {
 			return '私钥内容无效';
 		}
-		if (!openssl_x509_check_private_key($certificate, $certificate_key)) {
+		if (!@openssl_x509_check_private_key($certificate, $certificate_key)) {
 			return '证书与私钥不匹配';
 		}
 		$docRoot = rtrim($vh['doc_root'], '/');

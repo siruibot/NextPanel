@@ -249,14 +249,31 @@ class ManynodeControl extends control
 		$this->require_post();
 		// 通知远端节点清理需等待 HTTP 响应（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$node['name'] = ep_request_str('name');
-		$node['skey'] = ep_request_str('skey', '', null, false);
-		$node['host'] = ep_request_str('host');
-		$node['port'] = ep_request_str('port') ?: 3312;
+		$name = ep_request_str('name');
+		$host = trim(ep_request_str('host'));
+		$skey = ep_request_str('skey', '', null, false);
+		$port = intval(ep_request_str('port'));
 
-		if ($node['name'] === '' || $node['host'] === '' || $node['skey'] === '') {
+		if ($port <= 0 || $port > 65535) {
+			$port = 3312;
+		}
+
+		/* 与 add() 同口径白名单：该入口最终会向 http://host:port/ 发起请求，
+		 * 任意 host/端口会变成借管理员会话的盲 SSRF；超长/控制字符 skey
+		 * 还会污染请求头。 */
+		if (!preg_match('/^[0-9a-z]{2,15}$/', $name)
+			|| !preg_match('/^[A-Za-z0-9_.\-:]{1,253}$/', $host)
+			|| $skey === '' || strlen($skey) > 512
+			|| preg_match('/[\x00-\x1F\x7F]/', $skey)) {
 			return false;
 		}
+
+		$node = array(
+			'name' => $name,
+			'skey' => $skey,
+			'host' => $host,
+			'port' => $port,
+		);
 		apicall('cdn', 'del_node', array($node));
 	}
 
@@ -833,12 +850,19 @@ class ManynodeControl extends control
 	{
 		$host = is_scalar($host) ? trim(strval($host)) : '';
 
+		static $cache = array();
+
 		if ($host === '') {
 			return array();
 		}
 
+		if (isset($cache[$host])) {
+			return $cache[$host];
+		}
+
 		if (filter_var($host, FILTER_VALIDATE_IP)) {
-			return array($host);
+			$cache[$host] = array($host);
+			return $cache[$host];
 		}
 
 		$ips = array();
@@ -860,7 +884,9 @@ class ManynodeControl extends control
 			}
 		}
 
-		return array_values(array_unique($ips));
+		$ips = array_values(array_unique($ips));
+		$cache[$host] = $ips;
+		return $ips;
 	}
 
 	/**
@@ -1069,6 +1095,7 @@ class ManynodeControl extends control
 		if (!empty($nodes)) {
 			$removed = 0;
 			$failed = array();
+			$remote_failed = array();
 
 			foreach ($nodes as $node) {
 				$node_name = (is_array($node) && isset($node['name']) && is_scalar($node['name'])) ? strval($node['name']) : '';
@@ -1079,6 +1106,14 @@ class ManynodeControl extends control
 				}
 				else {
 					$failed[] = $node_name !== '' ? $node_name : '(未知节点)';
+				}
+
+				/* 与单节点删除保持一致：本地删除成功后通知远端清理节点数据，
+				 * 失败只告警不阻断停用，避免远端残留配置继续被同步/探活。 */
+				if ($deleted && is_array($node)) {
+					if (apicall('cdn', 'del_node', array($node)) === false) {
+						$remote_failed[] = $node_name;
+					}
 				}
 
 				// 与单节点删除保持一致：清掉关联探测目标，避免停用后持续报 down。
@@ -1092,6 +1127,10 @@ class ManynodeControl extends control
 
 			if (count($failed) > 0) {
 				$msg .= ' 以下节点删除失败：' . implode(', ', $failed) . '。';
+			}
+
+			if (count($remote_failed) > 0) {
+				$msg .= ' 以下节点的远端数据清理失败（节点不可达或通信安全码错误）：' . implode(', ', $remote_failed) . '。';
 			}
 
 			if ($cron_ok === false) {
