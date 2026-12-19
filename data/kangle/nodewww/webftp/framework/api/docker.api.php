@@ -116,7 +116,7 @@ class DockerApi extends API
 		$labels = json_decode($output, true);
 
 		if (is_array($labels)) {
-			return isset($labels['com.nextpanel.role'])
+			return isset($labels['com.nextpanel.role']) && is_scalar($labels['com.nextpanel.role'])
 				&& strtolower(trim(strval($labels['com.nextpanel.role']))) === 'infra';
 		}
 
@@ -203,7 +203,7 @@ class DockerApi extends API
 	 */
 	private function opContainer($id, $op)
 	{
-		$id = trim((string)$id);
+		$id = is_scalar($id) ? trim(strval($id)) : '';
 		$res = $this->doOpContainer($id, $op);
 
 		// 2-C 审计：宿主级操作必须留痕。失败同样要记，
@@ -226,7 +226,7 @@ class DockerApi extends API
 	 */
 	private function doOpContainer($id, $op)
 	{
-		$id = trim((string)$id);
+		$id = is_scalar($id) ? trim(strval($id)) : '';
 		if ($id === '' || !(preg_match('/^[0-9a-f]{1,64}$/i', $id) || preg_match('/^[A-Za-z0-9][A-Za-z0-9_.\-]{1,127}$/', $id))) {
 			return array('success' => false, 'msg' => '非法的容器标识');
 		}

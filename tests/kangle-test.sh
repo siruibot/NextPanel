@@ -13322,6 +13322,26 @@ grep -Fq 'php tests/php/vhost_rewrites_filemanager_acme_guard_test.php' "$ROOT/M
   && ok "本轮新增 vhost_rewrites_filemanager_acme_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 112 轮：WebappAPI 数组/异常响应守卫与 DockerApi 非标量容器 ID/标签守卫 ──────
+R112_WA="$ROOT/data/kangle/nodewww/webftp/framework/api/webapp.api.php"
+R112_DOCKER="$ROOT/data/kangle/nodewww/webftp/framework/api/docker.api.php"
+grep -Fq "\$domain = is_scalar(\$domain) ? strval(\$domain) : '';" "$R112_WA" \
+  && grep -Fq "\$dir = is_scalar(\$dir) ? strval(\$dir) : '';" "$R112_WA" \
+  && grep -Fq "\$add_dir = is_scalar(\$add_dir) ? strval(\$add_dir) : '';" "$R112_WA" \
+  && grep -Fq "trim(\$hi[0]) !== ''" "$R112_WA" \
+  && grep -Fq "\$appid = is_scalar(\$appid) ? strval(\$appid) : '';" "$R112_WA" \
+  && grep -Fq "!isset(\$response['code'])" "$R112_WA" \
+  && ok "getPhyDir 对标量/数组参数与空 host 行安全归一，getInfo 守卫 appid 与异常响应" \
+  || bad "webapp.api 仍对数组 domain/dir/appid 或缺失 code 响应产生致命/告警"
+[ "$(grep -Fc "\$id = is_scalar(\$id) ? trim(strval(\$id)) : '';" "$R112_DOCKER")" -ge 2 ] \
+  && grep -Fq "is_scalar(\$labels['com.nextpanel.role'])" "$R112_DOCKER" \
+  && ok "DockerApi 对数组容器 id 与数组 infra 标签值安全降级" \
+  || bad "docker.api 仍对数组 id/label 做字符串转换告警或误判 infra"
+grep -Fq 'php tests/php/api_webapp_docker_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP api_webapp_docker_guard_test: PASS=' "$ROOT/tests/php/api_webapp_docker_guard_test.php" \
+  && ok "本轮新增 api_webapp_docker_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -27,6 +27,8 @@ class WebappAPI extends API
 
 	public function getPhyDir($vhost, $domain, $dir)
 	{
+		$domain = is_scalar($domain) ? strval($domain) : '';
+		$dir = is_scalar($dir) ? strval($dir) : '';
 		$node = apicall('vhost', 'getNode', array($vhost));
 
 		if (!$node) {
@@ -48,6 +50,7 @@ class WebappAPI extends API
 		}
 
 		$add_dir = $result->get('add_dir');
+		$add_dir = is_scalar($add_dir) ? strval($add_dir) : '';
 		// get() 在节点缺失时返回 false，直接 explode() 会拿到 bool；
 		// 统一转成字符串再拆分，避免 PHP 8 类型告警污染 JSON/XML 响应。
 		$hosts = (string) $result->get('host');
@@ -59,7 +62,7 @@ class WebappAPI extends API
 
 			// 远端 host 行格式为「域名|目录」；缺分隔符时 $hi[1] 未定义，
 			// PHP 8 读未定义下标会告警，且 $subdir 为空会让安装目录算错。
-			if (isset($hi[0]) && trim($hi[0]) == $domain) {
+			if (isset($hi[0]) && trim($hi[0]) !== '' && trim($hi[0]) == $domain) {
 				$finded = true;
 				$subdir = isset($hi[1]) ? $hi[1] : '';
 				break;
@@ -95,16 +98,18 @@ class WebappAPI extends API
 		}
 
 		// appid 来自请求：不编码时 & / # 会截断查询串，请求到错误的远端动作。
-		$url = 'https://' . $store . '/admin/?c=webapp&a=info&appid=' . urlencode(strval($appid));
+		$appid = is_scalar($appid) ? strval($appid) : '';
+		$url = 'https://' . $store . '/admin/?c=webapp&a=info&appid=' . urlencode($appid);
 		// 普通 PHP 流会在校验后自行重解析 DNS，并可能受运行时代理配置影响；
 		// 与安装包下载统一走 curl 钉址，且元数据始终 HTTPS-only。
 		$response = ep_safe_http_request($url, true);
 
-		if (!is_array($response) || $response['code'] !== 0) {
+		if (!is_array($response) || !isset($response['code']) || !is_scalar($response['code'])
+			|| intval($response['code']) !== 0) {
 			$this->err_msg = 'cann\'t connect to host';
 			return false;
 		}
-		$msg = $response['body'];
+		$msg = (isset($response['body']) && is_scalar($response['body'])) ? strval($response['body']) : '';
 
 		$whm = new DOMDocument();
 

@@ -185,6 +185,23 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：WebappAPI 参数/异常响应守卫与 DockerApi 非标量容器 ID/标签值守卫：
+  - [webapp.api.php](data/kangle/nodewww/webftp/framework/api/webapp.api.php)：
+    `getPhyDir()` 对 `domain`/`dir`/`add_dir` 做标量归一后再比较/拼接，并跳过远端 host
+    输出的空行（避免空 domain 命中末尾空行）；`getInfo()` 对 `appid` 标量归一，校验
+    HTTP 响应 `code` 存在且为标量、`body` 非标量时回落空串，避免缺失键/数组触发告警。
+  - [docker.api.php](data/kangle/nodewww/webftp/framework/api/docker.api.php)：
+    `opContainer()`/`doOpContainer()` 对非标量容器 id 归一为空串并按「非法的容器标识」
+    拒绝（不再 `(string)array` 告警）；`hasInfraLabelJson()` 仅在标签值为标量时判定
+    infra，避免 JSON 标签为数组时 `strval(array)` 告警。
+  - 新增 [api_webapp_docker_guard_test.php](tests/php/api_webapp_docker_guard_test.php)（9 PASS）：
+    动态覆盖 getPhyDir 数组参数/空 host 行、getInfo 数组 appid 与缺失 code 响应、
+    Docker 数组 id 拒绝审计与数组/正常 infra 标签解析，并源级校验守卫接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 112 轮 3 项静态断言。
+  - 回归：`make php-test` 103 个单测文件全部通过（新增 9 PASS）、
+    `kangle-test.sh` 1673 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：伪静态目录 id、文件分片数组入参与 ACME DNS 接口返回兜底：
   - [rewrites.ctl.php](data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php)：
     `show()` 的 GET `id` 与 `edit()`/`del()` 的 POST `id` 统一改用 `ep_request_str()`
