@@ -13064,6 +13064,66 @@ grep -Fq 'php tests/php/vhost_read_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 vhost_read_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 104 轮：域名/SSI/证书台账脏行、SSL 域名边界与只读页会话锁释放 ──────────
+R104_DOMAIN="$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php"
+R104_SSI="$ROOT/data/kangle/nodewww/webftp/vhost/control/ssi.ctl.php"
+R104_SSL="$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php"
+R104_CERT="$ROOT/data/kangle/nodewww/webftp/vhost/control/certledger.ctl.php"
+R104_SESSION="$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php"
+R104_INDEX="$ROOT/data/kangle/nodewww/webftp/vhost/control/index.ctl.php"
+R104_HTTP3="$ROOT/data/kangle/nodewww/webftp/vhost/control/http3.ctl.php"
+R104_HSTS="$ROOT/data/kangle/nodewww/webftp/vhost/control/hsts.ctl.php"
+[ "$(grep -Fc 'if (!is_array($domain)) {' "$R104_DOMAIN")" -ge 2 ] \
+  && grep -Fq "(isset(\$domain['value']) && is_scalar(\$domain['value']))" "$R104_DOMAIN" \
+  && ok "域名页普通/CDN 列表跳过非数组脏行并守卫非标量 value" \
+  || bad "domain.show 仍对脏行写下标抛 TypeError 或 strval(array) 告警"
+grep -Fq "is_array(\$map) && isset(\$map['name']) && is_scalar(\$map['name'])" "$R104_SSI" \
+  && grep -Fq "\$map_id = (isset(\$map['id']) && is_scalar(\$map['id'])) ? intval(\$map['id']) : 0;" "$R104_SSI" \
+  && ok "SSI 列表跳过脏行/缺 name 行并归一 id 为整数" \
+  || bad "SSI 列表仍对非数组/缺 id 脏行告警或渲染空规则"
+[ "$(grep -Fc 'ep_cert_filename_valid($domain)' "$R104_SSL")" -ge 3 ] \
+  && grep -Fq "if (!is_array(\$info) || empty(\$info[0]) || !is_array(\$info[0])" "$R104_SSL" \
+  && grep -Fq "isset(\$info[0]['name'], \$info[0]['value'])" "$R104_SSL" \
+  && ok "SSL 三个域名入口校验非法域名与 info 行结构，阻断越界证书路径" \
+  || bad "SSL domainSsl* 仍接受 ../ 等非法域名或对脏 info 行告警"
+grep -Fq "if (!is_array(\$row) || !isset(\$row['type'], \$row['value'], \$row['name'])" "$R104_CERT" \
+  && grep -Fq "\$uid = isset(\$user['uid']) && is_scalar(\$user['uid']) ? intval(\$user['uid']) : 0;" "$R104_CERT" \
+  && grep -Fq "\$doc_root = isset(\$user['doc_root']) && is_scalar(\$user['doc_root']) ? strval(\$user['doc_root']) : '';" "$R104_CERT" \
+  && ok "证书台账同步跳过脏 vhostinfo 行并归一 uid/gid/doc_root 标量" \
+  || bad "证书台账同步仍对脏行/数组键调用 strncasecmp/explode 或 change_to_user 传数组"
+grep -Fq "数据库配置缺失，请联系管理员" "$R104_SESSION" \
+  && grep -Fq "\$db_type = isset(\$user['db_type']) && is_scalar(\$user['db_type'])" "$R104_SESSION" \
+  && grep -Fq "is_object(\$db) && method_exists(\$db, 'password')" "$R104_SESSION" \
+  && ok "改库密校验 db_type/db_name 标量并确认数据库对象方法存在" \
+  || bad "改库密仍直接读脏 db_type/db_name 或对非对象数据库产品致命调用"
+grep -Fq "\$defaults = array('db_quota' => 0, 'db_type' => '', 'port' => '', 'module' => '');" "$R104_INDEX" \
+  && grep -Fq "strchr(strval(\$user['port']), 's')" "$R104_INDEX" \
+  && grep -Fq "if (is_array(\$node_info) && isset(\$node_info['host']) && is_scalar(\$node_info['host']))" "$R104_INDEX" \
+  && ok "站点首页归一缺失/非标量 user 字段并校验 node_info.host" \
+  || bad "站点首页仍对脏/精简 user 行 strchr/下标访问告警"
+grep -Fq "\$status = intval(ep_request_str('status')) === 1 ? 1 : 0;" "$R104_HTTP3" \
+  && grep -Fq "\$include_subdomains = isset(\$_REQUEST['include_subdomains']) && is_scalar(\$_REQUEST['include_subdomains'])" "$R104_HSTS" \
+  && ok "HTTP3 开关与 HSTS 选项对数组入参安全降级" \
+  || bad "HTTP3/HSTS 仍把 POST 数组开关误当 1 或未做标量守卫"
+for pair in \
+  'vhost/control/protection.ctl.php|addProtectionTableFrom' \
+  'vhost/control/speed.ctl.php|speedFrom' \
+  'vhost/control/indexfile.ctl.php|indexfileFrom' \
+  'vhost/control/response.ctl.php|gzipFrom' \
+  'vhost/control/hsts.ctl.php|hstsFrom' \
+  'vhost/control/http3.ctl.php|show'; do
+  f="${pair%%|*}"; m="${pair#*|}"
+  if grep -A4 -F "public function $m()" "$ROOT/data/kangle/nodewww/webftp/$f" | grep -Fq 'ep_session_release_lock();'; then
+    ok "$m 只读 WHM/探测前释放会话锁，避免阻塞同会话并发请求"
+  else
+    bad "$m 读取 WHM/探测期间仍占用文件会话锁"
+  fi
+done
+grep -Fq 'php tests/php/vhost_render_ssl_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_render_ssl_guard_test: PASS=' "$ROOT/tests/php/vhost_render_ssl_guard_test.php" \
+  && ok "本轮新增 vhost_render_ssl_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

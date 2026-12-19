@@ -25,6 +25,8 @@ class Http3Control extends Control
 	 */
 	public function show()
 	{
+		// 支持性探测与访问链读取需等待内核/WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {
@@ -55,7 +57,7 @@ class Http3Control extends Control
 		// 探测/写设置/触发 CDN 同步可能较慢，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$vhost = getRole('vhost');
-		$status = isset($_REQUEST['status']) && intval($_REQUEST['status']) === 1 ? 1 : 0;
+		$status = intval(ep_request_str('status')) === 1 ? 1 : 0;
 
 		if (!apicall('http3', 'supportsHttp3', array(false))) {
 			audit('http3', 'save', $vhost, 'deny', array('reason' => 'kernel_not_support', 'status' => $status));

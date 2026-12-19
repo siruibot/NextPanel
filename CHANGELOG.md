@@ -185,6 +185,49 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：域名/SSI/证书台账脏行防护、SSL 域名边界、改库密输入与只读页会话锁释放：
+  - [domain.ctl.php](data/kangle/nodewww/webftp/vhost/control/domain.ctl.php)：
+    `show()` 在普通站点与 CDN 两个分支跳过非数组脏 `vhostinfo` 行，CDN 回源串对
+    非标量 `value` 归一为空串，避免 PHP 8 对字符串/标量写下标抛 TypeError 与
+    `strval(array)` 告警。
+  - [ssi.ctl.php](data/kangle/nodewww/webftp/vhost/control/ssi.ctl.php)：
+    `show()` 跳过非数组/缺 `name`/非标量或空 `name` 的脏映射行，`id` 非标量归零，
+    避免脏行告警及渲染空规则。
+  - [ssl.ctl.php](data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php)：
+    `domainSslForm()`、`domainSsl()`、`domainSslRewrite()` 入口统一以
+    `ep_cert_filename_valid($domain)` 校验域名（拒绝 `../`、斜杠/空白/控制字符等
+    越界路径字符），并校验 `vhostinfo` 行结构与 `name`/`value` 标量，避免脏行告警。
+  - [certledger.ctl.php](data/kangle/nodewww/webftp/vhost/control/certledger.ctl.php)：
+    `syncLiveCerts()` 跳过非数组/缺 `type`/`value`/`name`/非标量脏行，归一
+    `uid`/`gid`/`doc_root`/`certificate` 标量后再降权读取，避免
+    `strncasecmp/explode` 与 `change_to_user` 收到数组触发异常。
+  - [session.ctl.php](data/kangle/nodewww/webftp/vhost/control/session.ctl.php)：
+    `changeDbPassword()` 校验 `db_type`/`db_name` 为标量且非空，缺失时提示
+    「数据库配置缺失，请联系管理员」；确认 `makeDbProduct` 返回对象且方法存在再调
+    `password()`，避免脏行或非对象返回导致致命调用。
+  - [index.ctl.php](data/kangle/nodewww/webftp/vhost/control/index.ctl.php)：
+    `main()` 为缺失/非标量的 `db_quota`/`db_type`/`port`/`module` 补标量默认值，
+    `strchr` 前转字符串，并对 `node_info['host']` 判数组与标量。
+  - [http3.ctl.php](data/kangle/nodewww/webftp/vhost/control/http3.ctl.php)、
+    [hsts.ctl.php](data/kangle/nodewww/webftp/vhost/control/hsts.ctl.php)：
+    `http3::save()` 改用 `ep_request_str('status')` 解析，数组开关降级为 0；
+    `hsts::requestOpts()` 对 `include_subdomains`/`preload` 数组入参降级为 0。
+  - 只读页并发优化：[protection.ctl.php](data/kangle/nodewww/webftp/vhost/control/protection.ctl.php)
+    `addProtectionTableFrom()`、[speed.ctl.php](data/kangle/nodewww/webftp/vhost/control/speed.ctl.php)
+    `speedFrom()`、[indexfile.ctl.php](data/kangle/nodewww/webftp/vhost/control/indexfile.ctl.php)
+    `indexfileFrom()`、[response.ctl.php](data/kangle/nodewww/webftp/vhost/control/response.ctl.php)
+    `gzipFrom()`、[hsts.ctl.php](data/kangle/nodewww/webftp/vhost/control/hsts.ctl.php)
+    `hstsFrom()`、[http3.ctl.php](data/kangle/nodewww/webftp/vhost/control/http3.ctl.php)
+    `show()` 在 WHM/探测前释放文件会话锁，减少同会话多标签并发阻塞。
+  - 新增 [vhost_render_ssl_guard_test.php](tests/php/vhost_render_ssl_guard_test.php)（20 PASS）：
+    动态覆盖域名页普通/CDN 脏行、SSI 脏映射行、证书台账同步脏行与 uid/gid 归一、
+    改库密标量/非对象数据库产品、HTTP3 数组状态与 HSTS 数组选项，并源级校验 SSL
+    域名边界、首页 user 兜底、改库密守卫与 6 个只读页会话锁释放顺序。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 104 轮 14 项静态断言。
+  - 回归：`make php-test` 95 个单测文件全部通过（新增 20 PASS）、
+    `kangle-test.sh` 1639 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：缓存清理脏域名行/失败语义、跳转配置输入边界与只读页会话锁释放：
   - [cacheclean.ctl.php](data/kangle/nodewww/webftp/vhost/control/cacheclean.ctl.php)：
     `cachecleanFrom()` 跳过非数组/缺 `name`/非标量 `name` 的脏域名行并先转字符串，

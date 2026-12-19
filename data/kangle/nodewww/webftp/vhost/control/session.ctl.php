@@ -287,14 +287,24 @@ class SessionControl extends Control
 			return NULL;
 		}
 
+		/* 脏站点行可能缺 db_type/db_name 或为数组：直接拼进数组下标与数据库
+		 * 密码调用在 PHP 8 会告警/TypeError，先按标量归一并在缺失时拒绝。 */
+		$db_type = isset($user['db_type']) && is_scalar($user['db_type']) ? strval($user['db_type']) : '';
+		$db_name = isset($user['db_name']) && is_scalar($user['db_name']) ? strval($user['db_name']) : '';
+
+		if ($db_type === '' || $db_name === '') {
+			exit('数据库配置缺失，请联系管理员');
+			return NULL;
+		}
+
 		$passwd = filterParam(ep_request_str('passwd', '', null, false));
 		$strlen = strlen($passwd);
 		if ($strlen < 4 || 16 < $strlen) {
 			exit('密码长度不对，长度4-16');
 		}
 
-		$db = apicall('nodes', 'makeDbProduct', array('localhost', $user['db_type']));
-		if ($db && $db->password($user['db_name'], $passwd)) {
+		$db = apicall('nodes', 'makeDbProduct', array('localhost', $db_type));
+		if (is_object($db) && method_exists($db, 'password') && $db->password($db_name, $passwd)) {
 			exit('修改数据库密码成功');
 			return NULL;
 		}

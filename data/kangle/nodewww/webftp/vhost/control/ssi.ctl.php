@@ -50,14 +50,23 @@ class SsiControl extends Control
 		$file_map = array();
 
 		foreach ($maps as $map) {
-			$map_name = (is_array($map) && isset($map['name'])) ? strval($map['name']) : '';
+			/* 脏行跳过：原实现只校验 name，随后仍直接取 $map['id']，
+			 * 非数组行/缺 id 行在 PHP 8 告警，且空名脏行会渲染出空规则。 */
+			$valid = is_array($map) && isset($map['name']) && is_scalar($map['name']) && strval($map['name']) !== '';
+
+			if (!$valid) {
+				continue;
+			}
+
+			$map_name = strval($map['name']);
 			$name = substr($map_name, 2);
+			$map_id = (isset($map['id']) && is_scalar($map['id'])) ? intval($map['id']) : 0;
 
 			if (substr($map_name, 0, 1) == '1') {
-				$file_map[] = array('id' => $map['id'], 'name' => addslashes($name), 'rawname' => $name);
+				$file_map[] = array('id' => $map_id, 'name' => addslashes($name), 'rawname' => $name);
 			}
 			else {
-				$path_map[] = array('id' => $map['id'], 'name' => addslashes($name), 'rawname' => $name);
+				$path_map[] = array('id' => $map_id, 'name' => addslashes($name), 'rawname' => $name);
 			}
 		}
 

@@ -16,6 +16,8 @@ class SpeedControl extends Control
 
 	public function speedFrom()
 	{
+		// 建表/读取限速链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		if (!$this->speedAddTable()) {
 			$this->_tpl->assign('msg', '初始化限速规则表失败，请稍后重试');
 			return $this->_tpl->fetch('msg.html');

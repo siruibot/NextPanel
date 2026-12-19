@@ -244,11 +244,21 @@ class SslControl extends Control
 	{
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$domain = strtolower(trim((isset($_GET['domain']) && is_scalar($_GET['domain'])) ? strval($_GET['domain']) : ''));
+
+		/* 域名会参与 vhostinfo 查询与证书文件名推导：拒绝 ../、斜杠、空白等
+		 * 非法字符，避免脏输入把后续文件操作带出站点目录。 */
+		if ($domain === '' || !ep_cert_filename_valid($domain)) {
+			exit("<script language='javascript'>alert('域名不合法');history.go(-1);</script>");
+		}
+
 		$vhost = getRole('vhost');
 		$info = daocall('vhostinfo', 'getInfo', array($vhost, 0, $domain));
-		if(!$info){
+
+		if (!is_array($info) || empty($info[0]) || !is_array($info[0])
+			|| !isset($info[0]['name'], $info[0]['value']) || !is_scalar($info[0]['name']) || !is_scalar($info[0]['value'])) {
 			exit("<script language='javascript'>alert('域名不存在');history.go(-1);</script>");
 		}
+
 		$info = $info[0];
 		/* 站点已被删除或数据库异常时 getVhost 返回 false，直接下标访问在 PHP 8
 		 * 会告警，且 strpos(null,'s') 会把「读取失败」误报成「账号不支持设置SSL」。
@@ -353,11 +363,19 @@ class SslControl extends Control
 		// 保存后重载引擎并等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$domain = strtolower(trim((isset($_POST['domain']) && is_scalar($_POST['domain'])) ? strval($_POST['domain']) : ''));
+
+		if ($domain === '' || !ep_cert_filename_valid($domain)) {
+			exit("<script language='javascript'>alert('域名不合法');history.go(-1);</script>");
+		}
+
 		$vhost = getRole('vhost');
 		$info = daocall('vhostinfo', 'getInfo', array($vhost, 0, $domain));
-		if(!$info){
+
+		if (!is_array($info) || empty($info[0]) || !is_array($info[0])
+			|| !isset($info[0]['name'], $info[0]['value']) || !is_scalar($info[0]['name']) || !is_scalar($info[0]['value'])) {
 			exit("<script language='javascript'>alert('域名不存在');history.go(-1);</script>");
 		}
+
 		$info = $info[0];
 		$certificate = ep_request_str('certificate', '', null, false);
 		$certificate_key = ep_request_str('certificate_key', '', null, false);
@@ -455,9 +473,15 @@ class SslControl extends Control
 		// 读写访问链需等待引擎返回（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$domain = strtolower(trim((isset($_POST['domain']) && is_scalar($_POST['domain'])) ? strval($_POST['domain']) : ''));
+
+		if ($domain === '' || !ep_cert_filename_valid($domain)) {
+			exit('域名不合法');
+		}
+
 		$vhost = getRole('vhost');
 		$info = daocall('vhostinfo', 'getInfo', array($vhost, 0, $domain));
-		if(!$info){
+
+		if (!is_array($info) || empty($info[0]) || !is_array($info[0])) {
 			exit('域名不存在');
 		}
 		$table_name = '!ssl_rewrite_'.substr(md5($domain),0,6);

@@ -59,9 +59,15 @@ class DomainControl extends Control
 			$id = 0;
 
 			foreach ($list as $domain) {
+				/* 脏行（非数组）直接跳过：$domain['value'] 赋值在 PHP 8 对字符串/标量
+				 * 会抛「Cannot use a scalar value as an array」致命错误。 */
+				if (!is_array($domain)) {
+					continue;
+				}
+
 				$isSsl = 0;
 				$proto = null;
-				$value = isset($domain['value']) ? strval($domain['value']) : '';
+				$value = (isset($domain['value']) && is_scalar($domain['value'])) ? strval($domain['value']) : '';
 
 				if(substr($value, 0, 9) == 'server://'){
 					$npos = strpos($value, 'nodes=');
@@ -113,6 +119,11 @@ class DomainControl extends Control
 			$li = array();
 
 			foreach ($list as $domain) {
+				// 同上：脏 vhostinfo 行非数组时直接写下标会抛 TypeError。
+				if (!is_array($domain)) {
+					continue;
+				}
+
 				$domain['id'] = $id;
 				// 普通站点没有 CDN 的 ssl/proto 字段，模板对两者均有直接取值。
 				$domain['ssl'] = 0;

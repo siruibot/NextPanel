@@ -253,12 +253,15 @@ class CertledgerControl extends Control
 			return;
 		}
 
-		$doc_root = isset($user['doc_root']) ? $user['doc_root'] : '';
+		$doc_root = isset($user['doc_root']) && is_scalar($user['doc_root']) ? strval($user['doc_root']) : '';
+		$certificate = isset($user['certificate']) && is_scalar($user['certificate']) ? strval($user['certificate']) : '';
+		$uid = isset($user['uid']) && is_scalar($user['uid']) ? intval($user['uid']) : 0;
+		$gid = isset($user['gid']) && is_scalar($user['gid']) ? intval($user['gid']) : 0;
 		$found = array();
 
-		if ($doc_root !== '' && !empty($user['certificate'])) {
-			change_to_user($user['uid'], $user['gid']);
-			$pem = apicall('certinfo', 'readFile', array($doc_root, $user['certificate']));
+		if ($doc_root !== '' && $certificate !== '') {
+			change_to_user($uid, $gid);
+			$pem = apicall('certinfo', 'readFile', array($doc_root, $certificate));
 			change_to_super();
 			$info = $pem !== '' ? apicall('certinfo', 'parse', array($pem)) : false;
 
@@ -267,7 +270,7 @@ class CertledgerControl extends Control
 					'domain' => !empty($info['sans']) ? $info['sans'][0] : ($info['subject_cn'] !== '' ? $info['subject_cn'] : $vhost),
 					'info' => $info,
 					'source' => 'vhost',
-					'cert_file' => $user['certificate'],
+					'cert_file' => $certificate,
 				);
 			}
 		}
@@ -276,18 +279,28 @@ class CertledgerControl extends Control
 
 		if ($infos && is_array($infos)) {
 			foreach ($infos as $row) {
+				/* 脏行（非数组/缺键/非法类型）直接跳过：后续 intval/strncasecmp/explode
+				 * 对数组或非标量会告警或抛 TypeError，整页台账同步失败。 */
+				if (!is_array($row) || !isset($row['type'], $row['value'], $row['name'])
+					|| !is_scalar($row['type']) || !is_scalar($row['value']) || !is_scalar($row['name'])) {
+					continue;
+				}
+
+				$row_value = strval($row['value']);
+				$row_name = strval($row['name']);
+
 				// getInfo($vhost, 0) 里 DAO 的 `if ($type)` 对 0 恒假，等于没按 type 过滤，
 				// 这里显式只取 type=0（域名）行（ssl.ctl.php 同款坑，见其单域名证书逻辑）。
-				if (intval($row['type']) != 0 || !isset($row['value']) || !isset($row['name'])) {
+				if (intval($row['type']) != 0 || $row_name === '') {
 					continue;
 				}
 
 				// 单域名证书 value 形如 server://xxx/nodes=...;domain.crt|domain.key
-				if (strncasecmp($row['value'], 'server://', 9) != 0 || strpos($row['value'], ';') === false) {
+				if (strncasecmp($row_value, 'server://', 9) != 0 || strpos($row_value, ';') === false) {
 					continue;
 				}
 
-				$parts = explode(';', $row['value'], 2);
+				$parts = explode(';', $row_value, 2);
 				$files = explode('|', $parts[1], 2);
 
 				if (count($files) != 2 || $files[0] === '') {
@@ -299,14 +312,14 @@ class CertledgerControl extends Control
 					continue;
 				}
 
-				change_to_user($user['uid'], $user['gid']);
+				change_to_user($uid, $gid);
 				$pem = apicall('certinfo', 'readFile', array($doc_root, $files[0]));
 				change_to_super();
-				$info = $pem !== '' ? apicall('certinfo', 'parse', array($pem, $row['name'])) : false;
+				$info = $pem !== '' ? apicall('certinfo', 'parse', array($pem, $row_name)) : false;
 
 				if ($info !== false) {
 					$found[] = array(
-						'domain' => $row['name'],
+						'domain' => $row_name,
 						'info' => $info,
 						'source' => 'domain',
 						'cert_file' => $files[0],

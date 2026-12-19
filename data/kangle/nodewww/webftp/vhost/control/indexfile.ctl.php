@@ -12,6 +12,8 @@ class IndexfileControl extends Control
 
 	public function indexfileFrom()
 	{
+		// list_index 需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$result = $this->indexfileList();
 		$in = daocall('vhostinfo', 'getInfo', array(getRole('vhost'), 2));
 		// getInfo 查询失败返回 false，模板 foreach(false) 在 PHP 8 告警。

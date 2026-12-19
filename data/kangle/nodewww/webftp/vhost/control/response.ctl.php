@@ -11,6 +11,8 @@ class ResponseControl extends control
 
 	public function gzipFrom()
 	{
+		// 访问链能力检查需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {

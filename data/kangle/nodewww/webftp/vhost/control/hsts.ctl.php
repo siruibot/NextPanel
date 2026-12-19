@@ -27,6 +27,8 @@ class HstsControl extends Control
 	 */
 	public function hstsFrom()
 	{
+		// 读取 HSTS 链路与 SSL 端口状态需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 
 		// 域名列表（type=0），与 domain.ctl.php:26 getDomain 同源
@@ -175,10 +177,14 @@ class HstsControl extends Control
 	 */
 	private function requestOpts()
 	{
+		$include_subdomains = isset($_REQUEST['include_subdomains']) && is_scalar($_REQUEST['include_subdomains'])
+			&& !empty($_REQUEST['include_subdomains']) ? 1 : 0;
+		$preload = isset($_REQUEST['preload']) && is_scalar($_REQUEST['preload'])
+			&& !empty($_REQUEST['preload']) ? 1 : 0;
 		$opts = array(
 			'max_age' => ep_request_str('max_age'),
-			'include_subdomains' => !empty($_REQUEST['include_subdomains']) ? 1 : 0,
-			'preload' => !empty($_REQUEST['preload']) ? 1 : 0,
+			'include_subdomains' => $include_subdomains,
+			'preload' => $preload,
 		);
 
 		return $opts;

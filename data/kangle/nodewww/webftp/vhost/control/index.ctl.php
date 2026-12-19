@@ -188,6 +188,15 @@ class IndexControl extends Control
 		 * array('node'=>'localhost') 写回会话，污染后续请求。 */
 		if (is_array($user)) {
 			$user['node'] = 'localhost';
+			/* 历史脏行/精简行可能缺字段或字段为数组：补标量默认值，避免首页
+			 * 直接下标/strchr/字符串拼接产生 PHP 8 告警与 TypeError。 */
+			$defaults = array('db_quota' => 0, 'db_type' => '', 'port' => '', 'module' => '');
+
+			foreach ($defaults as $key => $default) {
+				if (!isset($user[$key]) || !is_scalar($user[$key])) {
+					$user[$key] = $default;
+				}
+			}
 		}
 
 		if (is_array($user) && $user) {
@@ -213,8 +222,8 @@ class IndexControl extends Control
 			$_SESSION['user'][$vhost] = $user;
 			$node_info = apicall('nodes', 'getInfo', array($user['node']));
 
-			if ($node_info) {
-				$this->_tpl->assign('node_host', $node_info['host']);
+			if (is_array($node_info) && isset($node_info['host']) && is_scalar($node_info['host'])) {
+				$this->_tpl->assign('node_host', strval($node_info['host']));
 			}
 
 			$this->_tpl->assign('node', $node_info);
@@ -242,7 +251,7 @@ class IndexControl extends Control
 			$subtempletes = is_array($subtempletes) ? $subtempletes : array();
 			$ssl = 0;
 
-			if (strchr($user['port'], 's')) {
+			if (strchr(strval($user['port']), 's')) {
 				$ssl = 1;
 			}
 
