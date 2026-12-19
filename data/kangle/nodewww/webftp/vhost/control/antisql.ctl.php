@@ -56,6 +56,12 @@ class AntisqlControl extends Control
 
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$param_value = ep_request_str('param_value');
+		/* 空正则/超长或含控制字符的规则不可用：空值在 kangle 中匹配全部参数，
+		 * 超长正则会撑大站点配置并带来匹配开销；value 由内核转义写入属性，
+		 * 这里不禁止引号以保留合法 SQL 注入正则（与既有探针口径一致）。 */
+		if ($param_value === '' || strlen($param_value) > 4096 || preg_match('/[\x00-\x1F\x7F]/', $param_value)) {
+			exit('参数值正则不合法');
+		}
 		$charset = ep_request_str('charset') ?: 'utf-8';
 		// charset 会被真实 kangle 原样写入 mark_param 的单引号 XML 属性；
 		// 只接受标准编码标识符，非法值必须在发起 WHM 写链前拒绝。
@@ -124,20 +130,27 @@ class AntisqlControl extends Control
 		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 		$chain_ok = true;
+		$find_result = $this->access->findChain(BEGIN, SQL_TABLE_NAME);
 
 		switch ($status) {
-		case '1':
-			$arr = array('action' => ACTION, 'name' => SQL_TABLE_NAME);
-			// addChain 失败时原实现仍提示「成功」，防注入规则实际未生效。
-			$chain_ok = $this->access->addChain(BEGIN, $arr);
+		case 1:
+			/* 已挂载时重复开启不再 addChain：追加重复过滤链会扩大站点配置并
+			 * 叠加无意义匹配节点。 */
+			if ($find_result == false) {
+				$arr = array('action' => ACTION, 'name' => SQL_TABLE_NAME);
+				// addChain 失败时原实现仍提示「成功」，防注入规则实际未生效。
+				$chain_ok = $this->access->addChain(BEGIN, $arr);
+			}
 			break;
 
-		case '2':
-			$chain_ok = $this->access->delChainByName(BEGIN, SQL_TABLE_NAME);
+		case 2:
+			if ($find_result != null) {
+				$chain_ok = $this->access->delChainByName(BEGIN, SQL_TABLE_NAME);
+			}
 			break;
 
 		default:
-			break;
+			exit('参数错误');
 		}
 
 		if (!$chain_ok) {

@@ -185,6 +185,33 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：PHP 版本切换 handler 前缀、防注入/防上传开关幂等与 BIND 检测收敛：
+  - [vhost/control/index.ctl.php](data/kangle/nodewww/webftp/vhost/control/index.ctl.php)：
+    旧版 `phpset()` 版本切换入口原写死 `1,cmd:<ver>,*`，切到独立 phpXX-fpm 容器
+    （`server:` handler）会把站点指向不存在的本地 CGI；现通过
+    `modcall('php','php_get_handler_prefix')` 按扩展配置推导前缀并校验 `server:/cmd:`
+    枚举，非法值回落 `cmd:`。
+  - [vhost/control/antisql.ctl.php](data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php)：
+    `antisqlAdd()` 校验 `param_value` 非空、长度 ≤4096 且不含控制字符（空正则会匹配
+    全部参数；保留引号/反斜杠以兼容合法 SQL 注入正则，value 由内核转义）；
+    `antisqlCheckOn()` 先 `findChain` 判定：已挂载重复开启不再追加重复链、未挂载
+    关闭幂等成功、非法 `status` 返回参数错误而非空转报成功。
+  - [vhost/control/antiupload.ctl.php](data/kangle/nodewww/webftp/vhost/control/antiupload.ctl.php)：
+    `antiuploadAdd()`/`check_filename()` 限制后缀列表 ≤255 字节、≤50 项；
+    `antiuploadDel()` 在 WHM 删除前释放文件会话锁（避免阻塞同浏览器请求）；
+    `antiuploadStart()` 非法 `status` 返回参数错误。
+  - [admin/control/bind.ctl.php](data/kangle/nodewww/webftp/admin/control/bind.ctl.php)：
+    构造函数将 `getBindDir()` 非字符串返回值归一为空串，新增 `bindInstalled()` 统一
+    检测 `sbin/named`，避免 false 被拼成相对路径误判安装状态；`init()` 非法 step
+    返回参数错误而非成功。
+  - 新增 [phpswitch_antisql_upload_bind_test.php](tests/php/phpswitch_antisql_upload_bind_test.php)
+    （17 PASS）：动态覆盖旧版 PHP 切换 server:/cmd: 前缀、防注入规则校验与开关
+    幂等/非法状态、防上传后缀限额与开关状态、BIND 空目录降级/安装检测/非法步骤。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 96 轮 5 项静态断言。
+  - 回归：`make php-test` 87 个单测文件全部通过（新增 17 PASS）、
+    `kangle-test.sh` 1592 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：白名单 URL 注入收口、FTP 认证路径边界、过滤导入限额与页面健壮性：
   - [whitelist.api.php](data/kangle/nodewww/webftp/framework/api/whitelist.api.php)：
     `validateIp()`/`validateMeth()`/`validateUrl()` 对数组/null 等非标量直接返回 false

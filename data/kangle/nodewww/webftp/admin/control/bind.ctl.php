@@ -7,7 +7,17 @@ class BindControl extends Control
 	public function __construct()
 	{
 		parent::__construct();
-		$this->bind_dir = apicall('bind', 'getBindDir', array());
+		$bind_dir = apicall('bind', 'getBindDir', array());
+		// getBindDir 失败返回 false：拼成相对路径会误判安装状态并触发类型告警。
+		$this->bind_dir = is_string($bind_dir) ? $bind_dir : '';
+	}
+
+	/**
+	 * BIND 是否已安装到检测到的 bind_dir（目录缺失/返回 false 统一按未安装处理）。
+	 */
+	private function bindInstalled()
+	{
+		return $this->bind_dir !== '' && file_exists($this->bind_dir . 'sbin/named');
 	}
 
 	/**
@@ -24,9 +34,8 @@ class BindControl extends Control
 	public function bindInit()
 	{
 		$this->require_post();
-		$bind_dir = $this->bind_dir;
 
-		if (!file_exists($bind_dir . 'sbin/named')) {
+		if (!$this->bindInstalled()) {
 			exit('bind未安装');
 		}
 
@@ -75,7 +84,7 @@ class BindControl extends Control
 			exit('bind 安装失败：执行超时（超过 1800 秒），请检查网络与软件源');
 		}
 
-		if ($code !== 0 || !file_exists($this->bind_dir . 'sbin/named')) {
+		if ($code !== 0 || !$this->bindInstalled()) {
 			exit('bind 安装失败（退出码 ' . $code . '）：' . trim(implode("\n", array_slice($out, -10))));
 		}
 
@@ -84,10 +93,9 @@ class BindControl extends Control
 
 	public function bindInstallSelect()
 	{
-		$bind_dir = $this->bind_dir;
 		$json['code'] = 400;
 
-		if (file_exists($bind_dir . 'sbin/named')) {
+		if ($this->bindInstalled()) {
 			$json['code'] = 200;
 		}
 
@@ -103,9 +111,8 @@ class BindControl extends Control
 	public function init()
 	{
 		$this->require_post();
-		$bind_dir = $this->bind_dir;
 
-		if (!file_exists($bind_dir . 'sbin/named')) {
+		if (!$this->bindInstalled()) {
 			exit('bind未安装');
 		}
 
@@ -172,7 +179,7 @@ class BindControl extends Control
 			break;
 
 		default:
-			break;
+			exit('参数错误');
 		}
 
 		exit('成功');

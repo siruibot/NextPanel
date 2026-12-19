@@ -82,6 +82,10 @@ class AntiuploadControl extends Control
 			return $this->show_msg('文件名不能为空');
 		}
 
+		if (strlen($filename_str) > 255) {
+			return $this->show_msg('文件名列表过长');
+		}
+
 		if (!$this->check_filename($filename_str)) {
 			return $this->show_msg('文件名写入有误，请重新输入');
 		}
@@ -113,6 +117,8 @@ class AntiuploadControl extends Control
 	public function antiuploadDel()
 	{
 		$this->require_post();
+		// 删除规则需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$id = intval(ep_request_str('id'));
 
 		if ($this->access->delChain(UPLOAD_TABLE_NAME, $id)) {
@@ -168,7 +174,7 @@ class AntiuploadControl extends Control
 			break;
 
 		default:
-			break;
+			exit('参数错误');
 		}
 
 		if (!$chain_ok) {
@@ -181,6 +187,14 @@ class AntiuploadControl extends Control
 
 	private function check_filename($filename_str)
 	{
+		if (!is_string($filename_str) || strlen($filename_str) > 255) {
+			return false;
+		}
+
+		if (count(explode(',', $filename_str)) > 50) {
+			return false;
+		}
+
 		$check_templete = '/^[a-z0-9][,a-z0-9_]+$/';
 		return preg_match($check_templete, $filename_str);
 	}

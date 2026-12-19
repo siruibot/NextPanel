@@ -12846,6 +12846,36 @@ grep -Fq 'php tests/php/ftp_whitelist_import_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 ftp_whitelist_import_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 96 轮：PHP 切换 handler 前缀/防注入开关幂等/防上传限额/BIND 检测 ───────
+R96_IDXCTL="$ROOT/data/kangle/nodewww/webftp/vhost/control/index.ctl.php"
+R96_SQL="$ROOT/data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php"
+R96_UPLOAD="$ROOT/data/kangle/nodewww/webftp/vhost/control/antiupload.ctl.php"
+R96_BIND="$ROOT/data/kangle/nodewww/webftp/admin/control/bind.ctl.php"
+grep -Fq "modcall('php', 'php_get_handler_prefix', array(\$v))" "$R96_IDXCTL" \
+  && grep -Fq "\$arr['value'] = '1,' . \$prefix . \$v . ',*';" "$R96_IDXCTL" \
+  && ! grep -Fq "\$arr['value'] = '1,cmd:' . \$v . ',*';" "$R96_IDXCTL" \
+  && ok "旧版 PHP 切换入口按版本推导 server:/cmd: handler 前缀" \
+  || bad "旧版 index::phpset 仍写死 cmd:，独立 fpm 版本站点会被指向不存在的 CGI"
+grep -Fq "exit('参数值正则不合法')" "$R96_SQL" \
+  && grep -Fq 'findChain(BEGIN, SQL_TABLE_NAME)' "$R96_SQL" \
+  && grep -Fq "if (\$find_result == false) {" "$R96_SQL" \
+  && ok "防注入规则校验空值/超长/控制字符，开关挂载幂等且非法状态报错" \
+  || bad "antisql 仍可写入空/超长正则或重复挂载/非法状态空转报成功"
+grep -Fq "文件名列表过长" "$R96_UPLOAD" \
+  && grep -Fq "count(explode(',', \$filename_str)) > 50" "$R96_UPLOAD" \
+  && grep -A6 'public function antiuploadDel()' "$R96_UPLOAD" | grep -Fq 'ep_session_release_lock();' \
+  && ok "防上传规则限制长度与条目数，删除释放会话锁，非法状态报错" \
+  || bad "antiupload 仍接受超长/无限后缀列表或删除不释放会话锁"
+grep -Fq 'private function bindInstalled()' "$R96_BIND" \
+  && grep -Fq "is_string(\$bind_dir) ? \$bind_dir : ''" "$R96_BIND" \
+  && grep -A100 'public function init()' "$R96_BIND" | grep -Fq "exit('参数错误');" \
+  && ok "BIND 安装检测归一非字符串目录，初始化非法 step 返回参数错误" \
+  || bad "BIND 控制器仍将 false 拼进路径或非法 step 返回成功"
+grep -Fq 'php tests/php/phpswitch_antisql_upload_bind_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP phpswitch_antisql_upload_bind_test: PASS=' "$ROOT/tests/php/phpswitch_antisql_upload_bind_test.php" \
+  && ok "本轮新增 phpswitch_antisql_upload_bind_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

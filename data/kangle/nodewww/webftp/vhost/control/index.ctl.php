@@ -75,7 +75,14 @@ class IndexControl extends Control
 			$v = ep_request_str('v');
 			if(empty($v) || !array_key_exists($v, $versions))exit('参数错误');
 
-			$arr['value'] = '1,cmd:' . $v . ',*';
+			/* 目标版本可能是独立 phpXX-fpm 容器（server: 前缀），写死 cmd:
+			 * 会让站点指到不存在的本地 CGI；与 phpset.ctl / module php_call
+			 * 同口径按扩展配置推导 handler 前缀。 */
+			$prefix = modcall('php', 'php_get_handler_prefix', array($v));
+			if ($prefix !== 'server:' && $prefix !== 'cmd:') {
+				$prefix = 'cmd:';
+			}
+			$arr['value'] = '1,' . $prefix . $v . ',*';
 
 			if (!apicall('vhost', 'updateInfo', array($vhost, '1,php', $arr, 3))) {
 				exit('修改失败');
