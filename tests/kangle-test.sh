@@ -12971,6 +12971,28 @@ grep -Fq 'php tests/php/tplenv_realip_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 tplenv_realip_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 101 轮：acme 域名映射缓存/DB 更新告警与 shell CLI argc 兜底 ──────────
+R101_ACME="$ROOT/data/kangle/bin/apply_all_acme_certs.php"
+R101_SHELL="$ROOT/data/kangle/nodewww/webftp/framework/shell.php"
+grep -Fq 'static $map = null;' "$R101_ACME" \
+  && grep -Fq "if (!is_array(\$d) || !isset(\$d['name']) || !is_scalar(\$d['name']))" "$R101_ACME" \
+  && grep -Fq "if (!is_array(\$v) || empty(\$v['name']) || !is_scalar(\$v['name']))" "$R101_ACME" \
+  && ok "findVhostByDomain 单次构建域名映射并跳过脏站点/域名行" \
+  || bad "acme 部署仍按证书重扫全部站点与 vhostinfo（O(证书×站点) 查询）"
+grep -Fq "\$upd_ok = daocall('vhost', 'updateVhost', array(\$user['name'], \$arr));" "$R101_ACME" \
+  && grep -Fq 'if (!$upd_ok) {' "$R101_ACME" \
+  && grep -Fq '证书已替换但更新 vhost 配置失败' "$R101_ACME" \
+  && ok "acme 部署回读 vhost 更新结果并通知数据库写入失败" \
+  || bad "acme 部署忽略 updateVhost 返回值，数据库写入失败仍静默成功"
+grep -Fq "!isset(\$_SERVER['argc']) || !is_scalar(\$_SERVER['argc']) || intval(\$_SERVER['argc']) < 2" "$R101_SHELL" \
+  && grep -Fq "\$self = isset(\$_SERVER['argv'][0]) && is_scalar(\$_SERVER['argv'][0])" "$R101_SHELL" \
+  && ok "shell CLI 入口对 argc/argv 缺失与非标量做兜底" \
+  || bad "shell CLI 入口仍直接读 argc/argv 产生未定义下标告警"
+grep -Fq 'php tests/php/acme_shell_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP acme_shell_guard_test: PASS=' "$ROOT/tests/php/acme_shell_guard_test.php" \
+  && ok "本轮新增 acme_shell_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

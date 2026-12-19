@@ -185,6 +185,25 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：acme 证书部署低负载缓存/数据库更新告警与 shell CLI 入口参数兜底：
+  - [apply_all_acme_certs.php](data/kangle/bin/apply_all_acme_certs.php)：
+    `findVhostByDomain()` 原来每个证书都重新 `listVhostNotcdn()` 并逐站点查询
+    `vhostinfo`，为 O(证书数 × 站点数) 的数据库查询；改为单次运行内构建一次
+    `domain => vhost` 静态映射复用（list 1 次、每站点 getDomain 1 次），并跳过
+    脏站点/脏域名行与非标量输入，降低批量续期 cron 的数据库负载。
+    `updateVhost()` 返回值不再忽略：证书文件已替换但数据库写入失败时打印 WARN、
+    加入失败通知并按文件已变更继续触发重载，避免静默丢失配置。
+  - [shell.php](data/kangle/nodewww/webftp/framework/shell.php)：
+    CLI 入口对 `$_SERVER['argc']` 缺失/非标量按用法错误处理，`Usage()` 对
+    `argv[0]` 缺失做标量兜底，避免 `register_argc_argv=0` 等环境产生未定义下标告警。
+  - 新增 [acme_shell_guard_test.php](tests/php/acme_shell_guard_test.php)（4 PASS）：
+    动态验证域名映射只构建一次（list 1 次 / 每站点 1 次）且大小写/空白归一、脏行
+    跳过、缺失返回 null；源级验证 updateVhost 失败告警与 shell argc/argv 兜底。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 101 轮 4 项静态断言。
+  - 回归：`make php-test` 92 个单测文件全部通过（新增 4 PASS）、
+    `kangle-test.sh` 1612 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：模板环境设置提示语保留、Tplenv API 标量边界与 RealipAPI header 输入边界：
   - [tplenv.ctl.php](data/kangle/nodewww/webftp/vhost/control/tplenv.ctl.php)：
     `index($msg = '')` 保留 `$this->assign('msg', '')` 消除模板未赋值告警，同时不再

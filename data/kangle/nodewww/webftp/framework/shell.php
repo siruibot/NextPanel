@@ -1,7 +1,9 @@
 <?php
 function Usage()
 {
-	exit('Usage: ' . $_SERVER['argv'][0] . " <sync>\n");
+	$self = isset($_SERVER['argv'][0]) && is_scalar($_SERVER['argv'][0])
+		? strval($_SERVER['argv'][0]) : 'shell.php';
+	exit('Usage: ' . $self . " <sync>\n");
 }
 
 @set_time_limit(0);
@@ -19,7 +21,9 @@ if ($_SERVER['argv'] == null || $_REQUEST != null) {
 	exit('crontab cann\'t run in web model.please run in cli.');
 }
 
-if ($_SERVER['argc'] < 2) {
+/* register_argc_argv=0 的 CLI 环境可能缺失 argc；与上面 argv 判空保持同口径，
+ * 缺失时按用法错误退出而不是触发未定义下标告警。 */
+if (!isset($_SERVER['argc']) || !is_scalar($_SERVER['argc']) || intval($_SERVER['argc']) < 2) {
 	usage();
 }
 

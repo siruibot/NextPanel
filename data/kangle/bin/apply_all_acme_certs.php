@@ -113,22 +113,44 @@ function getDomainFromConf($confFile)
 
 function findVhostByDomain($domain)
 {
-    $domain = strtolower(trim($domain));
-    $vhosts = daocall('vhost', 'listVhostNotcdn', array());
-    if (empty($vhosts) || !is_array($vhosts)) {
-        return null;
-    }
-    foreach ($vhosts as $v) {
-        $domains = daocall('vhostinfo', 'getDomain', array($v['name']));
-        if (is_array($domains)) {
-            foreach ($domains as $d) {
-                if (strtolower($d['name']) === $domain) {
-                    return $v;
+    /* 每个证书都重新遍历全部站点并逐站点查 vhostinfo，是 O(证书数 × 站点数)
+     * 的数据库查询；同一次 cron 运行内站点/绑定域名不会变化，构建一次
+     * domain => vhost 映射后复用，避免大量证书续期时拖慢面板数据库。 */
+    static $map = null;
+
+    if ($map === null) {
+        $map = array();
+        $vhosts = daocall('vhost', 'listVhostNotcdn', array());
+
+        if (is_array($vhosts)) {
+            foreach ($vhosts as $v) {
+                if (!is_array($v) || empty($v['name']) || !is_scalar($v['name'])) {
+                    continue;
+                }
+
+                $domains = daocall('vhostinfo', 'getDomain', array(strval($v['name'])));
+
+                if (!is_array($domains)) {
+                    continue;
+                }
+
+                foreach ($domains as $d) {
+                    if (!is_array($d) || !isset($d['name']) || !is_scalar($d['name'])) {
+                        continue;
+                    }
+
+                    $key = strtolower(trim(strval($d['name'])));
+
+                    if ($key !== '' && !isset($map[$key])) {
+                        $map[$key] = $v;
+                    }
                 }
             }
         }
     }
-    return null;
+
+    $domain = is_scalar($domain) ? strtolower(trim(strval($domain))) : '';
+    return ($domain !== '' && isset($map[$domain])) ? $map[$domain] : null;
 }
 
 function ensureDocRoot($docRoot, $uid, $gid)
@@ -226,7 +248,18 @@ while (($entry = readdir($dh)) !== false) {
         }
         $arr['port'] = implode(',', $parts);
     }
-    daocall('vhost', 'updateVhost', array($user['name'], $arr));
+    /* 证书文件已原子替换成功，但 vhost 记录里的 certificate/certificate_key/port
+     * 更新失败必须显式告警：否则脚本静默继续，数据库仍指向旧配置或未启用 443s，
+     * 站点实际未切到新证书。 */
+    $upd_ok = daocall('vhost', 'updateVhost', array($user['name'], $arr));
+
+    if (!$upd_ok) {
+        echo "[apply_all_acme_certs] WARN: {$domain}: update vhost db failed\n";
+        $notify_failures[] = "{$domain}: 证书已替换但更新 vhost 配置失败";
+        // 文件已变更，保持重载以让已有证书路径的站点生效，同时保留失败通知。
+        $changed = true;
+        continue;
+    }
 
     echo "[apply_all_acme_certs] applied {$domain} -> {$user['name']}\n";
     $changed = true;
