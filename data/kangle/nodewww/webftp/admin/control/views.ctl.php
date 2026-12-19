@@ -26,22 +26,10 @@ class ViewsControl extends Control
 			exit('key 必须是 16-512 位 Base64 字符');
 		}
 
-		$list = daocall('views', 'viewsList', array());
-		$next_id = 1;
-
-		if (is_array($list)) {
-			foreach ($list as $row) {
-				$id = intval(isset($row['id']) ? $row['id'] : 0);
-
-				if ($id >= $next_id) {
-					$next_id = $id + 1;
-				}
-			}
-		}
-
-		$arr = array('id' => $next_id, 'name' => $name, 'desc' => $desc, 'key' => $key);
-
-		if (!daocall('views', 'viewsAdd', array($arr))) {
+		/* 高并发/可靠性：主键由数据库在单条 INSERT ... SELECT 内原子分配。
+		 * 原实现先全表算 MAX(id)+1 再 INSERT OR REPLACE，并发添加同一 id 时
+		 * 后提交者会静默覆盖前者已保存的线路。 */
+		if (!daocall('views', 'viewsAddNext', array(array('name' => $name, 'desc' => $desc, 'key' => $key)))) {
 			exit('添加失败');
 		}
 
@@ -99,7 +87,8 @@ class ViewsControl extends Control
 			break;
 
 		default:
-			break;
+			/* 非法 step 不再默认返回成功：原实现会让同步向导误以为该步完成。 */
+			exit('参数错误');
 		}
 
 		exit('成功');
@@ -116,6 +105,7 @@ class ViewsControl extends Control
 		$page_count = 20;
 		$count = 0;
 		$list = daocall('views', 'viewsPageList', array($page, $page_count, &$count));
+		$list = is_array($list) ? $list : array();
 		$total_page = (int)ceil($count / $page_count);
 
 		if ($total_page < 1) {

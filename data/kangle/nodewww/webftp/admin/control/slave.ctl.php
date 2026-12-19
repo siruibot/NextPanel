@@ -24,9 +24,17 @@ class SlaveControl extends Control
 			exit(json_encode($json));
 		}
 
-		if ($check_result = apicall('dnssync', 'test_dns', array($node))) {
-			$json['code'] = $check_result->getCode();
-			$json['msg'] = (string) $check_result->get('error');
+		/* test_dns 返回 WhmResult|false|null：原实现仅判真值后直接调用
+		 * getCode()，若上游返回非对象会致命 500；false/null 时又只回
+		 * code=400 而无 msg，排障困难。 */
+		$check_result = apicall('dnssync', 'test_dns', array($node));
+
+		if (is_object($check_result) && method_exists($check_result, 'getCode')) {
+			$json['code'] = intval($check_result->getCode());
+			$json['msg'] = method_exists($check_result, 'get') ? (string) $check_result->get('error') : '';
+		}
+		else {
+			$json['msg'] = '主节点连通性检测失败';
 		}
 
 		exit(json_encode($json));
@@ -96,6 +104,7 @@ class SlaveControl extends Control
 
 		$where_arr['server'] = $server;
 		$list = daocall('slaves', 'slavePageList', array($page, $page_count, &$count, $where_arr));
+		$list = is_array($list) ? $list : array();
 		$total_page = (int)ceil($count / $page_count);
 
 		if ($total_page < 1) {

@@ -2243,7 +2243,7 @@ $add = str_replace('exit(', 'ep_probe_exit(', $add);
 define('CACHE_TABLE', '!cache_control');
 /* 修复前的实现没有 filterCacheValue()：探针必须能在旧代码上运行，才能证明
  * 「载荷真的被转发」而不是靠缺少辅助方法报错冒充 RED。 */
-eval('class EpCacheProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} ' . $flt . ' ' . $add . ' }');
+eval('class EpCacheProbe { private $access; public function __construct($access) { $this->access = $access; } public function require_post() {} public function cacheAddTable() { return true; } ' . $flt . ' ' . $add . ' }');
 function run_cache($mode, $value)
 {
     $GLOBALS['whm'] = new EpRecordingWhm();
@@ -3805,8 +3805,9 @@ fi
 # ── DNS 线路：管理端新增表单有对应处理方法 ──────────────
 has data/kangle/nodewww/webftp/admin/control/views.ctl.php 'public function viewsAdd' \
   && ok "views 控制器提供 viewsAdd 处理" || bad "views 新增表单无处理方法"
-has data/kangle/nodewww/webftp/admin/control/views.ctl.php 'next_id' \
-  && ok "viewsAdd 自行分配主键 id" || bad "viewsAdd 未分配 id（NOT NULL 约束会失败）"
+grep -Fq "daocall('views', 'viewsAddNext'" "$ROOT/data/kangle/nodewww/webftp/admin/control/views.ctl.php" \
+  && grep -Fq 'public function viewsAddNext' "$ROOT/data/kangle/nodewww/webftp/framework/dao/views.dao.php" \
+  && ok "viewsAdd 由 DAO 单条 SQL 原子分配主键 id（并发不覆盖）" || bad "viewsAdd 仍未原子分配主键 id"
 
 # ── 用户端健壮性：空列表 / 非法参数不得触发 PHP 8 致命错误 ──
 has data/kangle/nodewww/webftp/vhost/control/domain.ctl.php 'li = array()' \
@@ -12586,6 +12587,58 @@ grep -Fq "\$id = intval(ep_request_str('id'));" "$R89_HCDN" \
 grep -Fq "php tests/php/access_chain_cron_test.php" "$ROOT/Makefile" \
   && grep -Fq "PHP access_chain_cron_test: PASS=" "$ROOT/tests/php/access_chain_cron_test.php" \
   && ok "本轮新增 access_chain_cron_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
+# ── 第 90 轮：缓存属性注入/开启顺序、线路原子新增与证书任务并发领取 ──────
+R90_CACHE="$ROOT/data/kangle/nodewww/webftp/vhost/control/cache.ctl.php"
+R90_SPEED="$ROOT/data/kangle/nodewww/webftp/vhost/control/speed.ctl.php"
+R90_VIEWS="$ROOT/data/kangle/nodewww/webftp/admin/control/views.ctl.php"
+R90_VDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/views.dao.php"
+R90_CERTAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/certtask.api.php"
+R90_CDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/certtask.dao.php"
+R90_SLAVE="$ROOT/data/kangle/nodewww/webftp/admin/control/slave.ctl.php"
+R90_SERVERS="$ROOT/data/kangle/nodewww/webftp/admin/control/servers.ctl.php"
+grep -Fq "preg_match('/^\d{1,9}$/', \$max_age)" "$R90_CACHE" \
+  && grep -Fq "\$static = ep_request_str('static') === '1' ? '1' : '0';" "$R90_CACHE" \
+  && grep -Fq 'return (bool) $this->access->addTable(CACHE_TABLE);' "$R90_CACHE" \
+  && grep -Fq 'if ((string) $table === CACHE_TABLE)' "$R90_CACHE" \
+  && grep -Fq "if (\$status !== 1) {" "$R90_CACHE" \
+  && grep -Fq 'if (!$this->cacheAddDefaultRule(true))' "$R90_CACHE" \
+  && R90_CACHE_ORDER="$(grep -nF 'if (!$this->cacheAddDefaultRule(true))' "$R90_CACHE" | head -1 | cut -d: -f1)" \
+  && R90_CACHE_MOUNT="$(grep -nF 'if (!$this->cacheAddChain())' "$R90_CACHE" | head -1 | cut -d: -f1)" \
+  && [[ -n "$R90_CACHE_ORDER" && -n "$R90_CACHE_MOUNT" && "$R90_CACHE_ORDER" -lt "$R90_CACHE_MOUNT" ]] \
+  && ok "缓存 max_age/static 收口防 XML 属性注入、建表返回严格 bool、开启顺序先规则后挂链" \
+  || bad "缓存仍可注入 XML 属性 / 建表失败恒真 / 先挂空表后写规则"
+grep -Fq "\$min_size = max(0, \$min_size) * 1024;" "$R90_SPEED" \
+  && grep -Fq 'if (!$this->speedAddTable()) {' "$R90_SPEED" \
+  && grep -Fq 'return (bool) $this->access->addTable(TABLENAME);' "$R90_SPEED" \
+  && grep -Fq 'if ($this->access->findChain(BEGIN, TABLENAME) == false) {' "$R90_SPEED" \
+  && grep -Fq "exit('参数错误');" "$R90_SPEED" \
+  && ok "限速负 min_size 归一、建表严格 bool、开启不重复挂链、非法状态报错" \
+  || bad "限速仍写负属性、忽略建表失败或重复/非法状态写链"
+grep -Fq "daocall('views', 'viewsAddNext'" "$R90_VIEWS" \
+  && grep -Fq 'public function viewsAddNext($arr)' "$R90_VDAO" \
+  && grep -Fq 'SELECT ' "$R90_VDAO" \
+  && grep -Fq 'COALESCE(MAX(`id`),0)+1' "$R90_VDAO" \
+  && grep -Fq "exit('参数错误');" "$R90_VIEWS" \
+  && grep -Fq '$list = is_array($list) ? $list : array();' "$R90_VIEWS" \
+  && ok "DNS 线路单条 INSERT SELECT 原子分配 id，同步非法 step 报错并兜底分页数组" \
+  || bad "DNS 线路仍 MAX(id)+1 并发覆盖或非法 step 报成功"
+grep -Fq 'public function claimTask($id, $now = null)' "$R90_CDAO" \
+  && grep -Fq 'AND `next_run`<=' "$R90_CDAO" \
+  && grep -Fq "任务正在执行中，请稍后查看执行日志" "$R90_CERTAPI" \
+  && grep -Fq "重置任务状态失败，请稍后重试" "$R90_CERTAPI" \
+  && ok "证书任务 claimTask 校验 next_run 到期，manualRetry 不抢占运行中任务" \
+  || bad "证书任务并发领取仍可重复推送或 manualRetry 无条件重置状态"
+grep -Fq "is_object(\$check_result) && method_exists(\$check_result, 'getCode')" "$R90_SLAVE" \
+  && grep -Fq "主节点连通性检测失败" "$R90_SLAVE" \
+  && grep -Fq '$list = is_array($list) ? $list : array();' "$R90_SLAVE" \
+  && grep -Fq '$views = is_array($views) ? $views : array();' "$R90_SERVERS" \
+  && ok "从节点检测返回值判空并给出失败提示，从节点/服务器分页列表数组兜底" \
+  || bad "从节点检测仍直接解引用非对象或列表未兜底"
+grep -Fq "php tests/php/cache_views_certtask_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP cache_views_certtask_test: PASS=" "$ROOT/tests/php/cache_views_certtask_test.php" \
+  && ok "本轮新增 cache_views_certtask_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
 printf '\n----------------------------------------------\n'

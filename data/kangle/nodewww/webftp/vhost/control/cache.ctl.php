@@ -140,10 +140,30 @@ class CacheControl extends Control
 			exit('error');
 		}
 
+		/* max_age/static 会作为 mark_cache_control 的 XML 属性值写入 access.xml：
+		 * kangle 对单引号属性值不做转义，允许引号/尖括号即可闭合属性注入其它
+		 * 节点；这里按数字与 0/1 收口（空值回落默认 3600）。 */
 		$max_age = ep_request_str('max_age');
+
+		if ($max_age === '') {
+			$max_age = '3600';
+		}
+
+		if (!preg_match('/^\d{1,9}$/', $max_age)) {
+			exit('缓存时长不合法');
+		}
+
+		$static = ep_request_str('static') === '1' ? '1' : '0';
+
+		/* 表不存在时 addChain 必然失败；直接接口调用（未先打开列表页）也能
+		 * 自建表，避免返回含糊的「失败」或在开启流程里留下无效挂载。 */
+		if (!$this->cacheAddTable()) {
+			exit('增加失败：不能创建缓存规则表');
+		}
+
 		$arr['action'] = 'continue';
 		$modeles['acl_' . $mode] = $acl_mode;
-		$modeles['mark_cache_control'] = array('max_age' => $max_age, 'static' => ep_request_str('static'));
+		$modeles['mark_cache_control'] = array('max_age' => $max_age, 'static' => $static);
 
 		if ($this->access->addChain(CACHE_TABLE, $arr, $modeles)) {
 			apicall('vhost', 'updateVhostSyncseq', array(getRole('vhost')));
@@ -176,7 +196,7 @@ class CacheControl extends Control
 		ep_session_release_lock();
 		$status = intval(ep_request_str('status'));
 
-		if ($status == 2) {
+		if ($status === 2) {
 			// 原实现忽略删链结果直接提示成功：删除失败时缓存链仍挂在 BEGIN 上，
 			// 用户以为已关闭，实际仍在按旧规则缓存响应。
 			if (!$this->access->delChainByName(BEGIN, CACHE_TABLE)) {
@@ -186,19 +206,27 @@ class CacheControl extends Control
 			exit('成功');
 		}
 
+		/* 只接受 1/2：原实现除 2 外一律按开启处理，status=0 或非法值反而会把
+		 * 缓存打开，前端/接口语义完全相反。 */
+		if ($status !== 1) {
+			exit('参数错误');
+		}
+
+		/* 顺序：建表 → 写默认静态规则 → 挂 BEGIN。原实现先挂 BEGIN 再建默认规则，
+		 * 后者失败时站点已挂上空规则表（接口报失败但访问链残留无效引用）。 */
+		if (!$this->cacheAddTable()) {
+			exit('开启失败：不能增加表');
+		}
+
+		if (!$this->cacheAddDefaultRule(true)) {
+			exit('开启失败：默认静态缓存规则写入失败');
+		}
+
 		// addChain 失败（表不存在 / 写配置失败）时原实现仍提示「成功」，
 		// 缓存实际未启用。同步到其它节点的结果不作判据：单机部署下
 		// updateVhostSyncseq 本就会返回 false。
 		if (!$this->cacheAddChain()) {
 			exit('开启失败');
-		}
-
-		/* CDNBEST 的「缓存优先」：开启缓存后会自动缓存静态文件，默认 3600 秒。
-		 * 本仓库原实现只把 !cache_control 挂到 BEGIN，没有规则时内核不会命中
-		 * 任何请求——用户看到「已开启」但静态资源仍全部回源。这里在规则为空时
-		 * 补一条默认静态规则；已有自定义规则则保持原样。 */
-		if (!$this->cacheAddDefaultRule()) {
-			exit('开启失败：默认静态缓存规则写入失败');
 		}
 
 		apicall('vhost', 'updateVhostSyncseq', array(getRole('vhost')));
@@ -238,9 +266,12 @@ class CacheControl extends Control
 	 * 规则为空时写入默认静态缓存规则（CDNBEST 缓存优先：常见静态资源 3600 秒）。
 	 * 已有任意规则时不改动，避免覆盖用户配置。
 	 */
-	private function cacheAddDefaultRule()
+	private function cacheAddDefaultRule($table_ready = false)
 	{
-		$this->cacheAddTable();
+		if (!$table_ready && !$this->cacheAddTable()) {
+			return false;
+		}
+
 		$result = $this->access->listChain(CACHE_TABLE, 1);
 
 		if ($result && count($result->children()) > 0) {
@@ -266,9 +297,10 @@ class CacheControl extends Control
 		$tables = $this->access->listTable();
 		$table_finded = false;
 
-		if ($tables && is_array($tables)) {
+		if (is_array($tables)) {
 			foreach ($tables as $table) {
-				if ($table == CACHE_TABLE) {
+				/* listTable() 返回 SimpleXMLElement 节点，按字符串比对。 */
+				if ((string) $table === CACHE_TABLE) {
 					$table_finded = true;
 					break;
 				}
@@ -276,10 +308,12 @@ class CacheControl extends Control
 		}
 
 		if (!$table_finded) {
-			if (!$this->access->addTable(CACHE_TABLE)) {
-				return $this->show_msg('不能增加表');
-			}
+			/* 严格布尔：原实现失败返回 show_msg 渲染后的 HTML 字符串（恒为真），
+			 * 调用方忽略返回值时误以为建表成功继续写链。 */
+			return (bool) $this->access->addTable(CACHE_TABLE);
 		}
+
+		return true;
 	}
 
 	private function show_msg($msg)

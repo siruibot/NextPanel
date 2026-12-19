@@ -16,7 +16,11 @@ class SpeedControl extends Control
 
 	public function speedFrom()
 	{
-		$this->speedAddTable();
+		if (!$this->speedAddTable()) {
+			$this->_tpl->assign('msg', '初始化限速规则表失败，请稍后重试');
+			return $this->_tpl->fetch('msg.html');
+		}
+
 		$result = $this->access->listChain(TABLENAME);
 		/* 无规则（$result 为 false/空）时模板仍会 foreach $sp，未初始化即是
 		 * PHP 8 未定义变量告警；统一初始化并始终赋值。 */
@@ -97,7 +101,8 @@ class SpeedControl extends Control
 				$min_size = 0;
 			}
 
-			$min_size *= 1024;
+			/* 负 min_size 会作为 XML 属性原样写入 access.xml，归一到 0。 */
+			$min_size = max(0, $min_size) * 1024;
 			$models['mark_speed_limit'] = array('min_size' => $min_size, 'limit' => $limit);
 			break;
 
@@ -122,6 +127,11 @@ class SpeedControl extends Control
 		}
 
 		$arr['action'] = 'continue';
+
+		// 表不存在时 addChain 必然失败；提前建表并给出准确错误。
+		if (!$this->speedAddTable()) {
+			exit('添加失败：不能创建限速规则表');
+		}
 
 		if ($this->access->addChain(TABLENAME, $arr, $models)) {
 			apicall('vhost', 'updateVhostSyncseq', array(getRole('vhost')));
@@ -156,9 +166,17 @@ class SpeedControl extends Control
 
 		switch ($status) {
 		case '1':
-			$arr = array('action' => ACTION, 'name' => TABLENAME);
-			// addChain 失败时原实现仍提示「成功」，限速实际未启用。
-			$chain_ok = $this->access->addChain(BEGIN, $arr);
+			if (!$this->speedAddTable()) {
+				exit('设置失败：不能增加表');
+			}
+
+			/* 已挂载时不重复 addChain：原实现重复点击「开启」会向 BEGIN
+			 * 追加同名链，导致 access.xml 膨胀与规则重复匹配。 */
+			if ($this->access->findChain(BEGIN, TABLENAME) == false) {
+				$arr = array('action' => ACTION, 'name' => TABLENAME);
+				// addChain 失败时原实现仍提示「成功」，限速实际未启用。
+				$chain_ok = $this->access->addChain(BEGIN, $arr);
+			}
 			break;
 
 		case '2':
@@ -166,7 +184,8 @@ class SpeedControl extends Control
 			break;
 
 		default:
-			break;
+			/* 非法状态不再默认返回成功（原实现落在 default 后仍报成功）。 */
+			exit('参数错误');
 		}
 
 		if (!$chain_ok) {
@@ -182,18 +201,21 @@ class SpeedControl extends Control
 		$tables = $this->access->listTable();
 		$table_finded = false;
 
-		foreach ($tables as $table) {
-			if ($table == TABLENAME) {
-				$table_finded = true;
-				break;
+		if (is_array($tables)) {
+			foreach ($tables as $table) {
+				/* listTable() 返回 SimpleXMLElement 节点，按字符串比对。 */
+				if ((string) $table === TABLENAME) {
+					$table_finded = true;
+					break;
+				}
 			}
 		}
 
 		if (!$table_finded) {
-			if (!$this->access->addTable(TABLENAME)) {
-				exit('不能增加表');
-			}
+			return (bool) $this->access->addTable(TABLENAME);
 		}
+
+		return true;
 	}
 }
 

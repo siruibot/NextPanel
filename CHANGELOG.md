@@ -185,6 +185,45 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：缓存属性注入与开启顺序、DNS 线路原子新增与证书任务并发领取：
+  - [cache.ctl.php](data/kangle/nodewww/webftp/vhost/control/cache.ctl.php)：
+    `cacheAdd()` 对 `max_age`（空值默认 3600，仅允许 1-9 位数字）与 `static`
+    （归一 0/1）收口——二者作为 `mark_cache_control` 的 XML 属性写入 access.xml，
+    原实现允许引号/尖括号闭合属性注入其它节点；写链前先确保 `!cache_control` 表
+    存在（`cacheAddTable()` 改返回严格 bool 并按字符串比对 SimpleXMLElement 表名，
+    原失败返回 HTML 字符串恒真）；`cacheCheckOn()` 只接受 `status=1/2`（原实现除 2
+    外一律按开启处理，非法值反而打开缓存），并按「建表 → 写默认静态规则 → 挂
+    BEGIN」顺序执行，默认规则失败时不再残留指向空表的无效挂载。
+  - [speed.ctl.php](data/kangle/nodewww/webftp/vhost/control/speed.ctl.php)：
+    `speedAddTable()` 改严格 bool/字符串比对，`speedAdd()`/`speedCheckOn()` 写链
+    前确保表存在；`speedCheckOn()` 开启前检查 `findChain` 避免重复追加同名挂载链、
+    非法 `status` 不再默认返回成功；`min_size` 负数归一到 0，避免负 XML 属性。
+  - [views.dao.php](data/kangle/nodewww/webftp/framework/dao/views.dao.php) /
+    [views.ctl.php](data/kangle/nodewww/webftp/admin/control/views.ctl.php)：
+    新增 `viewsAddNext()` 用单条 `INSERT ... SELECT COALESCE(MAX(id),0)+1` 原子
+    分配主键（原控制器先全表取 MAX(id)+1 再 `INSERT OR REPLACE`，并发添加同 id 时
+    后提交者静默覆盖前者已保存线路），字段值经 `daddslashes` 转义、名称冲突返回
+    false；`viewsSync()` 非法 `step` 返回 `参数错误`（原实现默认报成功），
+    `viewsPageList()` 对 false 查询结果兜底数组。
+  - [certtask.dao.php](data/kangle/nodewww/webftp/framework/dao/certtask.dao.php) /
+    [certtask.api.php](data/kangle/nodewww/webftp/framework/api/certtask.api.php)：
+    `claimTask()` 增加 `next_run <= now` 到期条件（原两个 cron 同时拿到同一到期列表
+    时，后者可在前者失败退避后立刻再次领取，造成同一轮重复推送并覆盖 retry 次数）；
+    `manualRetry()` 拒绝接管仍在执行中的 running 任务（卡死超过阈值仍可接管），并
+    检查状态重置写入结果。
+  - [slave.ctl.php](data/kangle/nodewww/webftp/admin/control/slave.ctl.php) /
+    [servers.ctl.php](data/kangle/nodewww/webftp/admin/control/servers.ctl.php)：
+    `checkSlave()` 对 `test_dns` 返回值做对象/方法判断并补充失败 msg（原非对象会致命，
+    false/null 无提示）；`slavePageList()`/`tools()` 对空查询结果兜底数组。
+  - 新增 [cache_views_certtask_test.php](tests/php/cache_views_certtask_test.php)
+    （25 PASS）：动态验证缓存属性校验/建表 bool/开启顺序/非法状态、views 原子 SQL
+    与转义、certtask claimTask 到期条件与 manualRetry running 互斥/失败反馈。
+  - 同步更新并扩展 [kangle-test.sh](tests/kangle-test.sh) 第 90 轮 6 项静态断言
+    （同时更新 viewsAdd 旧断言为 DAO 原子分配口径）。
+  - 回归：`make php-test` 81 个单测文件全部通过（新增 25 PASS）、
+    `kangle-test.sh` 1557 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：访问链建表失败处理、地区预设批量建表与定时任务/SSL 边界：
   - [protection.ctl.php](data/kangle/nodewww/webftp/vhost/control/protection.ctl.php)：
     `addProtectionTable()` 改为按字符串分别判断 `BEGIN` 与 `!deny_referer` 是否

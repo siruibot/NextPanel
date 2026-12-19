@@ -202,15 +202,21 @@ class CerttaskDAO extends DAO
 	/**
 	 * 领取任务：pending/failed → running 的原子抢锁
 	 *
-	 * 用「带状态条件的 UPDATE + 影响行数」做锁，避免 Web 端「立即执行」与
-	 * cron 同时处理同一行。
+	 * 用「带状态条件 + next_run 到期条件」的 UPDATE + 影响行数做锁：
+	 *   - 两个 cron 同时 getDue() 拿到同一行时只有一个能领取成功；
+	 *   - 先领取者失败后把 next_run 推后（指数退避），后到者因 next_run 已超期
+	 *     条件不再满足而领取失败，不会在同一轮重复推送/覆盖 retry 次数。
 	 *
+	 * @param int      $id
+	 * @param int|null $now 到期判定时间（null = 当前时间）
 	 * @return bool 抢到返回 true
 	 */
-	public function claimTask($id)
+	public function claimTask($id, $now = null)
 	{
+		$now = $now === null ? time() : intval($now);
 		$sql = 'UPDATE ' . $this->_TABLE . ' SET `status`=\'running\',`mtime`=' . time() .
-			' WHERE `id`=' . intval($id) . ' AND `status` IN (\'pending\',\'failed\')';
+			' WHERE `id`=' . intval($id) . ' AND `status` IN (\'pending\',\'failed\')'
+			. ' AND `next_run`<=' . $now;
 
 		try {
 			$ret = $this->executex($sql);

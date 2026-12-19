@@ -20,6 +20,40 @@ class ViewsDAO extends DAO
 		return $this->insert($arr, 'replace');
 	}
 
+	/**
+	 * 原子分配主键并新增线路（高并发安全）。
+	 *
+	 * 控制器原实现先读取全部线路算出 MAX(id)+1，再调用 INSERT OR REPLACE：
+	 * 两个管理员并发添加时会算出同一个 next_id，后提交者把先提交者的线路
+	 * 静默覆盖（线路数据丢失）。这里改为单条 INSERT ... SELECT，由数据库在
+	 * 写锁内计算下一个 id；name 唯一冲突时返回 false 而非覆盖。
+	 *
+	 * @param array $arr 至少包含 name，可选 desc/key
+	 * @return bool
+	 */
+	public function viewsAddNext($arr)
+	{
+		if (!is_array($arr)) {
+			return false;
+		}
+
+		$name = isset($arr['name']) && is_scalar($arr['name']) ? strval($arr['name']) : '';
+		$desc = isset($arr['desc']) && is_scalar($arr['desc']) ? strval($arr['desc']) : '';
+		$key = isset($arr['key']) && is_scalar($arr['key']) ? strval($arr['key']) : '';
+
+		if ($name === '') {
+			return false;
+		}
+
+		$sql = 'INSERT INTO ' . $this->_TABLE . ' (`id`,`name`,`desc`,`key`) SELECT '
+			. 'COALESCE(MAX(`id`),0)+1,'
+			. '\'' . $this->daddslashes($name) . '\','
+			. '\'' . $this->daddslashes($desc) . '\','
+			. '\'' . $this->daddslashes($key) . '\' FROM ' . $this->_TABLE;
+
+		return $this->executex($sql) !== false;
+	}
+
 	public function viewsDel($name = null)
 	{
 		$where = null;

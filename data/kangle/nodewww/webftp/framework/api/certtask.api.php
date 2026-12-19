@@ -264,10 +264,24 @@ class CerttaskAPI extends API
 			return $ret;
 		}
 
-		daocall('certtask', 'updateTask', array($id, array(
+		/* 正在执行中的任务不能被手动重试抢走：原实现无条件把状态改回
+		 * pending，随后 claimTask 会与正在推送的 cron/另一请求并发处理同一
+		 * 任务，产生重复推送与状态互相覆盖。卡死超过阈值（mtime 过旧）时
+		 * 仍允许接管，与 runOnce 的 reclaimStuckRunning 口径一致。 */
+		if (isset($task['status']) && $task['status'] === 'running'
+			&& (time() - intval($task['mtime'])) < self::STUCK_SECONDS) {
+			$ret['msg'] = '任务正在执行中，请稍后查看执行日志';
+			return $ret;
+		}
+
+		if (daocall('certtask', 'updateTask', array($id, array(
 			'status' => 'pending', 'retry' => 0, 'next_run' => time(),
 			'error' => '', 'mtime' => time(),
-		)));
+		))) === false) {
+			$ret['msg'] = '重置任务状态失败，请稍后重试';
+			return $ret;
+		}
+
 		daocall('certtask', 'addLog', array($id, 'info', 'manual retry requested by admin'));
 
 		// 就地执行一次，管理员立刻看到结果

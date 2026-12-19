@@ -55,6 +55,8 @@ class ServersControl extends Control
 		$this->assign('server', $server);
 		$this->assign('domain', $domain);
 		$views = daocall('views', 'viewsList', array());
+		// DAO 失败返回 false，模板 foreach(false) 在 PHP 8 告警且下拉为空。
+		$views = is_array($views) ? $views : array();
 		$slaves = daocall('slaves', 'slavesGet', array(
 	array('server' => $server)
 	));
