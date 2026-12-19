@@ -12441,6 +12441,41 @@ grep -Fq "php tests/php/dnsacme_lowload_guard_test.php" "$ROOT/Makefile" \
   && ok "本轮新增 dnsacme_lowload_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 87 轮：DNS zone 单查询/记录校验与节点配置归一 ───────────────────
+R87_BIND="$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php"
+R87_DNSCTL="$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php"
+R87_DOMAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/domain.api.php"
+R87_NODES="$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php"
+grep -Fq 'daocall("records", "recordList", array(array("domain" => $domain)))' "$R87_BIND" \
+  && ! grep -Fq 'recordListByDomain' "$R87_BIND" \
+  && ok "bind getDomainZones 合并为单次 recordList 查询（每次记录变更少 1 次 SQL）" \
+  || bad "bind getDomainZones 仍执行两次 recordListByDomain 查询"
+grep -Fq '解析记录格式非法' "$R87_BIND" \
+  && grep -Fq "preg_match('/^[A-Z0-9]{1,16}$/', \$z_type)" "$R87_BIND" \
+  && grep -Fq 'strripos(trim($o), "running") !== false' "$R87_BIND" \
+  && grep -Fq 'stripos($o, "secret") !== false' "$R87_BIND" \
+  && ok "bind zone 记录边界校验 + checkBind/getBindSkey 真值比较修正" \
+  || bad "bind 仍直接把历史脏记录拼进 zone 或 stripos 位置 0 误判"
+grep -Fq "\$remote = isset(\$_SERVER['REMOTE_ADDR']) && is_string(\$_SERVER['REMOTE_ADDR'])" "$R87_DNSCTL" \
+  && grep -Fq "writeDomainConfig', array(\$remote, \$domains)" "$R87_DNSCTL" \
+  && ! grep -Fq "writeDomainConfig', array(\$_SERVER['REMOTE_ADDR'], \$domains)" "$R87_DNSCTL" \
+  && ok "sync_record 缺失 REMOTE_ADDR 返回 400，不再降级为主节点配置生成" \
+  || bad "sync_record 仍把空 REMOTE_ADDR 归一为 null 走主配置分支"
+grep -Fq "if (strpos(\$name, '..') !== false) {" "$R87_DOMAPI" \
+  && ok "DomainAPI::validDomainName 与 bind 对齐拒绝 .. 段" \
+  || bad "DomainAPI 仍允许 .. 域名先写库后被 bind 拒绝"
+grep -Fq "preg_match('/^[A-Za-z0-9_.\\-]{1,64}$/', \$name)" "$R87_NODES" \
+  && grep -Fq "(\$ep_port > 0 && \$ep_port <= 65535) ? strval(\$ep_port) : '3312'" "$R87_NODES" \
+  && grep -Fq "(\$port > 0 && \$port <= 65535) ? strval(\$port) : '3311'" "$R87_NODES" \
+  && grep -Fq "(\$db_port > 0 && \$db_port <= 65535) ? strval(\$db_port) : '3306'" "$R87_NODES" \
+  && grep -Fq "(\$sqlsrv_port > 0 && \$sqlsrv_port <= 65535) ? strval(\$sqlsrv_port) : '1433'" "$R87_NODES" \
+  && ok "节点编辑校验节点名白名单并强制 4 个端口归一（非法回退默认）" \
+  || bad "节点编辑仍接受任意节点名/非数字端口写入 node_cfg"
+grep -Fq "php tests/php/dns_bind_guard_test.php" "$ROOT/Makefile" \
+  && grep -Fq "PHP dns_bind_guard_test: PASS=" "$ROOT/tests/php/dns_bind_guard_test.php" \
+  && ok "本轮新增 dns_bind_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

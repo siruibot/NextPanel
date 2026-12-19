@@ -126,7 +126,7 @@ function daocall($mod, $func, $args = array())
 	if ($mod === 'domains' && $func === 'getDomain') {
 		return $GLOBALS['bp_domain_info'];
 	}
-	if ($mod === 'records' && $func === 'recordListByDomain') {
+	if ($mod === 'records' && ($func === 'recordListByDomain' || $func === 'recordList')) {
 		return $GLOBALS['bp_records'];
 	}
 	if ($mod === 'servers' && $func === 'serverGet') {

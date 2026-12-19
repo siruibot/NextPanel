@@ -185,6 +185,44 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：DNS zone 发布单查询、记录边界校验与节点配置归一：
+  - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)：
+    `getDomainZones()` 原用 `recordListByDomain($domain, false)` +
+    `recordListByDomain($domain, true)` 两次 SQL 取回同一域名的非 any/any 记录，
+    而每次记录增删/域名变更都会经 `writeZoneFile()` 调用本方法；现合并为一次
+    `records.recordList` 查询后在 PHP 侧按 view 分组（先非 any 行、后 any 行补充，
+    自定义 view 同名记录仍不被 any 覆盖），每次发布少 1 次查询并消除两次查询间
+    并发写入的快照不一致；`domainWriteConf()` 输出每条记录前按
+    `RecordAPI::normalizeRecord()` 同口径再校验（name 拒绝控制字符/空白/引号/
+    反斜杠/分号/斜杠，type 仅 `[A-Z0-9]{1,16}`，value 拒绝控制字符，ttl 非负），
+    历史脏数据/备份恢复/直接写库绕过 API 校验时整份 zone 拒绝发布并给出明确错误
+    （不静默丢弃记录，也不让换行注入额外记录或 zone 指令）；`checkBind()` 的
+    `strripos(..., "running")` 与 `getBindSkey()` 的 `stripos(..., "secret")` 改为
+    `!== false`，命中位置 0 时不再误判失败。
+  - [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)：
+    `sync_record()` 原先直接把 `$_SERVER['REMOTE_ADDR']` 传给
+    `bind.writeDomainConfig()`：缺失/非字符串时归一为 `null`，会把从节点同步
+    降级成按主节点配置生成。现缺失/空白直接 `whm_return(400)`。
+  - [domain.api.php](data/kangle/nodewww/webftp/framework/api/domain.api.php)：
+    `validDomainName()` 与 `BindAPI::validDomain()` 对齐拒绝 `..` 段，避免
+    「先写库后被 bind 拒绝再回滚」的无效写入与并发可见窗口。
+  - [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)：
+    `edit()` 节点名限制为 `[A-Za-z0-9_.-]{1,64}`（会作为 `node_cfg` PHP 数组键
+    与跳转 URL 参数，原仅剔除控制字符）；`ep_port`/`port`/`db_port`/`sqlsrv_port`
+    统一 intval 并限定 1-65535，非法回退默认 3312/3311/3306/1433，杜绝非数字
+    端口写入 node_cfg 破坏后续连接 URL。
+  - 新增 [dns_bind_guard_test.php](tests/php/dns_bind_guard_test.php)（18 PASS）：
+    动态验证 `getDomainZones` 仅 1 次 `recordList`/0 次 `recordListByDomain` 且
+    分组语义保持、`domainWriteConf` 对 7 类恶意记录（换行注入/空格/type 夹带/
+    value 控制字符/负 ttl/数组字段/空 type）全部拒绝且不落盘、合法 A/MX/TXT
+    记录通过校验并写出无临时文件残留、`DomainAPI::validDomainName` 的 `..` 边界。
+  - 同步修正旧夹具 [dns_empty_publish_test.php](tests/php/dns_empty_publish_test.php)
+    的 `recordList` 桩；扩展 [kangle-test.sh](tests/kangle-test.sh) 第 87 轮 6 项
+    静态断言。
+  - 回归：`make php-test` 78 个单测文件全部通过（新增 18 PASS）、
+    `kangle-test.sh` 1536 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：DNS/ACME 能力层低负载快路径、主密钥与日志健壮性加固：
   - [dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)：
     `ensureTables()` 原来每次调用都无条件执行 2 条 `CREATE TABLE IF NOT EXISTS`

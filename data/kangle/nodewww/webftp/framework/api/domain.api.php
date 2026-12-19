@@ -67,6 +67,12 @@ class DomainAPI extends API
 			return false;
 		}
 
+		/* 与 BindAPI::validDomain() 对齐：`..` 会让 zone 目录/文件名异常。
+		 * 提前在 API 层拒绝，避免「先写库后被 bind 拒绝再回滚」的无效写入窗口。 */
+		if (strpos($name, '..') !== false) {
+			return false;
+		}
+
 		return $name;
 	}
 

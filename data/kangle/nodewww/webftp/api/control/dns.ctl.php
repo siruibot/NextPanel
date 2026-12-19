@@ -22,7 +22,16 @@ class DnsControl extends Control
 			whm_return(400);
 		}
 
-		if (!apicall('bind', 'writeDomainConfig', array($_SERVER['REMOTE_ADDR'], $domains))) {
+		/* 主节点地址是 named.conf 的 server 指令来源：缺失/非字符串时不能在
+		 * writeDomainConfig 中归一为 null（会把从节点降级按主节点配置生成）。 */
+		$remote = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
+			? trim($_SERVER['REMOTE_ADDR']) : '';
+
+		if ($remote === '') {
+			whm_return(400);
+		}
+
+		if (!apicall('bind', 'writeDomainConfig', array($remote, $domains))) {
 			whm_return(500);
 		}
 

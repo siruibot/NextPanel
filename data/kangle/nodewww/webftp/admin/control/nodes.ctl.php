@@ -273,6 +273,13 @@ class NodesControl extends Control
 			exit();
 		}
 
+		/* 节点名会作为 node_cfg PHP 数组键写入配置并拼进跳转 URL：只允许与节点
+		 * 配置文件同口径的安全字符，避免引号/空格/&/< 等污染配置或截断 Location。 */
+		if (!preg_match('/^[A-Za-z0-9_.\-]{1,64}$/', $name)) {
+			header('Location:?c=nodes&a=editForm&e=name');
+			exit();
+		}
+
 		/* dev 会进入 kangle XML 属性、linxftp.conf 与 db_config.php 生成的
 		 * SQL：只允许路径安全字符并拒绝 `..`，防止引号/换行/尖括号注入配置。 */
 		$dev = ep_node_dev_normalize(ep_request_str('dev'));
@@ -355,9 +362,13 @@ class NodesControl extends Control
 
 		$GLOBALS['node_cfg'][$name]['db_user'] = $db_user;
 		$GLOBALS['node_cfg'][$name]['dev'] = $dev;
-		$GLOBALS['node_cfg'][$name]['ep_port'] = ep_request_str('ep_port') ?: '3312';
-		$GLOBALS['node_cfg'][$name]['port'] = ep_request_str('port') ?: '3311';
-		$GLOBALS['node_cfg'][$name]['db_port'] = ep_request_str('db_port') ?: '3306';
+		/* 端口会拼进 WHM/DB 连接 URL 并写入 node_cfg：强制 1-65535 数字，非法回退默认。 */
+		$ep_port = intval(ep_request_str('ep_port'));
+		$GLOBALS['node_cfg'][$name]['ep_port'] = ($ep_port > 0 && $ep_port <= 65535) ? strval($ep_port) : '3312';
+		$port = intval(ep_request_str('port'));
+		$GLOBALS['node_cfg'][$name]['port'] = ($port > 0 && $port <= 65535) ? strval($port) : '3311';
+		$db_port = intval(ep_request_str('db_port'));
+		$GLOBALS['node_cfg'][$name]['db_port'] = ($db_port > 0 && $db_port <= 65535) ? strval($db_port) : '3306';
 		$GLOBALS['node_cfg'][$name]['db_host'] = $db_host ?: 'localhost';
 		$db_result = apicall('utils', 'fixPriv', array($db_host, $db_user, $GLOBALS['node_cfg'][$name]['db_passwd'], $db_passwd));
 
@@ -377,7 +388,8 @@ class NodesControl extends Control
 
 		$GLOBALS['node_cfg'][$name]['sqlsrv_user'] = ep_request_str('sqlsrv_user');
 		$GLOBALS['node_cfg'][$name]['sqlsrv_passwd'] = ep_request_str('sqlsrv_passwd', '', null, false);
-		$GLOBALS['node_cfg'][$name]['sqlsrv_port'] = ep_request_str('sqlsrv_port') ?: '1433';
+		$sqlsrv_port = intval(ep_request_str('sqlsrv_port'));
+		$GLOBALS['node_cfg'][$name]['sqlsrv_port'] = ($sqlsrv_port > 0 && $sqlsrv_port <= 65535) ? strval($sqlsrv_port) : '1433';
 		$result = apicall('utils', 'writeConfig', array($GLOBALS['node_cfg'], 'name', 'node', $GLOBALS['safe_dir']));
 
 		if (!$result) {

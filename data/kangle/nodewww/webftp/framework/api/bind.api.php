@@ -52,7 +52,7 @@ class BindAPI extends API
 				return false;
 			}
 			foreach ($out as $o) {
-				if (strripos(trim($o), "running")) {
+				if (strripos(trim($o), "running") !== false) {
 					return true;
 				}
 			}
@@ -382,12 +382,41 @@ class BindAPI extends API
 		}
 		if (0 < count($zone)) {
 			foreach ($zone as $zon) {
+				if (!is_array($zon)) {
+					continue;
+				}
+
 				foreach ($zon as $z) {
-					$str .= $z["name"] . "\t" . $z["ttl"] . "\t" . $z["type"];
-					if ($z["type"] == "MX") {
-						$str .= "\t" . $z["prio"];
+					if (!is_array($z)) {
+						continue;
 					}
-					$str .= "\t" . $z["value"] . "\n";
+
+					/* 记录会原样拼进 zone 文件。正常写入经 RecordAPI::normalizeRecord()
+					 * 校验，但历史脏数据/备份恢复/直接写库可能绕过：换行或控制字符能注入
+					 * 额外记录/zone 指令，空白/引号/分号/斜杠会破坏 zone 语法。此处按同
+					 * 口径再校验，命中非法记录整份 zone 拒绝发布（不静默丢弃记录）。 */
+					$z_name = isset($z["name"]) && is_scalar($z["name"]) ? trim(strval($z["name"])) : "";
+					$z_type = isset($z["type"]) && is_scalar($z["type"]) ? strtoupper(trim(strval($z["type"]))) : "";
+					$z_value = isset($z["value"]) && is_scalar($z["value"]) ? strval($z["value"]) : "";
+					$z_ttl = isset($z["ttl"]) && is_scalar($z["ttl"]) ? intval($z["ttl"]) : 3600;
+
+					if ($z_name === "" || strlen($z_name) > 253
+						|| preg_match('/[\s\x00-\x1F\x7F"\'\\\\\/;]/', $z_name)
+						|| $z_type === "" || !preg_match('/^[A-Z0-9]{1,16}$/', $z_type)
+						|| preg_match('/[\x00-\x1F\x7F]/', $z_value)
+						|| $z_ttl < 0) {
+						$this->setErrorMsg("解析记录格式非法:" . $domain);
+						return false;
+					}
+
+					$str .= $z_name . "\t" . $z_ttl . "\t" . $z_type;
+
+					if ($z_type == "MX") {
+						$prio = isset($z["prio"]) && is_scalar($z["prio"]) ? intval($z["prio"]) : 0;
+						$str .= "\t" . $prio;
+					}
+
+					$str .= "\t" . $z_value . "\n";
 				}
 			}
 		}
@@ -675,24 +704,45 @@ class BindAPI extends API
 	private function getDomainZones($domain)
 	{
 		$zones = array("any" => array());
-		$records = daocall("records", "recordListByDomain", array($domain, false));
+		/* 低负载：原实现用 view!='any' 与 view='any' 两次 SQL 取回同一域名的记录，
+		 * 而每次记录增删/域名变更都会经 writeZoneFile() 调用本方法。这里合并为一次
+		 * recordList 查询再按 view 分组，结果顺序与原两段查询一致（先非 any 行、
+		 * 后 any 行），同时消除两次查询之间并发写入造成的快照不一致。 */
+		$records = daocall("records", "recordList", array(array("domain" => $domain)));
+
 		if (!is_array($records)) {
 			return false;
 		}
+
+		$other = array();
+		$any_rows = array();
+
 		foreach ($records as $re) {
+			if (!is_array($re) || !isset($re["view"], $re["name"])) {
+				continue;
+			}
+
+			if (strval($re["view"]) === "any") {
+				$any_rows[] = $re;
+			}
+			else {
+				$other[] = $re;
+			}
+		}
+
+		foreach ($other as $re) {
 			$zones[$re["view"]][$re["name"]][] = $re;
 		}
-		$records = daocall("records", "recordListByDomain", array($domain, true));
-		if (!is_array($records)) {
-			return false;
-		}
-		foreach ($records as $re) {
+
+		foreach ($any_rows as $re) {
 			foreach ($zones as $view => &$v) {
 				if ($view == "any" || empty($v[$re["name"]])) {
 					$v[$re["name"]][] = $re;
 				}
 			}
+			unset($v);
 		}
+
 		return $zones;
 	}
 	/**
@@ -935,7 +985,7 @@ class BindAPI extends API
 			return false;
 		}
 		foreach ($out as $o) {
-			if (stripos($o, "secret")) {
+			if (stripos($o, "secret") !== false) {
 				return $o;
 			}
 		}
