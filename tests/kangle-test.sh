@@ -13297,6 +13297,31 @@ grep -Fq 'php tests/php/vhost_geoip_anticc_cdn_guard_test.php' "$ROOT/Makefile" 
   && ok "本轮新增 vhost_geoip_anticc_cdn_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 111 轮：伪静态目录 id、文件分片数组与 ACME DNS 接口返回兜底 ────────────
+R111_REW="$ROOT/data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php"
+R111_FM="$ROOT/data/kangle/nodewww/webftp/admin/control/filemanager.ctl.php"
+R111_ACME="$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php"
+grep -Fq "\$id = intval(ep_request_str('id', '0', \$_GET));" "$R111_REW" \
+  && [ "$(grep -Fc "\$raw_id = ep_request_str('id', '', \$_POST);" "$R111_REW")" -ge 2 ] \
+  && ! grep -Fq "intval(\$_POST['id'])" "$R111_REW" \
+  && ! grep -Fq "intval(\$_GET['id'])" "$R111_REW" \
+  && ok "伪静态 show/edit/del 目录 id 统一标量解析，数组不再被 intval 成 1 误改首目录" \
+  || bad "rewrites 仍对数组 id 做 intval 误选目录或直接读原始超全局"
+grep -Fq "\$chunkIndex = intval(ep_request_str('chunk'));" "$R111_FM" \
+  && grep -Fq "\$totalChunks = intval(ep_request_str('chunks', '1'));" "$R111_FM" \
+  && ok "文件上传对数组 chunk/chunks 回落为 0/1 分片" \
+  || bad "filemanager 上传仍对数组 chunk/chunks 做 intval 误判分片"
+grep -Fq "删除 DNS 记录失败" "$R111_ACME" \
+  && grep -Fq "if (!is_array(\$s)) {" "$R111_ACME" \
+  && grep -Fq "intval(is_scalar(\$fail_limit) ? \$fail_limit : 0)" "$R111_ACME" \
+  && grep -Fq "\$this->_tpl->assign('providers', is_array(\$providers) ? \$providers : array());" "$R111_ACME" \
+  && ok "ACME DNS 删除/节流/凭据页对 API false/数组返回值安全兜底" \
+  || bad "acmessl 仍对 API false/数组返回值直接取下标或拼接告警"
+grep -Fq 'php tests/php/vhost_rewrites_filemanager_acme_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_rewrites_filemanager_acme_guard_test: PASS=' "$ROOT/tests/php/vhost_rewrites_filemanager_acme_guard_test.php" \
+  && ok "本轮新增 vhost_rewrites_filemanager_acme_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

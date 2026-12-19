@@ -50,7 +50,7 @@ class RewritesControl extends Control
 			exit('站点目录配置非法');
 		}
 
-		$id = isset($_GET['id'])?intval($_GET['id']):0;
+		$id = intval(ep_request_str('id', '0', $_GET));
 		$paths = $this->getPathList($vhost);
 		if(isset($paths[$id])){
 			if($paths[$id] == '/'){
@@ -87,7 +87,13 @@ class RewritesControl extends Control
 			exit('站点目录配置非法');
 		}
 
-		$id = isset($_POST['id'])?intval($_POST['id']):exit('请选择目录');
+		$raw_id = ep_request_str('id', '', $_POST);
+
+		if ($raw_id === '') {
+			exit('请选择目录');
+		}
+
+		$id = intval($raw_id);
 		// content[] 数组会让 file_put_contents() 在 PHP 8 抛 TypeError；只接受字符串。
 		$content = (isset($_POST['content']) && is_string($_POST['content'])) ? $_POST['content'] : exit('请填写伪静态规则');
 		$paths = $this->getPathList($vhost);
@@ -147,7 +153,13 @@ class RewritesControl extends Control
 			exit('站点目录配置非法');
 		}
 
-		$id = isset($_POST['id'])?intval($_POST['id']):exit('请选择目录');
+		$raw_id = ep_request_str('id', '', $_POST);
+
+		if ($raw_id === '') {
+			exit('请选择目录');
+		}
+
+		$id = intval($raw_id);
 		$paths = $this->getPathList($vhost);
 
 		if(!isset($paths[$id])){

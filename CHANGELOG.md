@@ -185,6 +185,26 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：伪静态目录 id、文件分片数组入参与 ACME DNS 接口返回兜底：
+  - [rewrites.ctl.php](data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php)：
+    `show()` 的 GET `id` 与 `edit()`/`del()` 的 POST `id` 统一改用 `ep_request_str()`
+    标量解析（数组不再被 `intval(array)` 误判为 1 而误改/误删第一条目录），缺失/非法
+    POST id 仍提示「请选择目录」。
+  - [filemanager.ctl.php](data/kangle/nodewww/webftp/admin/control/filemanager.ctl.php)：
+    `upload()` 的 `chunk`/`chunks` 改用 `ep_request_str()` 解析（缺省 0/1），数组入参
+    不再被 `intval(array)` 误判为分片 1。
+  - [acmessl.ctl.php](data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php)：
+    `dnsRecordDel()` 对非数组 API 返回值补齐失败结构并仅按标量 `code` 审计成功；
+    `throttleStatus()` 对非数组状态结果补空数组后再加 `code=0`；`dnsconfig()`/`dns()`
+    将 API false 结果归一为空数组，`fail_limit` 非有效标量归零，避免模板遍历告警。
+  - 新增 [vhost_rewrites_filemanager_acme_guard_test.php](tests/php/vhost_rewrites_filemanager_acme_guard_test.php)（13 PASS）：
+    动态覆盖伪静态数组 id 拒绝、文件分片数组/标量、ACME 删除/节流/凭据页 false 与
+    数组返回值归一，并源级校验标量接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 111 轮 4 项静态断言。
+  - 回归：`make php-test` 102 个单测文件全部通过（新增 13 PASS）、
+    `kangle-test.sh` 1670 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：地区封禁数组 status/id、权限文案标量、抗 CC/CDN 只读页会话锁与 CDN 建表守卫：
   - [geoip.ctl.php](data/kangle/nodewww/webftp/vhost/control/geoip.ctl.php)：
     `switchGeo()` 的 `status` 与 `delRegion()` 的 `id` 改用 `ep_request_str()` 标量解析，

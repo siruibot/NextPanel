@@ -105,8 +105,8 @@ class FilemanagerControl extends Control
 		ep_session_release_lock();
 		$dir = ep_request_str('dir', '/');
 		$name = ep_request_str('name');
-		$chunkIndex = isset($_REQUEST['chunk']) ? intval($_REQUEST['chunk']) : 0;
-		$totalChunks = isset($_REQUEST['chunks']) ? intval($_REQUEST['chunks']) : 1;
+		$chunkIndex = intval(ep_request_str('chunk'));
+		$totalChunks = intval(ep_request_str('chunks', '1'));
 		$r = apicall('filemanager', 'upload', array($dir, $name, $chunkIndex, $totalChunks));
 		$this->jsonOut($r);
 	}

@@ -356,10 +356,14 @@ class AcmesslControl extends control
 	 */
 	public function dnsconfig()
 	{
-		$this->_tpl->assign('providers', apicall('dnsapi', 'providers', array()));
-		$this->_tpl->assign('creds', apicall('dnsapi', 'listCredentials', array()));
-		$this->_tpl->assign('blocked', apicall('acmethrottle', 'listBlocked', array()));
-		$this->_tpl->assign('fail_limit', apicall('acmethrottle', 'failLimit', array()));
+		$providers = apicall('dnsapi', 'providers', array());
+		$creds = apicall('dnsapi', 'listCredentials', array());
+		$blocked = apicall('acmethrottle', 'listBlocked', array());
+		$fail_limit = apicall('acmethrottle', 'failLimit', array());
+		$this->_tpl->assign('providers', is_array($providers) ? $providers : array());
+		$this->_tpl->assign('creds', is_array($creds) ? $creds : array());
+		$this->_tpl->assign('blocked', is_array($blocked) ? $blocked : array());
+		$this->_tpl->assign('fail_limit', intval(is_scalar($fail_limit) ? $fail_limit : 0));
 		$this->_tpl->assign('vhosts', $this->getVhostList());
 		return $this->_tpl->fetch('acmessl/dnsconfig.html');
 	}
@@ -369,7 +373,8 @@ class AcmesslControl extends control
 	 */
 	public function dns()
 	{
-		$this->_tpl->assign('creds', apicall('dnsapi', 'listCredentials', array()));
+		$creds = apicall('dnsapi', 'listCredentials', array());
+		$this->_tpl->assign('creds', is_array($creds) ? $creds : array());
 		return $this->_tpl->fetch('acmessl/dns.html');
 	}
 
@@ -447,9 +452,15 @@ class AcmesslControl extends control
 		$zone = ep_request_str('zone');
 		$rid = ep_request_str('record_id');
 		$ret = apicall('dnsapi', 'deleteRecord', array($cred, $zone, $rid));
-		if ($ret['code'] == 0) {
+
+		if (!is_array($ret)) {
+			$ret = array('code' => 1, 'msg' => '删除 DNS 记录失败');
+		}
+
+		if (isset($ret['code']) && is_scalar($ret['code']) && intval($ret['code']) === 0) {
 			audit('acmessl', 'dnsRecordDel', $zone . '#' . $rid, 'success', array('cred' => $cred));
 		}
+
 		$this->outJson($ret);
 	}
 
@@ -462,6 +473,11 @@ class AcmesslControl extends control
 			$this->outJson(array('code' => 0, 'blocked' => apicall('acmethrottle', 'listBlocked', array())));
 		}
 		$s = apicall('acmethrottle', 'status', array($domain));
+
+		if (!is_array($s)) {
+			$s = array();
+		}
+
 		$s['code'] = 0;
 		$this->outJson($s);
 	}
