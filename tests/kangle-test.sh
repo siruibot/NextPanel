@@ -12876,6 +12876,22 @@ grep -Fq 'php tests/php/phpswitch_antisql_upload_bind_test.php' "$ROOT/Makefile"
   && ok "本轮新增 phpswitch_antisql_upload_bind_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 97 轮：WebApp 安装失败回滚/轮询 phy_dir 边界/后台分页健壮性 ──────────
+grep -Fq "exitJson(array('code' => 500, 'msg' => '保存安装记录失败'))" "$WEBROOT/vhost/control/webapp.ctl.php" \
+  && grep -Fq "daocall('vhostwebapp', 'remove', array(\$id, getRole('vhost')))" "$WEBROOT/vhost/control/webapp.ctl.php" \
+  && grep -Fq 'path_has_traversal($phy_dir)' "$WEBROOT/vhost/control/webapp.ctl.php" \
+  && ok "webapp 安装记录写入失败中止/远端失败回滚，轮询 phy_dir 校验穿越与控制字符" \
+  || bad "webapp 安装失败仍残留记录或轮询接受任意 phy_dir"
+grep -Fq 'max(1, (int) ceil($count / $page_count))' "$ROOT/data/kangle/nodewww/webftp/admin/control/vhost.ctl.php" \
+  && grep -Fq 'max(1, (int) ceil($count / $page_count))' "$ROOT/data/kangle/nodewww/webftp/admin/control/vhostproduct.ctl.php" \
+  && grep -Fq '$list = is_array($list) ? $list : array();' "$ROOT/data/kangle/nodewww/webftp/admin/control/vhostproduct.ctl.php" \
+  && ok "站点/产品列表总页数至少 1 并夹紧越界页，产品列表 DAO 失败降级空数组" \
+  || bad "后台列表空数据仍把 page 回写为 0 或 foreach(false) 告警"
+grep -Fq 'php tests/php/webapp_pagination_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP webapp_pagination_guard_test: PASS=' "$ROOT/tests/php/webapp_pagination_guard_test.php" \
+  && ok "本轮新增 webapp_pagination_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

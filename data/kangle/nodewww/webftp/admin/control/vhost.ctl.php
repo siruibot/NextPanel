@@ -78,9 +78,11 @@ class VhostControl extends Control
 			++$i;
 		}
 
-		$total_page = ceil($count / $page_count);
+		/* count 为 0 时 ceil(...) 得 0，原逻辑会把 page 回写成 0（分页显示
+		 * 0/0 且下一次请求又被夹回 1）；总页数至少为 1，越界页夹到末页。 */
+		$total_page = max(1, (int) ceil($count / $page_count));
 
-		if ($total_page <= $page) {
+		if ($page > $total_page) {
 			$page = $total_page;
 		}
 

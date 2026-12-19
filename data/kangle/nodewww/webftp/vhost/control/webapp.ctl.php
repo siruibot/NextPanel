@@ -269,20 +269,40 @@ class WebappControl extends Control
 		$whmcall->addParam('vh', getRole('vhost'));
 		$whmcall->addParam('phy_dir', $phy_dir);
 		$id = intval(ep_request_str('id'));
+		$created = false;
 
 		if ($id == 0) {
 			$id = daocall('vhostwebapp', 'add', array(getRole('vhost'), $appid, $appname, $appver, $domain, $dir, $phy_dir));
+
+			/* 安装记录写入失败时不能继续在节点落地代码：否则站点文件已安装但
+			 * 面板无记录可管理/卸载；直接失败返回。 */
+			if (!$id) {
+				$this->exitJson(array('code' => 500, 'msg' => '保存安装记录失败'));
+			}
+
+			$created = true;
 		}
 
 		$result = $whm->call($whmcall);
 
 		// call() 连接失败返回 false，原实现直接 ->getCode() 致命。
 		if (!$result) {
+			/* 新建记录 + 远端失败时回滚记录，避免列表残留一直处于未完成状态。 */
+			if ($created) {
+				daocall('vhostwebapp', 'remove', array($id, getRole('vhost')));
+			}
+
 			$this->exitJson(array('code' => 500, 'msg' => '节点未响应'));
 		}
 
+		$result_code = intval($result->getCode());
+
+		if ($created && ($result_code < 200 || $result_code >= 300)) {
+			daocall('vhostwebapp', 'remove', array($id, getRole('vhost')));
+		}
+
 		$ret = array(
-			'code' => intval($result->getCode()),
+			'code' => $result_code,
 			'id' => intval($id),
 			'phy_dir' => $phy_dir,
 		);
@@ -353,6 +373,14 @@ class WebappControl extends Control
 
 		$op = isset($_REQUEST['op']) && $_REQUEST['op'] === 'install' ? 'install' : 'uninstall';
 		$phy_dir = ep_request_str('phy_dir', '', null, false);
+
+		/* phy_dir 来自轮询请求并转交节点查询：限制长度/控制字符与 .. 穿越，
+		 * 避免向节点传入畸形路径或构造异常 WHM 查询参数。 */
+		if ($phy_dir === '' || strlen($phy_dir) > 4096 || path_has_traversal($phy_dir)
+			|| preg_match('/[\x00-\x1F\x7F]/', $phy_dir)) {
+			$this->exitJson(array('code' => 400, 'op' => $op));
+		}
+
 		$whmcall = new WhmCall('webapp.whm', $op == 'install' ? 'query_install' : 'query_uninstall');
 		$whmcall->addParam('vh', getRole('vhost'));
 		$whmcall->addParam('phy_dir', $phy_dir);

@@ -23,9 +23,12 @@ class VhostproductControl extends Control
 		$page_count = 20;
 		$count = 0;
 		$list = daocall('product', 'pageListProduct', array($page, $page_count, &$count));
-		$total_page = ceil($count / $page_count);
+		// 查询失败返回 false：模板 foreach(false) 在 PHP 8 告警，统一降级空列表。
+		$list = is_array($list) ? $list : array();
+		/* count 为 0 时总页数保持 1，越界页夹到末页，避免 page 被回写成 0。 */
+		$total_page = max(1, (int) ceil($count / $page_count));
 
-		if ($total_page <= $page) {
+		if ($page > $total_page) {
 			$page = $total_page;
 		}
 

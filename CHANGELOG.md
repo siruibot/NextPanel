@@ -185,6 +185,27 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：WebApp 安装失败回滚/轮询路径边界与后台分页健壮性：
+  - [webapp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php)：
+    `ajaxInstall()` 在新建安装记录失败时直接中止（不再继续在节点落地代码），
+    WHM 连接失败或返回非 2xx 时回滚刚写入的 `vhost_webapp` 记录，避免站点文件已
+    安装却无记录管理/列表残留未完成项；`ajaxCheckAppinstall()` 校验轮询传入的
+    `phy_dir`（非空、≤4096、无 `..` 段与换行等控制字符），不再把畸形路径转交节点。
+  - [vhost.ctl.php](data/kangle/nodewww/webftp/admin/control/vhost.ctl.php) /
+    [vhostproduct.ctl.php](data/kangle/nodewww/webftp/admin/control/vhostproduct.ctl.php)：
+    站点/产品列表总页数改为 `max(1, (int) ceil($count / $page_count))` 并仅在
+    `$page > $total_page` 时夹紧到末页，修复空数据时把 page 回写成 0（分页显示
+    0/0、下一页请求又被夹回 1）；产品列表 DAO 返回 false 时降级为空数组，避免
+    模板 `foreach(false)` 在 PHP 8 告警。
+  - 新增 [webapp_pagination_guard_test.php](tests/php/webapp_pagination_guard_test.php)
+    （9 PASS）：动态覆盖 WebApp 记录写入失败中止、WHM 连接/非 2xx 回滚新建记录、
+    成功保留记录、编辑已有记录失败不回滚、轮询 phy_dir 穿越/空值/换行拒绝与
+    合法查询 op 收敛，以及后台分页/空列表源级回归。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 97 轮 3 项静态断言。
+  - 回归：`make php-test` 88 个单测文件全部通过（新增 9 PASS）、
+    `kangle-test.sh` 1595 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：PHP 版本切换 handler 前缀、防注入/防上传开关幂等与 BIND 检测收敛：
   - [vhost/control/index.ctl.php](data/kangle/nodewww/webftp/vhost/control/index.ctl.php)：
     旧版 `phpset()` 版本切换入口原写死 `1,cmd:<ver>,*`，切到独立 phpXX-fpm 容器
