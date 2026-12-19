@@ -906,6 +906,9 @@ class VhostAPI extends API
 				if (!@chmod($real, 384)) {
 					return false;
 				}
+
+				// 刷新进程内 stat 缓存，后续权限检查读到收紧后的真实模式。
+				clearstatcache(true, $real);
 			}
 		}
 

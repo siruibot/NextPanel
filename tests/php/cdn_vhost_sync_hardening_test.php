@@ -620,13 +620,16 @@ chmod($t2 . '/outside/secret.key', 0644);
 
 $vhapi = new VhostAPI();
 $ok_real = $vhapi->setSystemFile('vh', $t2 . '/doc', array('ssl.key'));
+clearstatcache(true, $t2 . '/doc/ssl.key');
 $mode_real = substr(sprintf('%o', fileperms($t2 . '/doc/ssl.key')), -4);
 $ok_link = $vhapi->setSystemFile('vh', $t2 . '/doc', array('link.key'));
 $ok_sub = $vhapi->setSystemFile('vh', $t2 . '/doc', array('sub/secret.key'));
 $ok_trav = $vhapi->setSystemFile('vh', $t2 . '/doc', array('../outside/secret.key'));
+clearstatcache(true, $t2 . '/outside/secret.key');
 $mode_secret = substr(sprintf('%o', fileperms($t2 . '/outside/secret.key')), -4);
 
-ch_check('setSystemFile 正常文件收紧到 0600', $ok_real === true && $mode_real === '0600');
+ch_check('setSystemFile 正常文件返回成功', $ok_real === true);
+ch_check('setSystemFile 正常文件收紧到 0600', $mode_real === '0600');
 ch_check('setSystemFile 拒绝软链/子目录/穿越且目标权限不变',
 	$ok_link === false && $ok_sub === false && $ok_trav === false && $mode_secret === '0644');
 
