@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：地区封禁数组 status/id、权限文案标量、抗 CC/CDN 只读页会话锁与 CDN 建表守卫：
+  - [geoip.ctl.php](data/kangle/nodewww/webftp/vhost/control/geoip.ctl.php)：
+    `switchGeo()` 的 `status` 与 `delRegion()` 的 `id` 改用 `ep_request_str()` 标量解析，
+    数组不再被 `intval(array)` 误判为 1 而误开启封禁或误删首条规则；`requireGeo()`
+    对数组权限返回值安全归为空文案；`show()` 只读页在能力探测/WHM 读链前释放文件会话锁。
+  - [anticc.ctl.php](data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php)：
+    `anticcFrom()` 只读页在抗 CC 建表/读链前释放文件会话锁。
+  - [cdn.ctl.php](data/kangle/nodewww/webftp/vhost/control/cdn.ctl.php)：
+    `addTableFrom()` 只读页在 WHM 建表/读链前释放会话锁；`addTable()` 对 `listTable()`
+    非数组结果兜底，并按字符串比对 SimpleXMLElement 节点，避免重复建表或告警。
+  - 新增 [vhost_geoip_anticc_cdn_guard_test.php](tests/php/vhost_geoip_anticc_cdn_guard_test.php)（10 PASS）：
+    动态覆盖地区封禁数组 status/id 拒绝、标量 id 正常删除、数组权限文案回落、地区/抗 CC/CDN
+    只读页锁释放顺序与 CDN 建表非数组/SimpleXMLElement 分支。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 110 轮 4 项静态断言。
+  - 回归：`make php-test` 101 个单测文件全部通过（新增 10 PASS）、
+    `kangle-test.sh` 1666 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：黑白名单 life_time 数组入参、只读页会话锁释放与流量/解析分页脏行守卫：
   - [banip.ctl.php](data/kangle/nodewww/webftp/vhost/control/banip.ctl.php)、
     [whitelist.ctl.php](data/kangle/nodewww/webftp/vhost/control/whitelist.ctl.php)：

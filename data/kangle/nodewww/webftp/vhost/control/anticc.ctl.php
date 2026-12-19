@@ -16,6 +16,8 @@ class AnticcControl extends Control
 
 	public function anticcFrom()
 	{
+		// 读取抗 CC 规则链与建表需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$user = daocall('vhost', 'getVhost', array(getRole('vhost')));
 		// 站点行缺失时 doc_root 会退化为空串，进而读取根目录下的 access.xml。
 		$user = is_array($user) ? $user : array();

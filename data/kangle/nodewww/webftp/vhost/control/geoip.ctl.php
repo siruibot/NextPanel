@@ -47,6 +47,8 @@ class GeoipControl extends Control
 	 */
 	public function show()
 	{
+		// 能力探测与地区链读取需等待内核/WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {
@@ -122,7 +124,7 @@ class GeoipControl extends Control
 		$this->requireGeo();
 		$mode = $this->modeParam();
 		$table = $this->tableOf($mode);
-		$status = isset($_REQUEST['status']) ? intval($_REQUEST['status']) : -1;
+		$status = intval(ep_request_str('status', '-1', null, false));
 
 		if ($status !== 1 && $status !== 2) {
 			$this->json_exit(array('code' => 400, 'msg' => '参数错误'));
@@ -328,7 +330,7 @@ class GeoipControl extends Control
 		$this->requireGeo();
 		$mode = $this->modeParam();
 		$table = $this->tableOf($mode);
-		$id = isset($_REQUEST['id']) ? intval($_REQUEST['id']) : -1;
+		$id = intval(ep_request_str('id', '-1', null, false));
 
 		if ($id < 0) {
 			$this->json_exit(array('code' => 400, 'msg' => '地区规则不存在'));
@@ -427,8 +429,9 @@ class GeoipControl extends Control
 		$permission = apicall('access', 'checkAccess', array());
 
 		if ($permission !== true) {
-			audit('geoip', 'denied', getRole('vhost'), 'deny', array('reason' => strval($permission)));
-			$this->json_exit(array('code' => 403, 'msg' => strval($permission)));
+			$reason = is_scalar($permission) ? strval($permission) : '';
+			audit('geoip', 'denied', getRole('vhost'), 'deny', array('reason' => $reason));
+			$this->json_exit(array('code' => 403, 'msg' => $reason));
 		}
 
 		if (empty($this->status(false)['available'])) {

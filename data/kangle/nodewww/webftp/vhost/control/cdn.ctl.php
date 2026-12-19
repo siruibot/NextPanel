@@ -13,6 +13,8 @@ class CdnControl extends Control
 
 	public function addTableFrom()
 	{
+		// 建表/读取 CDN 规则链需等待 WHM 返回（慢动作），只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->addTable(DENY_BANIP_TABLE);
 		$access = new Access(getRole('vhost'));
 		$result = $access->listChain(DENY_BANIP_TABLE, 1);
@@ -45,10 +47,12 @@ class CdnControl extends Control
 		$tables = $access->listTable();
 		$table_finded = false;
 
-		foreach ($tables as $table) {
-			if ($table == $tablename) {
-				$table_finded = true;
-				break;
+		if (is_array($tables)) {
+			foreach ($tables as $table) {
+				if ((string) $table === (string) $tablename) {
+					$table_finded = true;
+					break;
+				}
 			}
 		}
 

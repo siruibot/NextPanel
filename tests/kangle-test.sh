@@ -13274,6 +13274,29 @@ grep -Fq 'php tests/php/vhost_whitelist_banip_flow_guard_test.php' "$ROOT/Makefi
   && ok "本轮新增 vhost_whitelist_banip_flow_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 110 轮：地区封禁数组 status/id、权限文案标量、抗 CC/CDN 只读页锁与 CDN 建表 ──
+R110_GEO="$ROOT/data/kangle/nodewww/webftp/vhost/control/geoip.ctl.php"
+R110_ACC="$ROOT/data/kangle/nodewww/webftp/vhost/control/anticc.ctl.php"
+R110_CDN="$ROOT/data/kangle/nodewww/webftp/vhost/control/cdn.ctl.php"
+grep -Fq "\$status = intval(ep_request_str('status', '-1', null, false));" "$R110_GEO" \
+  && grep -Fq "\$id = intval(ep_request_str('id', '-1', null, false));" "$R110_GEO" \
+  && grep -Fq "\$reason = is_scalar(\$permission) ? strval(\$permission) : '';" "$R110_GEO" \
+  && grep -A6 -F 'public function show()' "$R110_GEO" | grep -Fq 'ep_session_release_lock();' \
+  && ok "地区封禁开关/删除对数组 status/id 严格拒绝，权限文案标量兜底且只读页先释放锁" \
+  || bad "geoip 仍把数组 status/id 误判为 1 或对数组权限 strval 告警/占住会话锁"
+grep -A6 -F 'public function anticcFrom()' "$R110_ACC" | grep -Fq 'ep_session_release_lock();' \
+  && ok "抗 CC 只读页在建表/读链前释放会话锁" \
+  || bad "anticcFrom 读取 WHM 期间仍占用文件会话锁"
+grep -A6 -F 'public function addTableFrom()' "$R110_CDN" | grep -Fq 'ep_session_release_lock();' \
+  && grep -Fq 'if (is_array($tables)) {' "$R110_CDN" \
+  && grep -Fq "if ((string) \$table === (string) \$tablename) {" "$R110_CDN" \
+  && ok "CDN 封禁只读页释放会话锁，建表对非数组结果/SimpleXMLElement 节点安全比对" \
+  || bad "cdn addTableFrom 占住会话锁或 addTable 直接 foreach(false)/对象比较失效"
+grep -Fq 'php tests/php/vhost_geoip_anticc_cdn_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_geoip_anticc_cdn_guard_test: PASS=' "$ROOT/tests/php/vhost_geoip_anticc_cdn_guard_test.php" \
+  && ok "本轮新增 vhost_geoip_anticc_cdn_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
