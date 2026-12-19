@@ -12920,6 +12920,32 @@ grep -Fq 'php tests/php/ini_utf8_hsts_sysinfo_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 ini_utf8_hsts_sysinfo_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 99 轮：系统计划任务名/命令边界、DNS 字段白名单与 CDN 缺失字段兜底 ────
+R99_CRON="$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php"
+R99_DNS="$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php"
+R99_CDN="$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php"
+grep -Fq 'private function validSystemCronName($name)' "$R99_CRON" \
+  && grep -Fq '[A-Za-z0-9_.-]{0,63}$/D' "$R99_CRON" \
+  && grep -Fq "in_array(strval(\$cron['circle']), array('min', 'hour', 'day', 'week'), true)" "$R99_CRON" \
+  && grep -Fq 'intval($step) < 1 || intval($step) > 59' "$R99_CRON" \
+  && grep -Fq "preg_match('/[\\x00-\\x1F\\x7F%]/', \$cmd)" "$R99_CRON" \
+  && ok "系统计划任务名白名单化并校验 circle/step 1-59/cmd 控制字符与 %" \
+  || bad "系统计划任务仍可经 name 穿越写 /etc/cron.d 或注入非法命令"
+grep -Fq "\$allowed = array('passwd', 'salt', 'status', 'max_record', 'server');" "$R99_DNS" \
+  && grep -Fq "params(' . \$field . ') invalid" "$R99_DNS" \
+  && grep -Fq 'nothing to update' "$R99_DNS" \
+  && ok "外部 DNS domain_update 只转发白名单标量字段并拒绝数组参数" \
+  || bad "外部 DNS domain_update 仍把整个 \\\$_REQUEST 交给 DAO"
+[ "$(grep -Fc "\$remote_ip = isset(\$_SERVER['REMOTE_ADDR']) && is_scalar(\$_SERVER['REMOTE_ADDR'])" "$R99_CDN")" -ge 2 ] \
+  && grep -Fq "\$server_name = isset(\$_SERVER['SERVER_NAME']) && is_scalar(\$_SERVER['SERVER_NAME'])" "$R99_CDN" \
+  && ! grep -Fq "gethostbyname(\$_SERVER['SERVER_NAME'])" "$R99_CDN" \
+  && ok "CDN 旧接口缺失 REMOTE_ADDR/SERVER_NAME 时安全降级为空串" \
+  || bad "CDN 旧接口仍直接访问缺失的 REMOTE_ADDR/SERVER_NAME 产生告警"
+grep -Fq 'php tests/php/cron_dns_cdn_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP cron_dns_cdn_guard_test: PASS=' "$ROOT/tests/php/cron_dns_cdn_guard_test.php" \
+  && ok "本轮新增 cron_dns_cdn_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

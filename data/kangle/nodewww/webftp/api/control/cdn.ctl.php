@@ -424,13 +424,16 @@ class CdnControl extends Control
 				}
 			}
 
+			$remote_ip = isset($_SERVER['REMOTE_ADDR']) && is_scalar($_SERVER['REMOTE_ADDR'])
+				? strval($_SERVER['REMOTE_ADDR']) : '';
+
 			foreach ($domain as $in) {
 				$in_value = strval($in['value']);
 				$check_value = apicall('utils', 'is_ipv4', array($in_value));
 				$infovalue = $in_value;
 
 				if (!$check_value) {
-					$infovalue = 'http://' . $_SERVER['REMOTE_ADDR'] . '/';
+					$infovalue = 'http://' . $remote_ip . '/';
 				}
 
 				if (!daocall('vhostinfo', 'addInfo', array($prefix . strval($in['vhost']), strval($in['name']), strval($in['type']), $infovalue))) {
@@ -540,7 +543,9 @@ class CdnControl extends Control
 		$check_value = apicall('utils', 'is_ipv4', array($infovalue));
 
 		if (!$check_value) {
-			$infovalue = 'http://' . $_SERVER['REMOTE_ADDR'] . '/';
+			$remote_ip = isset($_SERVER['REMOTE_ADDR']) && is_scalar($_SERVER['REMOTE_ADDR'])
+				? strval($_SERVER['REMOTE_ADDR']) : '';
+			$infovalue = 'http://' . $remote_ip . '/';
 		}
 
 		$name = strval($info['name']);
@@ -700,7 +705,9 @@ class CdnControl extends Control
 		}
 
 		$this->sync_cdn($nodename, $msg);
-		$ip = gethostbyname($_SERVER['SERVER_NAME']);
+		$server_name = isset($_SERVER['SERVER_NAME']) && is_scalar($_SERVER['SERVER_NAME'])
+			? strval($_SERVER['SERVER_NAME']) : strval(gethostname());
+		$ip = gethostbyname($server_name);
 		$prefix = '@' . $ip . ':';
 		apicall('vhost', 'noticeChange', array('localhost', false));
 		$result = apicall('cdn', 'getflow', array($prefix, 0));

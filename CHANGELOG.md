@@ -185,6 +185,30 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：系统计划任务名/命令边界、外部 DNS 更新字段白名单与 CDN 缺失字段兜底：
+  - [cron.api.php](data/kangle/nodewww/webftp/framework/api/cron.api.php)：
+    `system_add()`/`system_del()` 新增 `validSystemCronName()` 白名单（字母数字开头、
+    `._-`、≤64 字节），防止 name 拼入 `/etc/cron.d/<name>` 或 schtasks `/TN` 造成
+    路径穿越与命令注入；校验 cron 为数组、circle 枚举、step/cmd/type 为标量及运行
+    身份 uid/gid；`unixadd()` 将分钟间隔限制 1-59、命令拒绝控制字符与 cron 特殊符
+    `%`；`winadd()` 间隔取整后再拼接。
+  - [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)：
+    `domain_update()` 不再把整个 `$_REQUEST` 交给 DAO，只转发 domains 表白名单标量
+    字段（`passwd`/`salt`/`status`/`max_record`/`server`）；数组字段返回 400
+    `params(x) invalid`，无可更新字段返回 `nothing to update` 且不触库。
+  - [cdn.ctl.php](data/kangle/nodewww/webftp/api/control/cdn.ctl.php)：
+    旧 CDN 接口 `sync_vhost_cdn()`/`sync_cdn_domain()`/`getflow()` 对缺失或非标量
+    `REMOTE_ADDR`/`SERVER_NAME` 安全降级为空串/主机名，避免 PHP 8 告警并生成
+    `http:///` 错误回源地址。
+  - 新增 [cron_dns_cdn_guard_test.php](tests/php/cron_dns_cdn_guard_test.php)（9 PASS）：
+    动态覆盖系统计划任务名称穿越/斜杠/空白/超长/非标量、非法 circle/数组字段/运行
+    身份、非法 step 0/60/abc 与换行、`%` 命令不落盘，DNS `domain_update` 数组拒绝/
+    空字段拒绝/白名单转发/写库失败，以及 CDN 缺失字段源级回归。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 99 轮 4 项静态断言。
+  - 回归：`make php-test` 90 个单测文件全部通过（新增 9 PASS）、
+    `kangle-test.sh` 1604 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：php.ini 注释行解析、通知错误 UTF-8 截断、HSTS 参数与 /proc 解析健壮性：
   - [phpini.lib.php](data/kangle/nodewww/webftp/framework/lib/phpini.lib.php)：
     `np_ini_match_value()` 改为行首锚定并允许键/值前后空白，忽略 `;` 注释掉的历史

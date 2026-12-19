@@ -281,6 +281,25 @@ class CronAPI extends API
 	 */
 	public function system_add($name, $vh, $cron)
 	{
+		/* name 会拼进 /etc/cron.d/<name> 与 Windows schtasks /TN 参数：只允许
+		 * 字母数字开头与 ._-，防止 ../ 路径穿越写任意 root 文件或命令注入；
+		 * circle/step/cmd/type 必须是标量且 circle 走白名单枚举。 */
+		if (!$this->validSystemCronName($name)
+			|| !is_array($cron)
+			|| !isset($cron['circle'], $cron['step'], $cron['cmd'], $cron['type'])
+			|| !is_scalar($cron['circle']) || !is_scalar($cron['step'])
+			|| !is_scalar($cron['cmd']) || !is_scalar($cron['type'])
+			|| !in_array(strval($cron['circle']), array('min', 'hour', 'day', 'week'), true)) {
+			setLastError('系统计划任务参数非法');
+			return false;
+		}
+
+		if ($vh !== null && (!is_array($vh) || !isset($vh['uid'], $vh['gid'])
+			|| !is_numeric($vh['uid']) || !is_numeric($vh['gid']))) {
+			setLastError('系统计划任务运行身份非法');
+			return false;
+		}
+
 		if (strncasecmp(PHP_OS, 'WIN', 3) == 0) {
 			return $this->winadd($name, $vh, $cron);
 		}
@@ -294,11 +313,24 @@ class CronAPI extends API
 	 */
 	public function system_del($name)
 	{
+		if (!$this->validSystemCronName($name)) {
+			setLastError('系统计划任务名称非法');
+			return false;
+		}
+
 		if (strncasecmp(PHP_OS, 'WIN', 3) == 0) {
 			return $this->windel($name);
 		}
 
 		return $this->unixdel($name);
+	}
+
+	/**
+	 * 系统计划任务名白名单：文件名 / schtasks 任务名共用，拒绝 / \ .. 与空格。
+	 */
+	private function validSystemCronName($name)
+	{
+		return is_string($name) && preg_match('/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/D', $name) === 1;
 	}
 
 	private function getFilename($vhost)
@@ -311,16 +343,23 @@ class CronAPI extends API
 		$map_circle = array('min' => 'MINUTE', 'hour' => 'HOURLY', 'day' => 'DAILY', 'week' => 'WEEKLY');
 		$cmd = 'schtasks /create /RU ';
 
+		$step = intval($cron['step']);
+
+		if ($step <= 0) {
+			setLastError('系统计划任务间隔非法');
+			return false;
+		}
+
 		if (!$vh) {
 			$cmd .= 'SYSTEM';
 		}
 		else {
-			$cmd .= $vh['uid'] . ' /RP ' . $vh['gid'];
+			$cmd .= intval($vh['uid']) . ' /RP ' . intval($vh['gid']);
 		}
 
 		$cmd .= ' /TN ' . $name;
 		$cmd .= ' /SC ' . $map_circle[$cron['circle']];
-		$cmd .= ' /MO ' . $cron['step'];
+		$cmd .= ' /MO ' . $step;
 		$cmd .= ' /TR "';
 
 		if ($cron['type'] == 'php') {
@@ -341,8 +380,19 @@ class CronAPI extends API
 	{
 		/* T05-M4：cron 行文注入防护。$step 必须为纯数字；$cmd 禁止换行，
 		 * 否则攻击者可写入额外 cron 行以 root 执行任意命令。 */
-		$cron['step'] = preg_replace('/[^0-9]/', '', (string) $cron['step']);
-		$cron['cmd'] = str_replace(array("\r", "\n"), '', $cron['cmd']);
+		$step = preg_replace('/[^0-9]/', '', strval($cron['step']));
+		$cmd = strval($cron['cmd']);
+
+		/* cron 行文注入防护：step 归一并限制分钟字段 1-59；cmd 不允许控制字符
+		 * （换行/制表等）与 %（cron 会把未转义 % 当换行并截断后续命令）。 */
+		if ($step === '' || intval($step) < 1 || intval($step) > 59
+			|| $cmd === '' || preg_match('/[\x00-\x1F\x7F%]/', $cmd)) {
+			setLastError('系统计划任务时间或命令非法');
+			return false;
+		}
+
+		$cron['step'] = strval(intval($step));
+		$cron['cmd'] = $cmd;
 
 		$cron_dir = '/etc/cron.d/';
 

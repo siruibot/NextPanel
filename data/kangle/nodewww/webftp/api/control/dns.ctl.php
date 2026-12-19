@@ -83,7 +83,33 @@ class DnsControl extends Control
 		unset($_REQUEST['PHPSESSID']);
 		unset($_REQUEST['name']);
 
-		if (daocall('domains', 'domainUpdate', array($name, $_REQUEST))) {
+		/* 只转发 domains 表白名单中的标量字段：原实现把整个 $_REQUEST 交给
+		 * DAO，畸形数组参数/无关键会进入 SQL 构造链（非标量被 DAO 静默归一为
+		 * 空串），可能把 passwd/salt 意外清空或触发告警。 */
+		$allowed = array('passwd', 'salt', 'status', 'max_record', 'server');
+		$update = array();
+
+		foreach ($allowed as $field) {
+			if (!isset($_REQUEST[$field])) {
+				continue;
+			}
+
+			$val = $_REQUEST[$field];
+
+			if (!is_scalar($val)) {
+				$json['msg'] = 'params(' . $field . ') invalid';
+				exit(json_encode($json));
+			}
+
+			$update[$field] = strval($val);
+		}
+
+		if (empty($update)) {
+			$json['msg'] = 'nothing to update';
+			exit(json_encode($json));
+		}
+
+		if (daocall('domains', 'domainUpdate', array($name, $update))) {
 			$json['status'] = 200;
 		}
 
