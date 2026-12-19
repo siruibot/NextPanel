@@ -356,8 +356,13 @@ class NodesControl extends Control
 		$db_passwd = ep_request_str('db_passwd', '', null, false);
 
 		// 表单留空表示不修改：编辑节点时沿用原库口令，避免偶发保存把口令置空导致 fixPriv 失败。
-		if ($db_passwd === '' && isset($GLOBALS['node_cfg'][$name]['db_passwd'])) {
-			$db_passwd = $GLOBALS['node_cfg'][$name]['db_passwd'];
+		if ($db_passwd === '') {
+			$saved_db_passwd = isset($GLOBALS['node_cfg'][$name]['db_passwd']) && is_scalar($GLOBALS['node_cfg'][$name]['db_passwd'])
+				? strval($GLOBALS['node_cfg'][$name]['db_passwd']) : '';
+
+			if ($saved_db_passwd !== '') {
+				$db_passwd = $saved_db_passwd;
+			}
 		}
 
 		$GLOBALS['node_cfg'][$name]['db_user'] = $db_user;
@@ -370,7 +375,9 @@ class NodesControl extends Control
 		$db_port = intval(ep_request_str('db_port'));
 		$GLOBALS['node_cfg'][$name]['db_port'] = ($db_port > 0 && $db_port <= 65535) ? strval($db_port) : '3306';
 		$GLOBALS['node_cfg'][$name]['db_host'] = $db_host ?: 'localhost';
-		$db_result = apicall('utils', 'fixPriv', array($db_host, $db_user, $GLOBALS['node_cfg'][$name]['db_passwd'], $db_passwd));
+		$old_db_passwd = isset($GLOBALS['node_cfg'][$name]['db_passwd']) && is_scalar($GLOBALS['node_cfg'][$name]['db_passwd'])
+			? strval($GLOBALS['node_cfg'][$name]['db_passwd']) : '';
+		$db_result = apicall('utils', 'fixPriv', array($db_host, $db_user, $old_db_passwd, $db_passwd));
 
 		if ($db_result) {
 			$GLOBALS['node_cfg'][$name]['db_passwd'] = $db_passwd;

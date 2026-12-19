@@ -141,7 +141,7 @@ class MigrateControl extends Control
 		$this->require_post();
 		ep_session_start();
 		$migrate_host = $this->_safeMigrateHost(isset($_REQUEST['migrate_host']) ? $_REQUEST['migrate_host'] : '');
-		$migrate_port = isset($_REQUEST['migrate_port']) ? intval($_REQUEST['migrate_port']) : 0;
+		$migrate_port = intval(ep_request_str('migrate_port'));
 
 		if (!$migrate_host) {
 			exit('目标服务器IP未设置或格式非法');
@@ -157,7 +157,8 @@ class MigrateControl extends Control
 		/* 模板不再回显 session 中的源服务器安全码，留空表示沿用上次输入；
 		 * 仅在会话里也没有时才是真正的未设置。 */
 		if ($migrate_skey === '') {
-			$migrate_skey = isset($_SESSION['migrate_skey']) ? strval($_SESSION['migrate_skey']) : '';
+			$migrate_skey = isset($_SESSION['migrate_skey']) && is_scalar($_SESSION['migrate_skey'])
+				? strval($_SESSION['migrate_skey']) : '';
 		}
 
 		if (!$migrate_skey) {
@@ -168,9 +169,9 @@ class MigrateControl extends Control
 		}
 
 		$_SESSION['migrate_skey'] = $migrate_skey;
-		$_SESSION['migrate_temp_del'] = isset($_REQUEST['migrate_temp_del']) ? intval($_REQUEST['migrate_temp_del']) : 0;
-		$_SESSION['migrate_change_uid'] = isset($_REQUEST['migrate_change_uid']) ? intval($_REQUEST['migrate_change_uid']) : 0;
-		$raw_prefix = isset($_REQUEST['migrate_prefix']) ? $_REQUEST['migrate_prefix'] : '';
+		$_SESSION['migrate_temp_del'] = intval(ep_request_str('migrate_temp_del'));
+		$_SESSION['migrate_change_uid'] = intval(ep_request_str('migrate_change_uid'));
+		$raw_prefix = ep_request_str('migrate_prefix', '', null, false);
 		$migrate_prefix = $this->_safeMigratePrefix($raw_prefix);
 
 		if ($raw_prefix !== '' && $migrate_prefix === '') {
@@ -178,7 +179,7 @@ class MigrateControl extends Control
 		}
 
 		$_SESSION['migrate_prefix'] = $migrate_prefix;
-		$this->migrate_nolog = $_SESSION['migrate_nolog'] = isset($_REQUEST['migrate_nolog']) ? intval($_REQUEST['migrate_nolog']) : 0;
+		$this->migrate_nolog = $_SESSION['migrate_nolog'] = intval(ep_request_str('migrate_nolog'));
 
 		if (isset($_REQUEST['type']) && $_REQUEST['type'] == 1) {
 			header('Location:?c=migrate&a=migrateProductFrom');

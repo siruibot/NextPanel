@@ -71,7 +71,8 @@ class SessionControl extends Control
 		$old = ep_request_str('oldpasswd', '', null, false);
 		$admin = ep_request_str('admin');
 		$passwd = ep_request_str('passwd', '', null, false);
-		$expect = isset($GLOBALS['node_cfg']['localhost']['passwd']) ? strval($GLOBALS['node_cfg']['localhost']['passwd']) : '';
+		$expect = (isset($GLOBALS['node_cfg']['localhost']['passwd']) && is_scalar($GLOBALS['node_cfg']['localhost']['passwd']))
+			? strval($GLOBALS['node_cfg']['localhost']['passwd']) : '';
 
 		if ($admin === '' || preg_match('/[\x00-\x1F\x7F]/', $admin)) {
 			$this->_tpl->assign('msg', '管理员账号不能为空且不能包含控制字符');
@@ -327,8 +328,10 @@ class SessionControl extends Control
 
 		/* 严格字符串比较：原实现用 `!=`，两个形如 "0e123" 的字符串会被当作
 		 * 数字相等，存在类型混淆（魔术哈希）绕过风险；这里统一强转字符串。 */
-		$cfg_user = isset($GLOBALS['node_cfg']['localhost']['user']) ? (string) $GLOBALS['node_cfg']['localhost']['user'] : '';
-		$cfg_passwd = isset($GLOBALS['node_cfg']['localhost']['passwd']) ? (string) $GLOBALS['node_cfg']['localhost']['passwd'] : '';
+		$cfg_user = isset($GLOBALS['node_cfg']['localhost']['user']) && is_scalar($GLOBALS['node_cfg']['localhost']['user'])
+			? strval($GLOBALS['node_cfg']['localhost']['user']) : '';
+		$cfg_passwd = isset($GLOBALS['node_cfg']['localhost']['passwd']) && is_scalar($GLOBALS['node_cfg']['localhost']['passwd'])
+			? strval($GLOBALS['node_cfg']['localhost']['passwd']) : '';
 
 		if ($login_user !== $cfg_user || $login_passwd !== $cfg_passwd) {
 			$GLOBALS['node_cfg']['localhost']['win'] = strcasecmp($info->get('os'), 'windows') == 0 ? 1 : 0;

@@ -45,10 +45,13 @@ class ViewsControl extends Control
 	public function viewsSync()
 	{
 		$this->require_post();
+		// 线路同步会重写 BIND 配置并重建解析，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$step = intval(ep_request_str('step'));
 		$bind_dir = apicall('bind', 'getBindDir', array());
-		// 取不到安装目录时 false 会被拼成相对路径 'sbin/named'，检测结果不可信。
-		$bind_dir = ($bind_dir === false || $bind_dir === null) ? '' : strval($bind_dir);
+		// 取不到安装目录时 false 会被拼成相对路径 'sbin/named'，检测结果不可信；
+		// 非标量返回值同样回落空串，避免 strval(array) 告警。
+		$bind_dir = is_scalar($bind_dir) ? strval($bind_dir) : '';
 
 		if ($bind_dir === '' || !file_exists($bind_dir . 'sbin/named')) {
 			exit('请先安装bind');
@@ -62,8 +65,6 @@ class ViewsControl extends Control
 			exit('未添加DNS服务器');
 		}
 
-		// 线路同步会重写 BIND 配置并重建解析，只读会话：先释放文件会话锁。
-		ep_session_release_lock();
 		switch ($step) {
 		case 1:
 			if (@!apicall('dnssync', 'syncViewAndIp', array())) {

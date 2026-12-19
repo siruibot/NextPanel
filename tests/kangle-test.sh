@@ -12652,10 +12652,10 @@ grep -Fq 'is_object($result) && method_exists($result, '\''getCode'\'') && $resu
   && ok "cdnSlave 重载按内核 200 判定、URL/附加证书上限截断且旧域名清理失败显式报错" \
   || bad "cdnSlave 仍把 500 当重载成功或 url/证书载荷无上限"
 R91_SAVE_BODY="$(sed -n '/public function save()/,/public function testRemote()/p' "$R91_BKP")"
-if printf '%s' "$R91_SAVE_BODY" | grep -Fq 'ep_session_release_lock();' \
-  && R91_LOCK_LINE="$(printf '%s' "$R91_SAVE_BODY" | grep -nF 'ep_session_release_lock();' | head -1 | cut -d: -f1)" \
-  && R91_CRON_LINE="$(printf '%s' "$R91_SAVE_BODY" | grep -nF "apicall('remotestorage', 'install_cron'" | head -1 | cut -d: -f1)" \
-  && [[ -n "$R91_LOCK_LINE" && -n "$R91_CRON_LINE" && "$R91_LOCK_LINE" -lt "$R91_CRON_LINE" ]]; then
+# 先计算行号再比较：避免大变量经管道传给 grep -q 提前退出触发 pipefail/SIGPIPE 误报。
+R91_LOCK_LINE="$(printf '%s' "$R91_SAVE_BODY" | grep -nF 'ep_session_release_lock();' | head -1 | cut -d: -f1)"
+R91_CRON_LINE="$(printf '%s' "$R91_SAVE_BODY" | grep -nF "apicall('remotestorage', 'install_cron'" | head -1 | cut -d: -f1)"
+if [[ -n "$R91_LOCK_LINE" && -n "$R91_CRON_LINE" && "$R91_LOCK_LINE" -lt "$R91_CRON_LINE" ]]; then
   ok "backupremote save 在写 cron 前释放会话锁"
 else
   bad "backupremote save 仍持会话锁执行慢动作 install_cron"
@@ -13218,6 +13218,36 @@ grep -Fq "\$raw_status = ep_request_str('status', '', null, false);" "$R107_MN" 
 grep -Fq 'php tests/php/admin_access_manynode_guard_test.php' "$ROOT/Makefile" \
   && grep -Fq 'PHP admin_access_manynode_guard_test: PASS=' "$ROOT/tests/php/admin_access_manynode_guard_test.php" \
   && ok "本轮新增 admin_access_manynode_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
+# ── 第 108 轮：迁移数组参数、节点/登录口令标量守卫与线路同步提前释放锁 ────────
+R108_MIG="$ROOT/data/kangle/nodewww/webftp/admin/control/migrate.ctl.php"
+R108_NODES="$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php"
+R108_SESS="$ROOT/data/kangle/nodewww/webftp/admin/control/session.ctl.php"
+R108_VIEWS="$ROOT/data/kangle/nodewww/webftp/admin/control/views.ctl.php"
+grep -Fq "\$migrate_port = intval(ep_request_str('migrate_port'));" "$R108_MIG" \
+  && grep -Fq "\$raw_prefix = ep_request_str('migrate_prefix', '', null, false);" "$R108_MIG" \
+  && grep -Fq "is_scalar(\$_SESSION['migrate_skey'])" "$R108_MIG" \
+  && grep -Fq "\$_SESSION['migrate_temp_del'] = intval(ep_request_str('migrate_temp_del'));" "$R108_MIG" \
+  && grep -Fq "\$this->migrate_nolog = \$_SESSION['migrate_nolog'] = intval(ep_request_str('migrate_nolog'));" "$R108_MIG" \
+  && ok "迁移添加对数组端口/选项/前缀/会话安全码统一用 ep_request_str 标量解析" \
+  || bad "migrate add 仍对数组端口/前缀 preg_match(array) 或 intval 误开启选项"
+grep -Fq "\$saved_db_passwd = isset(\$GLOBALS['node_cfg'][\$name]['db_passwd']) && is_scalar" "$R108_NODES" \
+  && grep -Fq "\$old_db_passwd = isset(\$GLOBALS['node_cfg'][\$name]['db_passwd']) && is_scalar" "$R108_NODES" \
+  && grep -Fq "fixPriv', array(\$db_host, \$db_user, \$old_db_passwd, \$db_passwd)" "$R108_NODES" \
+  && ok "节点编辑对历史数组 db_passwd 标量归一后再传 fixPriv" \
+  || bad "nodes edit 仍把数组历史口令传进 fixPriv/比较或读取缺失键告警"
+grep -Fq "is_scalar(\$GLOBALS['node_cfg']['localhost']['passwd'])" "$R108_SESS" \
+  && grep -Fq "is_scalar(\$GLOBALS['node_cfg']['localhost']['user'])" "$R108_SESS" \
+  && ok "管理员改密/登录对数组 node_cfg 账号口令安全降级为空串" \
+  || bad "session 控制器仍对数组历史 passwd/user 做 strval 告警"
+grep -Fq "\$bind_dir = is_scalar(\$bind_dir) ? strval(\$bind_dir) : '';" "$R108_VIEWS" \
+  && grep -A6 -F 'public function viewsSync()' "$R108_VIEWS" | grep -Fq 'ep_session_release_lock();' \
+  && ok "线路同步提前释放会话锁，数组 bind_dir 安全回落空串" \
+  || bad "viewsSync 读取 bind 目录前仍占用会话锁或 strval(array) 告警"
+grep -Fq 'php tests/php/admin_migrate_nodes_session_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP admin_migrate_nodes_session_guard_test: PASS=' "$ROOT/tests/php/admin_migrate_nodes_session_guard_test.php" \
+  && ok "本轮新增 admin_migrate_nodes_session_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
 printf '\n----------------------------------------------\n'
