@@ -186,6 +186,25 @@
 
 ### Changed
 
+- 新增 PECL 命令敏感路径拦截，BIND/phpMyAdmin/DNS 配置临时文件并发与软链加固：
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    在已有 `pearcmd.php` 基础上补充 `peclcmd.php` 敏感路径拦截，覆盖 Web 严格/均衡与 CDN 边缘；
+    现有正则断言扩展验证两个命令文件均命中。
+  - [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)：phpMyAdmin 配置临时文件
+    增加随机后缀，并在写入前拒绝符号链接临时路径（含 MySQL 账号与 blowfish secret）。
+  - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)：zone、record 配置与
+    rndc（含 TSIG 密钥）临时文件在原有 pid/短随机基础上追加 CSPRNG 随机后缀，写入前拒绝符号链接；
+    [dns.ctl.php](data/kangle/nodewww/webftp/api/control/dns.ctl.php)：同步初始化的 `ip.conf`
+    临时文件同样随机化并拒绝软链，降低并发保存/预置链接替换风险。
+  - 测试：新增 [round132_bind_temp_guard_test.php](tests/php/round132_bind_temp_guard_test.php)
+    （4 PASS）；[security_preset_test.php](tests/php/security_preset_test.php) 293 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 205 PASS；
+    [kangle-test.sh](tests/kangle-test.sh) 扩展第 132 轮断言（1753 PASS）。
+  - 回归：`make php-test` 123 个单测文件全部通过、`kangle-test.sh` 1753 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 156 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 敏感路径新增 PEAR 命令拦截、安全补丁开关失败回滚与首页缓存兜底加锁：
   - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
     [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：

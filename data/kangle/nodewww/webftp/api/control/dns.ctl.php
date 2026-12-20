@@ -439,6 +439,10 @@ class DnsControl extends Control
 			 * 互相覆盖；首次写入同样先写临时文件、经 checkConf 校验后再 rename，
 			 * 短写/语法错误配置不会直接落成线上 ip.conf。 */
 			$ip_tmp_file = $this->ip_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+			$ip_tmp_file .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+			if (is_link($ip_tmp_file)) {
+				whm_return(500);
+			}
 			$fp = @fopen($ip_tmp_file, 'wt');
 
 			if (!$fp) {

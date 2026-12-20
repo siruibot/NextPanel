@@ -1367,6 +1367,7 @@ if (class_exists('SecpresetAPI')) {
 		&& preg_match($exposeRe, '/pg_hba.conf') === 1
 		&& preg_match($exposeRe, '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php') === 1
 		&& preg_match($exposeRe, '/usr/local/lib/php/pearcmd.php') === 1
+		&& preg_match($exposeRe, '/usr/local/lib/php/peclcmd.php') === 1
 		&& preg_match($exposeRe, '/actuator/gateway/routes') === 1
 		&& preg_match($exposeRe, '/actuator/shutdown') === 1
 		&& preg_match($exposeRe, '/actuator/logfile') === 1

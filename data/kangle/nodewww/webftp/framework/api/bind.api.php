@@ -426,6 +426,11 @@ class BindAPI extends API
 		 * 同一 zone 时不再共用固定 <view>.tmp 互相覆盖出半截配置，且都先写临时文件并
 		 * 通过 named-checkzone 校验后再 rename，失败时旧 zone 原样保留。 */
 		$view_tmp_file = $view_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+		$view_tmp_file .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		if (is_link($view_tmp_file)) {
+			$this->setErrorMsg('临时 zone 文件为符号链接，已拒绝写入');
+			return false;
+		}
 		$fp = @fopen($view_tmp_file, "wt");
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败:" . $view_tmp_file . " line " . 301);
@@ -627,6 +632,11 @@ class BindAPI extends API
 		 * 截断目标文件，写入中途失败/进程被杀会留下半截 record.conf，named
 		 * 重启时整份配置不可解析，DNS 将无法启动。 */
 		$tmp_file = $record_file . '.tmp.' . getmypid();
+		$tmp_file .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		if (is_link($tmp_file)) {
+			$this->setErrorMsg('临时 zone 配置为符号链接，已拒绝写入');
+			return false;
+		}
 		$fp = fopen($tmp_file, "wt");
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败" . $tmp_file . " line " . 429);
@@ -1094,6 +1104,11 @@ class BindAPI extends API
 		/* 含 TSIG 密钥：写同目录唯一临时文件并收紧到 0600 后原子替换，
 		 * 短写/中断不再留下半截 rndc.conf 导致 rndc 控制通道失联。 */
 		$tmp = $file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+		$tmp .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		if (is_link($tmp)) {
+			$this->setErrorMsg('临时 rndc 配置为符号链接，已拒绝写入');
+			return false;
+		}
 		$fp = @fopen($tmp, "wb");
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败:" . $file . " line " . 626);

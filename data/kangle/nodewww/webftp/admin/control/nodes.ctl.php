@@ -438,7 +438,12 @@ class NodesControl extends Control
 		// 该文件含 MySQL 账号与 blowfish secret：直接 'wb' 会先截断旧配置，
 		// 短写后再 unlink 会把原本可用的 phpMyAdmin 配置一并删掉。先写同目录
 		// 临时文件、校验完整后原子 rename，失败时旧配置保持可用。
-		$phpmyadmin_tmp = $phpmyadmin_cfg . '.tmp.' . getmypid();
+		$phpmyadmin_tmp = $phpmyadmin_cfg . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		if (is_link($phpmyadmin_tmp)) {
+			$GLOBALS['last_error'] = '临时配置文件为符号链接，已拒绝写入';
+			header('Location:?c=nodes&a=editForm&e=flushconfig&name=' . $name);
+			exit();
+		}
 		$write_ok = false;
 		$fp = @fopen($phpmyadmin_tmp, 'wb');
 

@@ -14053,6 +14053,26 @@ grep -Fq '@file_put_contents($kangle_cache_file, $kpayload, LOCK_EX);' "$ROOT/da
   && ok "首页缓存兜底加锁、开关回滚夹具与第131轮测试已接线" \
   || bad "首页缓存锁或第131轮测试/夹具缺失"
 
+# ── 第 132 轮：PEAR/PECL 命令路径拦截与 BIND/phpMyAdmin 配置临时文件加固 ──
+grep -Fq 'pearcmd[.]php|peclcmd[.]php' "$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php" \
+  && grep -Fq 'pearcmd[.]php|peclcmd[.]php' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php" \
+  && grep -Fq 'peclcmd.php' "$ROOT/tests/php/security_preset_test.php" \
+  && grep -Fq 'peclcmd.php' "$ROOT/tests/php/security_preset_ext_test.php" \
+  && ok "Web/CDN 敏感路径新增 peclcmd.php 拦截并纳入测试" \
+  || bad "peclcmd.php 敏感路径拦截或测试缺失"
+grep -Fq "is_link(\$phpmyadmin_tmp)" "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && grep -Fq "random_int(1000, 999999) : mt_rand(1000, 9999)" "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+  && grep -Fq "is_link(\$view_tmp_file)" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq "is_link(\$tmp_file)" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq "is_link(\$tmp)" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+  && grep -Fq "is_link(\$ip_tmp_file)" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+  && ok "phpMyAdmin/BIND/DNS 配置临时文件随机后缀并拒绝符号链接预置" \
+  || bad "配置临时文件随机名或符号链接拒绝缺失"
+grep -Fq 'php tests/php/round132_bind_temp_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP round132_bind_temp_guard_test: PASS=' "$ROOT/tests/php/round132_bind_temp_guard_test.php" \
+  && ok "本轮新增 round132_bind_temp_guard_test 已注册到 Makefile" \
+  || bad "本轮新增测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
