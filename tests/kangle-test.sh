@@ -13809,6 +13809,50 @@ grep -Fq 'php tests/php/nonce_dns_lowload_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 nonce_dns_lowload_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 126 轮：PHP-CGI/HTTPoxy/云认证头预设加固与 PHP 可靠性守卫 ──
+R126_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R126_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R126_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+R126_ACME="$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php"
+R126_CERT="$ROOT/data/kangle/nodewww/webftp/api/control/cert.ctl.php"
+R126_FM="$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php"
+R126_MIG="$ROOT/data/kangle/nodewww/webftp/admin/control/migrate.ctl.php"
+R126_VH="$ROOT/data/kangle/nodewww/webftp/admin/control/vhost.ctl.php"
+R126_NOTIFY="$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php"
+grep -Fq 'CHAIN_POISON_PROXY' "$R126_SEC" \
+  && grep -Fq "CHAIN_POISON_PROXY => 'Proxy'" "$R126_SEC" \
+  && grep -Fq 'CHAIN_POISON_PROXY' "$R126_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_proxy_v1', 'Proxy', 'xorig'" "$R126_CDNP" \
+grep -Fq "CHAIN_POISON_XMSPRINCIPAL => 'X-MS-CLIENT-PRINCIPAL'" "$R126_SEC" \
+  && grep -Fq "'secpreset_cdn_poison_xamznoidc_v1', 'X-Amzn-Oidc-Data', 'xorig'" "$R126_CDNP" \
+  && grep -Fq 'auto_prepend_file|auto_append_file)[[:space:]]*(?:=|%3d|%3D)' "$R126_SEC" \
+  && grep -Fq 'auto_prepend_file|auto_append_file)[[:space:]]*(?:=|%3d|%3D)' "$R126_CDNP" \
+  && grep -Fq '%[aA][dD][dD]?' "$R126_SEC" \
+  && grep -Fq '%[aA][dD][dD]?' "$R126_CDNP" \
+  && ok "Web/CDN 预设新增 HTTPoxy/主机/Cookie/云认证伪造头与 PHP-CGI 参数注入拦截" \
+  || bad "安全预设缺少 HTTPoxy/云认证头或 PHP-CGI 参数注入规则"
+grep -Fq 'Proxy（HTTPoxy）' "$R126_TPL" \
+  && grep -Fq 'PHP-CGI 查询串参数注入' "$R126_TPL" \
+  && grep -Fq 'X-MS-CLIENT-PRINCIPAL' "$R126_TPL" \
+  && grep -Fq 'X-Goog-IAP-JWT-Assertion' "$R126_TPL" \
+  && ok "后台安全页文案同步 HTTPoxy/PHP-CGI/云认证头防护能力" \
+  || bad "后台安全页文案未同步第126轮安全能力"
+grep -Fq 'if (is_array($confs))' "$R126_ACME" \
+  && grep -Fq 'if (is_link($domainDir) || !is_dir($domainDir))' "$R126_ACME" \
+  && grep -Fq 'if (is_array($confs))' "$R126_CERT" \
+  && grep -Fq 'if (is_link($certDir) || !is_dir($certDir))' "$R126_CERT" \
+  && grep -Fq '$files = @glob($dir . '\''/*'\'');' "$R126_FM" \
+  && grep -Fq '$db_passwd_cfg' "$R126_MIG" \
+  && grep -Fq "!isset(\$vh_info['db_quota'])" "$R126_MIG" \
+  && grep -Fq "isset(\$list[\$i]['product_id']) && is_scalar(\$list[\$i]['product_id'])" "$R126_VH" \
+  && grep -Fq "bin2hex(random_bytes(16)) . '.ep@' . \$host" "$R126_NOTIFY" \
+  && ok "ACME/证书/文件清理/迁移/站点列表/通知 Message-ID 可靠性守卫已接线" \
+  || bad "第126轮 PHP 可靠性守卫缺失"
+grep -Fq 'php tests/php/preset_phpcgi_proxy_reliability_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP preset_phpcgi_proxy_reliability_test: PASS=' "$ROOT/tests/php/preset_phpcgi_proxy_reliability_test.php" \
+  && ok "本轮新增 preset_phpcgi_proxy_reliability_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

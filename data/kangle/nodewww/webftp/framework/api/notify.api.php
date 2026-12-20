@@ -790,7 +790,17 @@ class NotifyApi extends API
 		$host = $this->smtpHelloName();
 		$host = preg_replace('/[^A-Za-z0-9.\-]/', 'x', $host);
 
-		return md5(uniqid(strval(rand()), true)) . '.ep@' . $host;
+		if (function_exists('random_bytes')) {
+			try {
+				/* Message-ID 不再依赖可预测的 rand()+uniqid()，避免被用于
+				 * 推测相邻邮件标识或污染邮件线程。 */
+				return bin2hex(random_bytes(16)) . '.ep@' . $host;
+			}
+			catch (Exception $e) {
+			}
+		}
+
+		return md5(uniqid('', true) . strval(mt_rand())) . '.ep@' . $host;
 	}
 
 	private function normalizeText($text)

@@ -186,6 +186,38 @@
 
 ### Changed
 
+- 安全预设补充 PHP-CGI/HTTPoxy/云认证伪造头拦截与 ACME/证书/迁移健壮性守卫：
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    漏洞利用规则新增 PHP-CGI 查询串参数注入拦截（`allow_url_include`/`auto_prepend_file`/
+    `auto_append_file` 赋值、`-d`/`%2Dd`/`%ADd` 软连字符变体，正则使用 `\x26` 避免
+    字面 `&` 破坏 Access XML）；请求侧新增 HTTPoxy `Proxy` 头、`X-Host`/
+    `X-HTTP-Host-Override` 主机覆盖、`X-Original-Cookie`/`X-Forwarded-Cookie` 缓存
+    Cookie 污染、`X-Url-Scheme` 协议覆盖，以及 `X-MS-CLIENT-PRINCIPAL(-ID)`、
+    `X-Amzn-Oidc-Data`/`X-Amzn-Oidc-Access-Token`、`X-Goog-IAP-JWT-Assertion`/
+    `X-Goog-Authenticated-User-Email`、`X-Auth-Request-Email`/`X-Auth-Request-Groups`、
+    `X-Forwarded-Groups`/`X-Forwarded-Roles` 云网关与认证身份伪造头拦截链（CDN 聚合到
+    既有 `xorig` 特性，特性计数保持不变）。
+  - [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)：后台安全页
+    文案同步说明 HTTPoxy、主机/Cookie/云认证头与 PHP-CGI 参数注入防护。
+  - [acmessl.ctl.php](data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php)、
+    [cert.ctl.php](data/kangle/nodewww/webftp/api/control/cert.ctl.php)：证书目录扫描
+    跳过软链、`glob()` 失败降级，`.conf` 的 `Le_Domain`/`Le_API`/续期时间等字段要求
+    标量并校验域名格式，防止数组/穿越值参与路径拼接或在 PHP 8 触发告警/TypeError。
+  - [filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php)：
+    临时目录清理对 `glob()` 返回 false 降级；[migrate.ctl.php](data/kangle/nodewww/webftp/admin/control/migrate.ctl.php)：
+    `migrateSqlRestore()` 对缺失/数组态 `node_cfg.localhost`、`db_passwd`/`db_user` 与
+    脏 `db_quota` 做标量归一；[vhost.ctl.php](data/kangle/nodewww/webftp/admin/control/vhost.ctl.php)：
+    站点列表对脏行、缺失 `product_id` 与产品配置非数组守卫；[notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php)：
+    邮件 `Message-ID` 改用 CSPRNG 生成。
+  - 测试：新增 [preset_phpcgi_proxy_reliability_test.php](tests/php/preset_phpcgi_proxy_reliability_test.php)
+    （11 PASS），更新 [security_preset_test.php](tests/php/security_preset_test.php)（291 PASS）、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php)（203 PASS）；
+    已注册 [Makefile](Makefile) 并扩展 [kangle-test.sh](tests/kangle-test.sh) 第 126 轮断言。
+  - 回归：`make php-test` 117 个单测文件全部通过、`kangle-test.sh` 1730 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
+
 - API nonce/DNS 建库只读预检与异常调试响应头剥离：
   - [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)：`ep_api_nonce_db_consume()`
     先用只读 `sqlite_master` 查询确认 `ep_api_nonce` 表存在，存在时零 DDL 直接执行幂等

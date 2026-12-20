@@ -439,10 +439,13 @@ class CertControl extends Control
 						continue;
 					}
 					$certDir = $this->acmeHome . '/' . $entry;
-					if (!is_dir($certDir)) {
+					if (is_link($certDir) || !is_dir($certDir)) {
 						continue;
 					}
 					$real = $this->realDomainFromDir($certDir);
+					if ($real === '' || strpos($real, '..') !== false) {
+						continue;
+					}
 					if (!file_exists($certDir . '/fullchain.cer') || !file_exists($certDir . '/' . $real . '.key')) {
 						continue;
 					}
@@ -452,9 +455,9 @@ class CertControl extends Control
 						'domain' => $real,
 						'base_domain' => preg_replace('/^\*\./', '', $real),
 						'is_wildcard' => (strpos($real, '*') === 0) ? 1 : 0,
-						'issued_at' => (is_array($conf) && isset($conf['Le_CertCreateTimeStr'])) ? $conf['Le_CertCreateTimeStr'] : '',
-						'next_renew' => (is_array($conf) && isset($conf['Le_NextRenewTimeStr'])) ? $conf['Le_NextRenewTimeStr'] : '',
-						'cert' => $this->certInfo($pem),
+						'issued_at' => (is_array($conf) && isset($conf['Le_CertCreateTimeStr']) && is_scalar($conf['Le_CertCreateTimeStr'])) ? strval($conf['Le_CertCreateTimeStr']) : '',
+						'next_renew' => (is_array($conf) && isset($conf['Le_NextRenewTimeStr']) && is_scalar($conf['Le_NextRenewTimeStr'])) ? strval($conf['Le_NextRenewTimeStr']) : '',
+						'cert' => $this->certInfo($pem === false ? '' : $pem),
 					);
 				}
 				closedir($dh);
@@ -941,22 +944,40 @@ class CertControl extends Control
 	/** ECC 目录名带 _ecc 但目录内 conf/key 文件名是真实域名（acmessl 同源实现） */
 	private function realDomainFromDir($certDir)
 	{
-		$dirName = basename(rtrim($certDir, '/'));
+		$dirName = basename(rtrim(strval($certDir), '/'));
 		$real = preg_replace('/_ecc$/', '', $dirName);
+		$candidates = array();
 		$confFile = $certDir . '/' . $real . '.conf';
+
 		if (file_exists($confFile)) {
-			$conf = @parse_ini_file($confFile);
-			if (is_array($conf) && !empty($conf['Le_Domain'])) {
-				return $conf['Le_Domain'];
+			$candidates[] = $confFile;
+		}
+
+		/* glob 失败返回 false；conf 中 key[] 数组或 ../ 路径不能参与文件名拼接。 */
+		$confs = @glob($certDir . '/*.conf');
+
+		if (is_array($confs)) {
+			foreach ($confs as $cf) {
+				$candidates[] = $cf;
 			}
 		}
-		foreach (glob($certDir . '/*.conf') as $cf) {
+
+		foreach ($candidates as $cf) {
 			$conf = @parse_ini_file($cf);
-			if (is_array($conf) && !empty($conf['Le_Domain'])) {
-				return $conf['Le_Domain'];
+
+			if (!is_array($conf) || !isset($conf['Le_Domain']) || !is_scalar($conf['Le_Domain'])) {
+				continue;
+			}
+
+			$d = trim(strval($conf['Le_Domain']));
+
+			if ($d !== '' && strpos($d, '..') === false
+				&& preg_match('/^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/', $d)) {
+				return $d;
 			}
 		}
-		return $real;
+
+		return is_string($real) ? $real : '';
 	}
 
 	private function ensureDir($dir, $uid, $gid)

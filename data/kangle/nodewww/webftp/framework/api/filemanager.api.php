@@ -2044,8 +2044,12 @@ class FilemanagerApi extends API
 			return;
 		}
 
-		foreach (glob($dir . '/*') as $f) {
-			@unlink($f);
+		$files = @glob($dir . '/*');
+
+		if (is_array($files)) {
+			foreach ($files as $f) {
+				@unlink($f);
+			}
 		}
 
 		@rmdir($dir);

@@ -73,8 +73,17 @@ class VhostControl extends Control
 		$i = 0;
 
 		while ($i < count($list)) {
-			$list[$i]['product_name'] = isset($GLOBALS['vhostproduct_cfg'][$list[$i]['product_id']]['name'])
-				? $GLOBALS['vhostproduct_cfg'][$list[$i]['product_id']]['name'] : '';
+			/* 脏行/缺 product_id 或产品配置非数组时不再触发未定义下标告警。 */
+			if (!is_array($list[$i])) {
+				$list[$i] = array('product_name' => '');
+				++$i;
+				continue;
+			}
+			$pid = (isset($list[$i]['product_id']) && is_scalar($list[$i]['product_id']))
+				? strval($list[$i]['product_id']) : '';
+			$list[$i]['product_name'] = ($pid !== '' && isset($GLOBALS['vhostproduct_cfg'][$pid]['name'])
+				&& is_scalar($GLOBALS['vhostproduct_cfg'][$pid]['name']))
+				? strval($GLOBALS['vhostproduct_cfg'][$pid]['name']) : '';
 			++$i;
 		}
 
@@ -92,7 +101,9 @@ class VhostControl extends Control
 
 		if (is_array($products)) {
 			foreach ($products as $product) {
-				$p[$product['id']] = $product;
+				if (is_array($product) && isset($product['id']) && is_scalar($product['id'])) {
+					$p[strval($product['id'])] = $product;
+				}
 			}
 		}
 

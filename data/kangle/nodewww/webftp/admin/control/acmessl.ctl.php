@@ -129,22 +129,42 @@ class AcmesslControl extends control
 	 */
 	private function getRealDomainFromCertDir($certDir)
 	{
-		$dirName = basename(rtrim($certDir, '/'));
+		$dirName = basename(rtrim(strval($certDir), '/'));
 		$realDomain = preg_replace('/_ecc$/', '', $dirName);
+		$candidates = array();
 		$confFile = $certDir . '/' . $realDomain . '.conf';
+
 		if (file_exists($confFile)) {
-			$conf = @parse_ini_file($confFile);
-			if (!empty($conf['Le_Domain'])) {
-				return $conf['Le_Domain'];
+			$candidates[] = $confFile;
+		}
+
+		/* glob 在目录不可读/被删除时返回 false，直接 foreach 在 PHP 8 告警；
+		 * .conf 可能被异常版本写坏或写成 key[] 数组，逐项要求标量合法域名，
+		 * 防止数组参与路径拼接或 ../ 穿越证书目录。 */
+		$confs = @glob($certDir . '/*.conf');
+
+		if (is_array($confs)) {
+			foreach ($confs as $cf) {
+				$candidates[] = $cf;
 			}
 		}
-		foreach (glob($certDir . '/*.conf') as $cf) {
+
+		foreach ($candidates as $cf) {
 			$conf = @parse_ini_file($cf);
-			if (!empty($conf['Le_Domain'])) {
-				return $conf['Le_Domain'];
+
+			if (!is_array($conf) || !isset($conf['Le_Domain']) || !is_scalar($conf['Le_Domain'])) {
+				continue;
+			}
+
+			$d = trim(strval($conf['Le_Domain']));
+
+			if ($d !== '' && strpos($d, '..') === false
+				&& preg_match('/^(\*\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$/', $d)) {
+				return $d;
 			}
 		}
-		return $realDomain;
+
+		return is_string($realDomain) ? $realDomain : '';
 	}
 
 	/**
@@ -169,10 +189,13 @@ class AcmesslControl extends control
 				continue;
 			}
 			$domainDir = $dir . '/' . $entry;
-			if (!is_dir($domainDir)) {
+			if (is_link($domainDir) || !is_dir($domainDir)) {
 				continue;
 			}
 			$realDomain = $this->getRealDomainFromCertDir($domainDir);
+			if ($realDomain === '') {
+				continue;
+			}
 			$confFile   = $domainDir . '/' . $realDomain . '.conf';
 			$crtFile    = $domainDir . '/fullchain.cer';
 			$keyFile    = $domainDir . '/' . $realDomain . '.key';
@@ -180,17 +203,19 @@ class AcmesslControl extends control
 				continue;
 			}
 			$conf = @parse_ini_file($confFile);
+			$conf = is_array($conf) ? $conf : array();
 			$domain = $realDomain;
+			$api_raw = isset($conf['Le_API']) && is_scalar($conf['Le_API']) ? strval($conf['Le_API']) : '';
 			$certs[] = array(
 				'domain'    => $domain,
 				'base_domain' => preg_replace('/^\*\./', '', $domain),
 				'is_wildcard' => strpos($domain, '*') === 0 ? 1 : 0,
 				'crt_file'  => $crtFile,
 				'key_file'  => $keyFile,
-				'server'    => isset($conf['Le_API']) ? $this->caLabelFromApi($conf['Le_API']) : '',
-				'dns_plugin' => isset($conf['Le_DNS']) ? $conf['Le_DNS'] : '',
-				'Le_CertCreateTimeStr' => isset($conf['Le_CertCreateTimeStr']) ? $conf['Le_CertCreateTimeStr'] : '',
-				'Le_NextRenewTimeStr'  => isset($conf['Le_NextRenewTimeStr']) ? $conf['Le_NextRenewTimeStr'] : '',
+				'server'    => $api_raw !== '' ? $this->caLabelFromApi($api_raw) : '',
+				'dns_plugin' => isset($conf['Le_DNS']) && is_scalar($conf['Le_DNS']) ? strval($conf['Le_DNS']) : '',
+				'Le_CertCreateTimeStr' => isset($conf['Le_CertCreateTimeStr']) && is_scalar($conf['Le_CertCreateTimeStr']) ? strval($conf['Le_CertCreateTimeStr']) : '',
+				'Le_NextRenewTimeStr'  => isset($conf['Le_NextRenewTimeStr']) && is_scalar($conf['Le_NextRenewTimeStr']) ? strval($conf['Le_NextRenewTimeStr']) : '',
 			);
 		}
 		closedir($dh);
@@ -199,6 +224,12 @@ class AcmesslControl extends control
 
 	private function caLabelFromApi($api)
 	{
+		if (!is_scalar($api)) {
+			return '';
+		}
+
+		$api = strval($api);
+
 		if (strpos($api, 'letsencrypt.org') !== false) {
 			return strpos($api, 'acme-staging') !== false ? 'LE Staging' : 'Let\'s Encrypt';
 		}
@@ -795,7 +826,8 @@ class AcmesslControl extends control
 		}
 		$real = $this->getRealDomainFromCertDir($certDir);
 		$conf = @parse_ini_file($certDir . '/' . $real . '.conf');
-		$api = isset($conf['Le_API']) ? $conf['Le_API'] : 'letsencrypt';
+		$api = (is_array($conf) && isset($conf['Le_API']) && is_scalar($conf['Le_API'])
+			&& trim(strval($conf['Le_API'])) !== '') ? trim(strval($conf['Le_API'])) : 'letsencrypt';
 		$server = escapeshellarg($api);
 		$args = '--renew -d ' . escapeshellarg($real) . ' --home ' . escapeshellarg($this->acmeHome)
 			. ' --server ' . $server . ' --force';

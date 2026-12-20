@@ -91,6 +91,22 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XREMOTEADDR = 'secpreset_poison_xremoteaddr_v1';
 	const CHAIN_POISON_XPROXYUSERIP = 'secpreset_poison_xproxyuserip_v1';
 	const CHAIN_POISON_XORIGFWD = 'secpreset_poison_xorigfwd_v1';
+	const CHAIN_POISON_PROXY = 'secpreset_poison_proxy_v1';
+	const CHAIN_POISON_XHOSTHDR = 'secpreset_poison_xhosthdr_v1';
+	const CHAIN_POISON_XHTTPHOSTOVERRIDE = 'secpreset_poison_xhttphostoverride_v1';
+	const CHAIN_POISON_XORIGCOOKIE = 'secpreset_poison_xorigcookie_v1';
+	const CHAIN_POISON_XFWDCOOKIE = 'secpreset_poison_xfwdcookie_v1';
+	const CHAIN_POISON_XURLSCHEME = 'secpreset_poison_xurlscheme_v1';
+	const CHAIN_POISON_XAUTHREQEMAIL = 'secpreset_poison_xauthreqemail_v1';
+	const CHAIN_POISON_XAUTHREQGROUPS = 'secpreset_poison_xauthreqgroups_v1';
+	const CHAIN_POISON_XFWDGROUPS = 'secpreset_poison_xfwdgroups_v1';
+	const CHAIN_POISON_XFWDROLES = 'secpreset_poison_xfwdroles_v1';
+	const CHAIN_POISON_XMSPRINCIPAL = 'secpreset_poison_xmsprincipal_v1';
+	const CHAIN_POISON_XMSPRINCIPALID = 'secpreset_poison_xmsprincipalid_v1';
+	const CHAIN_POISON_XAMZNOIDC = 'secpreset_poison_xamznoidc_v1';
+	const CHAIN_POISON_XAMZNTOKEN = 'secpreset_poison_xamzntoken_v1';
+	const CHAIN_POISON_XGOOGIAP = 'secpreset_poison_xgoogiap_v1';
+	const CHAIN_POISON_XGOOGAUTHUSER = 'secpreset_poison_xgoogauthuser_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -321,6 +337,11 @@ class SecpresetAPI extends API
 			'\$\{jndi',
 			'jndi:(?:ldap|ldaps|rmi|iiop|dns):',
 			'php://(?:filter|input|expect|fd)',
+			/* PHP-CGI 查询串参数注入（CVE-2012-1823 / CVE-2024-4577 变体）：
+			 * `?-d+allow_url_include=1+-d+auto_prepend_file=php://input`
+			 * 及软连字符 %AD 伪装 `%ADd+...` 形式，直接改写 PHP 运行配置。 */
+			'(?:allow_url_include|auto_prepend_file|auto_append_file)[[:space:]]*(?:=|%3d|%3D)',
+			'(?:^|[?\x26])(?:-[dD]|%2[dD][dD]?|%[aA][dD][dD]?)[+[:space:]]*(?:allow_url_include|auto_prepend_file|auto_append_file|include_path|open_basedir|disable_functions)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload|resolv\.conf|hostname)',
@@ -2029,6 +2050,25 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XREMOTEADDR => 'X-Remote-Addr',
 			self::CHAIN_POISON_XPROXYUSERIP => 'X-ProxyUser-Ip',
 			self::CHAIN_POISON_XORIGFWD => 'X-Original-Forwarded-For',
+			/* HTTPoxy：CGI/FastCGI 会把请求头 Proxy 映射成 HTTP_PROXY 环境变量，
+			 * 让后端出站请求被攻击者代理劫持；按非标准头直接拒绝。 */
+			self::CHAIN_POISON_PROXY => 'Proxy',
+			self::CHAIN_POISON_XHOSTHDR => 'X-Host',
+			self::CHAIN_POISON_XHTTPHOSTOVERRIDE => 'X-HTTP-Host-Override',
+			self::CHAIN_POISON_XORIGCOOKIE => 'X-Original-Cookie',
+			self::CHAIN_POISON_XFWDCOOKIE => 'X-Forwarded-Cookie',
+			self::CHAIN_POISON_XURLSCHEME => 'X-Url-Scheme',
+			/* 认证代理/云网关身份头伪造：应用信任这些头时会直接造成越权登录。 */
+			self::CHAIN_POISON_XAUTHREQEMAIL => 'X-Auth-Request-Email',
+			self::CHAIN_POISON_XAUTHREQGROUPS => 'X-Auth-Request-Groups',
+			self::CHAIN_POISON_XFWDGROUPS => 'X-Forwarded-Groups',
+			self::CHAIN_POISON_XFWDROLES => 'X-Forwarded-Roles',
+			self::CHAIN_POISON_XMSPRINCIPAL => 'X-MS-CLIENT-PRINCIPAL',
+			self::CHAIN_POISON_XMSPRINCIPALID => 'X-MS-CLIENT-PRINCIPAL-ID',
+			self::CHAIN_POISON_XAMZNOIDC => 'X-Amzn-Oidc-Data',
+			self::CHAIN_POISON_XAMZNTOKEN => 'X-Amzn-Oidc-Access-Token',
+			self::CHAIN_POISON_XGOOGIAP => 'X-Goog-IAP-JWT-Assertion',
+			self::CHAIN_POISON_XGOOGAUTHUSER => 'X-Goog-Authenticated-User-Email',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

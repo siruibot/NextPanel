@@ -270,27 +270,32 @@ class MigrateControl extends Control
 			$this->migrate_result(500, '账号不能为空');
 		}
 
-		$G = $GLOBALS['node_cfg']['localhost'];
-		if (!$G['db_passwd'] || !$G['db_user']) {
+		/* node_cfg 首次安装/配置损坏时 localhost 键可能缺失或为数组，
+		 * 直接下标会触发告警甚至把数组当凭据拼进命令；统一按标量取值。 */
+		$G = (isset($GLOBALS['node_cfg']['localhost']) && is_array($GLOBALS['node_cfg']['localhost']))
+			? $GLOBALS['node_cfg']['localhost'] : array();
+		$db_passwd_cfg = (isset($G['db_passwd']) && is_scalar($G['db_passwd'])) ? strval($G['db_passwd']) : '';
+		$db_user_cfg = (isset($G['db_user']) && is_scalar($G['db_user'])) ? strval($G['db_user']) : '';
+		if ($db_passwd_cfg === '' || $db_user_cfg === '') {
 			$this->migrate_result(500, '数据库账号和密码错误');
 		}
 
 		$vh_info = daocall('vhost', 'getVhost', array($this->setting['migrate_prefix'] . $vh));
 
-		if (!$vh_info) {
+		if (!is_array($vh_info) || !$vh_info) {
 			$this->migrate_result(500, '该账号没有在本地创建');
 		}
 
-		if ($vh_info['db_quota'] <= 0) {
+		if (!isset($vh_info['db_quota']) || intval($vh_info['db_quota']) <= 0) {
 			$this->migrate_result(200, '没有数据库');
 		}
 
 		$arr['host'] = 'localhost';
-		$arr['user'] = $G['db_user'];
+		$arr['user'] = $db_user_cfg;
 		/* root 库口令只写 0600 option file；WHM 与 sh/mysql 命令行仅见路径。 */
 		$safe_dir = isset($GLOBALS['safe_dir']) ? rtrim($GLOBALS['safe_dir'], '/') : '';
 		$defaults = $safe_dir === '' ? false : ep_mysql_write_client_cnf(
-			$safe_dir . '/dbcnf', 'migrate-root.cnf', $G['db_passwd']
+			$safe_dir . '/dbcnf', 'migrate-root.cnf', $db_passwd_cfg
 		);
 
 		if ($defaults === false) {

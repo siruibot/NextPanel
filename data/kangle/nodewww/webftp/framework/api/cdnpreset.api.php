@@ -85,6 +85,22 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XREMOTEADDR = 'secpreset_cdn_poison_xremoteaddr_v1';
 	const CHAIN_POISON_XPROXYUSERIP = 'secpreset_cdn_poison_xproxyuserip_v1';
 	const CHAIN_POISON_XORIGFWD = 'secpreset_cdn_poison_xorigfwd_v1';
+	const CHAIN_POISON_PROXY = 'secpreset_cdn_poison_proxy_v1';
+	const CHAIN_POISON_XHOSTHDR = 'secpreset_cdn_poison_xhosthdr_v1';
+	const CHAIN_POISON_XHTTPHOSTOVERRIDE = 'secpreset_cdn_poison_xhttphostoverride_v1';
+	const CHAIN_POISON_XORIGCOOKIE = 'secpreset_cdn_poison_xorigcookie_v1';
+	const CHAIN_POISON_XFWDCOOKIE = 'secpreset_cdn_poison_xfwdcookie_v1';
+	const CHAIN_POISON_XURLSCHEME = 'secpreset_cdn_poison_xurlscheme_v1';
+	const CHAIN_POISON_XAUTHREQEMAIL = 'secpreset_cdn_poison_xauthreqemail_v1';
+	const CHAIN_POISON_XAUTHREQGROUPS = 'secpreset_cdn_poison_xauthreqgroups_v1';
+	const CHAIN_POISON_XFWDGROUPS = 'secpreset_cdn_poison_xfwdgroups_v1';
+	const CHAIN_POISON_XFWDROLES = 'secpreset_cdn_poison_xfwdroles_v1';
+	const CHAIN_POISON_XMSPRINCIPAL = 'secpreset_cdn_poison_xmsprincipal_v1';
+	const CHAIN_POISON_XMSPRINCIPALID = 'secpreset_cdn_poison_xmsprincipalid_v1';
+	const CHAIN_POISON_XAMZNOIDC = 'secpreset_cdn_poison_xamznoidc_v1';
+	const CHAIN_POISON_XAMZNTOKEN = 'secpreset_cdn_poison_xamzntoken_v1';
+	const CHAIN_POISON_XGOOGIAP = 'secpreset_cdn_poison_xgoogiap_v1';
+	const CHAIN_POISON_XGOOGAUTHUSER = 'secpreset_cdn_poison_xgoogauthuser_v1';
 
 	public function rulesFingerprint()
 	{
@@ -326,6 +342,10 @@ class CdnpresetAPI extends API
 			'\$\{jndi',
 			'jndi:(?:ldap|ldaps|rmi|iiop|dns):',
 			'php://(?:filter|input|expect|fd)',
+			/* PHP-CGI 查询串参数注入（CVE-2012-1823 / CVE-2024-4577 变体）：
+			 * `?-d+allow_url_include=1` / `%ADd+auto_prepend_file=php://input`。 */
+			'(?:allow_url_include|auto_prepend_file|auto_append_file)[[:space:]]*(?:=|%3d|%3D)',
+			'(?:^|[?\x26])(?:-[dD]|%2[dD][dD]?|%[aA][dD][dD]?)[+[:space:]]*(?:allow_url_include|auto_prepend_file|auto_append_file|include_path|open_basedir|disable_functions)',
 			'(?:expect|phar|zip|data)://[^/]',
 			'(?:glob|compress\.zlib|zlib|ogg|rar)://',
 			'(?:^|/)etc/(?:passwd|shadow|hosts|group|sudoers|crontab|ld\.so\.preload|resolv\.conf|hostname)',
@@ -599,6 +619,22 @@ class CdnpresetAPI extends API
 			'xremoteaddr' => array('secpreset_cdn_poison_xremoteaddr_v1', 'X-Remote-Addr', 'xorig'),
 			'xproxyuserip' => array('secpreset_cdn_poison_xproxyuserip_v1', 'X-ProxyUser-Ip', 'xorig'),
 			'xorigfwd' => array('secpreset_cdn_poison_xorigfwd_v1', 'X-Original-Forwarded-For', 'xorig'),
+			'proxy' => array('secpreset_cdn_poison_proxy_v1', 'Proxy', 'xorig'),
+			'xhostheader' => array('secpreset_cdn_poison_xhosthdr_v1', 'X-Host', 'xorig'),
+			'xhttphostoverride' => array('secpreset_cdn_poison_xhttphostoverride_v1', 'X-HTTP-Host-Override', 'xorig'),
+			'xorigcookie' => array('secpreset_cdn_poison_xorigcookie_v1', 'X-Original-Cookie', 'xorig'),
+			'xfwdcookie' => array('secpreset_cdn_poison_xfwdcookie_v1', 'X-Forwarded-Cookie', 'xorig'),
+			'xurlscheme' => array('secpreset_cdn_poison_xurlscheme_v1', 'X-Url-Scheme', 'xorig'),
+			'xauthreqemail' => array('secpreset_cdn_poison_xauthreqemail_v1', 'X-Auth-Request-Email', 'xorig'),
+			'xauthreqgroups' => array('secpreset_cdn_poison_xauthreqgroups_v1', 'X-Auth-Request-Groups', 'xorig'),
+			'xfwdgroups' => array('secpreset_cdn_poison_xfwdgroups_v1', 'X-Forwarded-Groups', 'xorig'),
+			'xfwdroles' => array('secpreset_cdn_poison_xfwdroles_v1', 'X-Forwarded-Roles', 'xorig'),
+			'xmsprincipal' => array('secpreset_cdn_poison_xmsprincipal_v1', 'X-MS-CLIENT-PRINCIPAL', 'xorig'),
+			'xmsprincipalid' => array('secpreset_cdn_poison_xmsprincipalid_v1', 'X-MS-CLIENT-PRINCIPAL-ID', 'xorig'),
+			'xamznoidc' => array('secpreset_cdn_poison_xamznoidc_v1', 'X-Amzn-Oidc-Data', 'xorig'),
+			'xamzntoken' => array('secpreset_cdn_poison_xamzntoken_v1', 'X-Amzn-Oidc-Access-Token', 'xorig'),
+			'xgoogiap' => array('secpreset_cdn_poison_xgoogiap_v1', 'X-Goog-IAP-JWT-Assertion', 'xorig'),
+			'xgoogauthuser' => array('secpreset_cdn_poison_xgoogauthuser_v1', 'X-Goog-Authenticated-User-Email', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

@@ -1665,6 +1665,48 @@ if (class_exists('SecpresetAPI')) {
 		&& intval($chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['regex']) === 1
 		&& intval($chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['nc']) === 1
 		&& $chains['secpreset_poison_xorigpath_v1']['models']['acl_header']['val'] === '.*');
+	$round126Poison = array(
+		'secpreset_poison_proxy_v1' => 'Proxy',
+		'secpreset_poison_xhosthdr_v1' => 'X-Host',
+		'secpreset_poison_xhttphostoverride_v1' => 'X-HTTP-Host-Override',
+		'secpreset_poison_xorigcookie_v1' => 'X-Original-Cookie',
+		'secpreset_poison_xfwdcookie_v1' => 'X-Forwarded-Cookie',
+		'secpreset_poison_xurlscheme_v1' => 'X-Url-Scheme',
+		'secpreset_poison_xauthreqemail_v1' => 'X-Auth-Request-Email',
+		'secpreset_poison_xauthreqgroups_v1' => 'X-Auth-Request-Groups',
+		'secpreset_poison_xfwdgroups_v1' => 'X-Forwarded-Groups',
+		'secpreset_poison_xfwdroles_v1' => 'X-Forwarded-Roles',
+		'secpreset_poison_xmsprincipal_v1' => 'X-MS-CLIENT-PRINCIPAL',
+		'secpreset_poison_xmsprincipalid_v1' => 'X-MS-CLIENT-PRINCIPAL-ID',
+		'secpreset_poison_xamznoidc_v1' => 'X-Amzn-Oidc-Data',
+		'secpreset_poison_xamzntoken_v1' => 'X-Amzn-Oidc-Access-Token',
+		'secpreset_poison_xgoogiap_v1' => 'X-Goog-IAP-JWT-Assertion',
+		'secpreset_poison_xgoogauthuser_v1' => 'X-Goog-Authenticated-User-Email',
+	);
+	$round126Ok = true;
+	foreach ($round126Poison as $chainName => $headerName) {
+		if (!isset($chains[$chainName])
+			|| $chains[$chainName]['table'] !== '!sec_preset_deny'
+			|| $chains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($chains[$chainName]['models']['acl_header'])
+			|| $chains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($chains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($chains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $chains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round126Ok = false;
+		}
+	}
+	preset_check('HTTPoxy Proxy 与主机/Cookie/云认证身份伪造头全部被拒绝', $round126Ok);
+	preset_check('漏洞利用规则拦截 PHP-CGI 查询串参数注入且不误伤普通参数',
+		$exploitRe !== ''
+		&& preg_match($exploitRe, '?-d+allow_url_include%3d1+-d+auto_prepend_file%3dphp://input') === 1
+		&& preg_match($exploitRe, '%ADd+auto_prepend_file=php://input') === 1
+		&& preg_match($exploitRe, '%2Dd+auto_prepend_file%3Dphp://input') === 1
+		&& preg_match($exploitRe, 'allow_url_include=1') === 1
+		&& preg_match($exploitRe, 'auto_append_file=php://input') === 1
+		&& preg_match($exploitRe, 'auto_prepend_file') === 0
+		&& preg_match($exploitRe, '?d=1&allow=on') === 0
+		&& preg_match($exploitRe, 'hello world') === 0);
 	$xfwdHost = isset($chains['secpreset_poison_xfwdhost_v1']) ? $chains['secpreset_poison_xfwdhost_v1'] : null;
 	preset_check('X-Forwarded-Host 伪造污染按绑定域名白名单拒绝（缺头放行）',
 		is_array($xfwdHost) && $xfwdHost['table'] === '!sec_preset_deny'
