@@ -14034,6 +14034,25 @@ grep -Fq "function_exists('random_int') ? random_int(1000, 999999)" "$ROOT/data/
   && ok "writeConfig 临时名随机化与第130轮新增测试已注册" \
   || bad "writeConfig 随机临时名或第130轮测试注册缺失"
 
+# ── 第 131 轮：PEAR 命令敏感路径拦截与开关失败回滚可靠性 ──
+grep -Fq 'eval-stdin[.]php|pearcmd[.]php' "$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php" \
+  && grep -Fq 'eval-stdin[.]php|pearcmd[.]php' "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php" \
+  && grep -Fq 'pearcmd.php' "$ROOT/tests/php/security_preset_test.php" \
+  && grep -Fq 'pearcmd.php' "$ROOT/tests/php/security_preset_ext_test.php" \
+  && ok "Web/CDN 敏感路径规则新增 pearcmd.php LFI-to-RCE 目标拦截并纳入测试" \
+  || bad "pearcmd.php 敏感路径拦截或测试缺失"
+grep -Fq 'old_master="$(dotenv_get SECURITY_PATCH_SYNC' "$ROOT/tools/security-patch-sync.sh" \
+  && grep -Fq '定时任务安装失败，已回滚开启操作' "$ROOT/tools/security-patch-sync.sh" \
+  && grep -Fq '定时任务移除失败，已回滚关闭操作' "$ROOT/tools/security-patch-sync.sh" \
+  && ok "安全补丁开关在调度安装/移除失败时回滚 .env 与状态缓存" \
+  || bad "安全补丁开关失败回滚逻辑缺失"
+grep -Fq '@file_put_contents($kangle_cache_file, $kpayload, LOCK_EX);' "$ROOT/data/kangle/nodewww/webftp/admin/control/index.ctl.php" \
+  && grep -Fq 'php tests/php/round131_rollback_pearcmd_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP round131_rollback_pearcmd_test: PASS=' "$ROOT/tests/php/round131_rollback_pearcmd_test.php" \
+  && grep -Fq '调度安装失败时 --set-enabled 1 返回非零' "$ROOT/tests/security-test.sh" \
+  && ok "首页缓存兜底加锁、开关回滚夹具与第131轮测试已接线" \
+  || bad "首页缓存锁或第131轮测试/夹具缺失"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

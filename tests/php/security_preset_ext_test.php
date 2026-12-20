@@ -956,6 +956,7 @@ ext_check('CDN 边缘路径扩展拦截 DB/SSH/Web 服务器配置与 Actuator �
 	&& preg_match($cdnPathsRe, '/apache2.conf') === 1
 	&& preg_match($cdnPathsRe, '/pg_hba.conf') === 1
 	&& preg_match($cdnPathsRe, '/vendor/phpunit/phpunit/src/Util/PHP/eval-stdin.php') === 1
+	&& preg_match($cdnPathsRe, '/usr/local/lib/php/pearcmd.php') === 1
 	&& preg_match($cdnPathsRe, '/actuator/gateway/routes') === 1
 	&& preg_match($cdnPathsRe, '/actuator/shutdown') === 1
 	&& preg_match($cdnPathsRe, '/actuator/logfile') === 1

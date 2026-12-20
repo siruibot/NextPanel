@@ -186,6 +186,23 @@
 
 ### Changed
 
+- 敏感路径新增 PEAR 命令拦截、安全补丁开关失败回滚与首页缓存兜底加锁：
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    敏感路径规则新增 `pearcmd.php`（PHP LFI-to-RCE 常见 PEAR 命令文件），覆盖 Web 严格/均衡
+    与 CDN 边缘路径规则；测试断言同步扩展。
+  - [security-patch-sync.sh](tools/security-patch-sync.sh)：`--set-enabled` 在定时任务安装/移除
+    失败时回滚 `.env` 中 `SECURITY_PATCH_SYNC`、`PHP_SECURITY_SYNC`、`MYSQL_SECURITY_SYNC`、
+    `PHPMYADMIN_SECURITY_SYNC` 并刷新状态缓存，避免“界面已切换但调度未生效”的半状态。
+  - [index.ctl.php](data/kangle/nodewww/webftp/admin/control/index.ctl.php)：首页 Kangle 信息
+    缓存兜底写入增加 `LOCK_EX`，避免并发写入交错。
+  - 测试：新增 [round131_rollback_pearcmd_test.php](tests/php/round131_rollback_pearcmd_test.php)
+    （3 PASS）；[security-test.sh](tests/security-test.sh) 增加不可写 cron 路径下的开关回滚夹具
+    （156 PASS）；[kangle-test.sh](tests/kangle-test.sh) 扩展第 131 轮断言（1750 PASS）。
+  - 回归：`make php-test` 122 个单测文件全部通过、`kangle-test.sh` 1750 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 156 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - phpMyAdmin 运行目录损坏自愈、响应调试头剥离扩展与 writeConfig 临时名随机化：
   - [security-patch-sync.sh](tools/security-patch-sync.sh)：识别 `dbadmin/runtime/` 缺失
     `Version.php` 等损坏状态，自动回退内置 `mysql/` 版本作为基线并强制重建 runtime；

@@ -523,6 +523,38 @@ else
   bad "--remove-schedule 未移除调度文件"
 fi
 
+# 开关调度失败必须回滚 .env，避免界面已切换但定时任务未生效的半状态
+cat > "$AP/rollback.env" <<'EOF'
+KANGLE_MODE=full
+SECURITY_PATCH_SYNC=0
+SECURITY_PATCH_SYNC_TIME=04:45
+PHP_SECURITY_SYNC=0
+MYSQL_SECURITY_SYNC=0
+PHPMYADMIN_SECURITY_SYNC=0
+EOF
+if env NP_SECURITY_PATCH_ENV_FILE="$AP/rollback.env" \
+  NP_SECURITY_PATCH_STATE_DIR="$AP/rollback-state" \
+  NP_SECURITY_PATCH_STATUS_CACHE="$AP/rollback-cache/status" \
+  NP_SECURITY_PATCH_CRON_FILE="/proc/np-invalid/nextpanel-security-patch" \
+  NP_SECURITY_PATCH_SYSTEMD_DIR="$AP/rollback-systemd" \
+  NP_SECURITY_PATCH_FORCE_CRON=1 \
+  NP_SECURITY_PATCH_SKIP_CRON_CHECK=1 \
+  NP_SECURITY_PATCH_ALLOW_NONROOT=1 \
+  "$SPTS" --set-enabled 1 >/dev/null 2>&1; then
+  bad "调度安装失败时未返回非零"
+else
+  ok "调度安装失败时 --set-enabled 1 返回非零"
+fi
+if grep -Fxq 'SECURITY_PATCH_SYNC=0' "$AP/rollback.env" \
+  && grep -Fxq 'PHP_SECURITY_SYNC=0' "$AP/rollback.env" \
+  && grep -Fxq 'MYSQL_SECURITY_SYNC=0' "$AP/rollback.env" \
+  && grep -Fxq 'PHPMYADMIN_SECURITY_SYNC=0' "$AP/rollback.env" \
+  && grep -Fq 'ENABLED=0' "$AP/rollback-cache/status"; then
+  ok "调度失败后 .env 四开关与状态缓存完整回滚为关闭"
+else
+  bad "调度失败后 .env 或状态缓存未回滚，出现半状态"
+fi
+
 # 安装/升级/巡检/卸载接线（默认开启）
 grep -Fq 'SECURITY_PATCH_SYNC_ON=1' "$ROOT/install.sh" \
   && grep -Fq 'tools/security-patch-sync.sh --install-schedule' "$ROOT/install.sh" \

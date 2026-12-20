@@ -1005,6 +1005,11 @@ set_enabled() {
     sp_err "未找到 .env：$ENV_FILE"
     return 1
   fi
+  local old_master old_php old_mysql old_pma
+  old_master="$(dotenv_get SECURITY_PATCH_SYNC "$ENV_FILE" 2>/dev/null || true)"
+  old_php="$(dotenv_get PHP_SECURITY_SYNC "$ENV_FILE" 2>/dev/null || true)"
+  old_mysql="$(dotenv_get MYSQL_SECURITY_SYNC "$ENV_FILE" 2>/dev/null || true)"
+  old_pma="$(dotenv_get PHPMYADMIN_SECURITY_SYNC "$ENV_FILE" 2>/dev/null || true)"
   dotenv_set SECURITY_PATCH_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（SECURITY_PATCH_SYNC）"; return 1; }
   dotenv_set PHP_SECURITY_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（PHP_SECURITY_SYNC）"; return 1; }
   dotenv_set MYSQL_SECURITY_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（MYSQL_SECURITY_SYNC）"; return 1; }
@@ -1019,16 +1024,30 @@ set_enabled() {
     install_schedule || rc=$?
     if [[ "$rc" -eq 0 ]]; then
       sp_log "安全补丁自动同步已开启（PHP / MySQL / phpMyAdmin，每日 $SCHED_TIME）"
-    else
-      sp_warn "已写入开启配置，但定时任务安装失败；可稍后运行 $0 --install-schedule"
     fi
   else
     remove_schedule || rc=$?
     if [[ "$rc" -eq 0 ]]; then
       sp_log "安全补丁自动同步已关闭"
-    else
-      sp_warn "已写入关闭配置，但定时任务移除失败；请检查系统调度"
     fi
+  fi
+  if [[ "$rc" -ne 0 ]]; then
+    # 调度动作失败时回滚 .env 开关，避免界面显示已切换但实际定时任务未生效的半状态
+    dotenv_set SECURITY_PATCH_SYNC "${old_master:-1}" "$ENV_FILE" || true
+    dotenv_set PHP_SECURITY_SYNC "${old_php:-1}" "$ENV_FILE" || true
+    dotenv_set MYSQL_SECURITY_SYNC "${old_mysql:-1}" "$ENV_FILE" || true
+    dotenv_set PHPMYADMIN_SECURITY_SYNC "${old_pma:-1}" "$ENV_FILE" || true
+    load_config
+    status_load
+    ST_ENABLED="$MASTER_ON"; ST_PHP="$PHP_ON"; ST_MYSQL="$MYSQL_ON"; ST_PHPMYADMIN="$PMA_ON"
+    ST_SCHEDULE="$(schedule_state)"; ST_SCHEDULE_TIME="$SCHED_TIME"
+    write_status_cache || sp_warn "写入安全补丁同步状态失败"
+    if [[ "$val" == "1" ]]; then
+      sp_warn "定时任务安装失败，已回滚开启操作；可修复调度后重试 $0 --set-enabled 1"
+    else
+      sp_warn "定时任务移除失败，已回滚关闭操作；请检查系统调度"
+    fi
+    return "$rc"
   fi
   ST_ENABLED="$MASTER_ON"; ST_PHP="$PHP_ON"; ST_MYSQL="$MYSQL_ON"; ST_PHPMYADMIN="$PMA_ON"
   ST_SCHEDULE="$(schedule_state)"; ST_SCHEDULE_TIME="$SCHED_TIME"

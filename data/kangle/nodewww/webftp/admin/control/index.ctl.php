@@ -212,7 +212,7 @@ class IndexControl extends Control
 								@ep_write_file_atomic($kangle_cache_file, $kpayload, 0600);
 							}
 							else {
-								@file_put_contents($kangle_cache_file, $kpayload);
+								@file_put_contents($kangle_cache_file, $kpayload, LOCK_EX);
 							}
 						}
 					}
