@@ -42,7 +42,8 @@ class WebwafControl extends Control
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {
-			$this->_tpl->assign('msg', $check_result);
+			$msg = (is_scalar($check_result) && strval($check_result) !== '') ? strval($check_result) : '无权限操作';
+			$this->_tpl->assign('msg', $msg);
 			return $this->_tpl->fetch('msg.html');
 		}
 

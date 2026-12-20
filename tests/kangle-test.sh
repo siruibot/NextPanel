@@ -13437,6 +13437,58 @@ grep -Fq 'php tests/php/realip_host_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 realip_host_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 117 轮：只读锁/消息标量兜底、域名脏归属与 writeConfig 低负载 ──
+R117_AS="$ROOT/data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php"
+R117_AU="$ROOT/data/kangle/nodewww/webftp/vhost/control/antiupload.ctl.php"
+R117_FL="$ROOT/data/kangle/nodewww/webftp/vhost/control/flow.ctl.php"
+R117_IX="$ROOT/data/kangle/nodewww/webftp/vhost/control/index.ctl.php"
+R117_DM="$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php"
+R117_UTH="$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"
+R117_CAP="$ROOT/data/kangle/nodewww/webftp/vhost/control/capability.ctl.php"
+R117_H3="$ROOT/data/kangle/nodewww/webftp/vhost/control/http3.ctl.php"
+R117_WW="$ROOT/data/kangle/nodewww/webftp/vhost/control/webwaf.ctl.php"
+R117_ADM="$ROOT/data/kangle/nodewww/webftp/admin/control/domain.ctl.php"
+R117_MSG="/tmp/ep_r117_msg.$$"
+: > "$R117_MSG"
+for f in anticc banip cache certledger connection geoip protection response rewrite whitelist antisql antiupload; do
+  grep -Fq "\$msg = is_scalar(\$msg) ? strval(\$msg) : '操作失败，请重试';" "$ROOT/data/kangle/nodewww/webftp/vhost/control/$f.ctl.php" || echo "$f" >> "$R117_MSG"
+done
+if [ ! -s "$R117_MSG" ]; then
+  ok "vhost 控制器 show_msg/showMsg 对数组消息统一回落，不再向模板传数组"
+else
+  bad "仍有控制器 show_msg 未对数组消息兜底：$(cat "$R117_MSG" 2>/dev/null)"
+fi
+rm -f "$R117_MSG"
+grep -Fq "\$msg = (is_scalar(\$check_result) && strval(\$check_result) !== '') ? strval(\$check_result) : '无权限操作';" "$R117_AS" \
+  && grep -Fq "\$msg = (is_scalar(\$check_result) && strval(\$check_result) !== '') ? strval(\$check_result) : '无权限操作';" "$R117_CAP" \
+  && grep -Fq "\$msg = (is_scalar(\$check_result) && strval(\$check_result) !== '') ? strval(\$check_result) : '无权限操作';" "$R117_H3" \
+  && grep -Fq "\$msg = (is_scalar(\$check_result) && strval(\$check_result) !== '') ? strval(\$check_result) : '无权限操作';" "$R117_WW" \
+  && ok "访问控制拒绝页面分支对数组 checkAccess 返回回落字符串提示" \
+  || bad "antisql/capability/http3/webwaf 仍把数组 checkAccess 直传模板 msg"
+grep -A6 'public function antisqlFrom()' "$R117_AS" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 'public function antiuploadFrom()' "$R117_AU" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 'public function viewFlow()' "$R117_FL" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A10 'public function top()' "$R117_IX" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 'public function domainAdd()' "$R117_ADM" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 'public function domainDel()' "$R117_ADM" | grep -Fq 'ep_session_release_lock();' \
+  && ok "antisql/antiupload/flow/top 只读页与 admin 保留域名写操作先释放会话锁" \
+  || bad "只读页仍占锁阻塞同浏览器并发，或写保留域名未释放会话锁"
+grep -Fq '$owner !== strval($vhost)' "$R117_DM" \
+  && grep -Fq "if (is_array(\$vhostinfo) && (!isset(\$vhostinfo['recordid']) || !is_scalar(\$vhostinfo['recordid']))) {" "$R117_DM" \
+  && grep -Fq "releaseForeignDomain(\$ret['vhost'], \$domain2, \$vhost)" "$R117_DM" \
+  && grep -Fq "\$subdir = (isset(\$user['subdir']) && is_scalar(\$user['subdir'])) ? strval(\$user['subdir']) : '';" "$R117_DM" \
+  && ok "domain 控制器对脏归属 fail-closed、recordid/子目录标量归一且保留泛域授权" \
+  || bad "domain 控制器仍可能被脏 vhostinfo 行绕过归属校验或触发数组告警"
+grep -Fq '@fwrite($fp, $body) !== strlen($body)' "$R117_UTH" \
+  && grep -Fq '$ok = (@fwrite($fp, $head) === strlen($head));' "$R117_UTH" \
+  && grep -Fq 'private function formatItemConfig($node, $keyname, $cfg_name)' "$R117_UTH" \
+  && ok "writeConfig 拼块一次写入减少系统调用，并保留头部短写校验" \
+  || bad "writeConfig 仍逐项 fwrite 或丢失短写长度校验"
+grep -Fq 'php tests/php/vhost_readonly_msg_domain_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_readonly_msg_domain_test: PASS=' "$ROOT/tests/php/vhost_readonly_msg_domain_test.php" \
+  && ok "本轮新增 vhost_readonly_msg_domain_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

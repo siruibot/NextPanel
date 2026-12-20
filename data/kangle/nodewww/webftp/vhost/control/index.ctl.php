@@ -134,6 +134,8 @@ class IndexControl extends Control
 
 	public function top()
 	{
+		// 顶部栏每次页面加载都会读取站点/模板环境，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		$this->assign('vhost', $vhost);
 		/* 用户可能直接打开子页面（未先经过首页），此时会话里还没有 user/quota，

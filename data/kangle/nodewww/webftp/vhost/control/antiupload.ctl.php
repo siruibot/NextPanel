@@ -16,6 +16,8 @@ class AntiuploadControl extends Control
 
 	public function antiuploadFrom()
 	{
+		// 访问链读取/建表需等待 WHM 返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array('free', '2.9.6'));
 
 		if ($check_result !== true) {
@@ -201,6 +203,7 @@ class AntiuploadControl extends Control
 
 	private function show_msg($msg)
 	{
+		$msg = is_scalar($msg) ? strval($msg) : '操作失败，请重试';
 		$this->_tpl->assign('msg', $msg);
 		return $this->_tpl->fetch('msg.html');
 	}

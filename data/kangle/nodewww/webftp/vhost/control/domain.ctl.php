@@ -14,9 +14,25 @@ class DomainControl extends Control
 
 	public function show()
 	{
+		// 域名页可能触发 DNS 解析与数据库查询，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$vhost = getRole('vhost');
 		/* 用户可能直接打开域名页（未先经过首页），缺失会话时回落数据库。 */
 		$user = ep_vhost_user($vhost);
+		/* 历史脏行/精简行可能缺字段或字段为数组：补标量默认值，
+		 * 避免下方 str_replace/strpos/assign 对数组产生 TypeError 或告警。 */
+		if (!is_array($user)) {
+			$user = array();
+		}
+
+		$user_defaults = array('name' => '', 'cdn' => 0, 'port' => '', 'subdir_flag' => 0, 'subdir' => '');
+
+		foreach ($user_defaults as $uk => $uv) {
+			if (!isset($user[$uk]) || !is_scalar($user[$uk])) {
+				$user[$uk] = $uv;
+			}
+		}
+
 		$cname_host = daocall('setting', 'get', array('cname_host'));
 
 		if ($cname_host) {
@@ -257,6 +273,12 @@ class DomainControl extends Control
 	 */
 	private function releaseForeignDomain($owner, $domain, $current)
 	{
+		/* 历史脏 vhostinfo 行的 vhost 字段可能缺失或为数组，统一标量化后再比较/传参，
+		 * 避免 strval(array) 告警或数组与字符串松散比较绕过归属校验。 */
+		$owner = is_scalar($owner) ? strval($owner) : '';
+		$domain = is_scalar($domain) ? strval($domain) : '';
+		$current = is_scalar($current) ? strval($current) : '';
+
 		if (strval($owner) === strval($current)) {
 			return true;
 		}
@@ -292,8 +314,12 @@ class DomainControl extends Control
 			$ret = daocall('vhostinfo', 'findDomain', array($domain));
 
 			if ($ret) {
-				if (($ret['vhost'] != $vhost)) {
-					if (!$this->releaseForeignDomain($ret['vhost'], $domain, $vhost)) {
+				/* findDomain 可能返回缺 vhost 键/非标量的脏行：按未知归属 fail-closed 处理，
+				 * 不允许借空 owner 绕过占用校验。 */
+				$owner = (is_array($ret) && isset($ret['vhost']) && is_scalar($ret['vhost'])) ? strval($ret['vhost']) : '';
+
+				if ($owner !== strval($vhost)) {
+					if (!$this->releaseForeignDomain($owner, $domain, $vhost)) {
 						exit('该域名已被他人绑定，请联系管理员');
 					}
 					$isreplace = false;
@@ -327,6 +353,10 @@ class DomainControl extends Control
 				for($i = 1; $i < count($labels) - 1; ++$i){
 					$domain2 = '*.' . implode('.', array_slice($labels, $i));
 					$ret = daocall('vhostinfo', 'findDomain', array($domain2));
+
+					if (is_array($ret) && isset($ret['vhost']) && !is_scalar($ret['vhost'])) {
+						$ret['vhost'] = '';
+					}
 
 					if ($ret && (!isset($ret['vhost']) || $ret['vhost'] != $vhost)) {
 						if (!$this->releaseForeignDomain($ret['vhost'], $domain2, $vhost)) {
@@ -452,7 +482,7 @@ class DomainControl extends Control
 			}
 		}
 		else {
-			$subdir = $user['subdir'];
+			$subdir = (isset($user['subdir']) && is_scalar($user['subdir'])) ? strval($user['subdir']) : '';
 		}
 
 		/* 非 CDN 站点的子目录会参与 doc_root 拼接（copyIndexForUser、伪静态
@@ -511,9 +541,14 @@ class DomainControl extends Control
 			if ($find_vhost_domain) {
 				$vhostinfo = daocall('vhost', 'getVhost', array($vhost));
 
+				// 脏行可能缺 recordid 或为数组：先归一为整数，避免未定义下标/数组比较告警。
+				if (is_array($vhostinfo) && (!isset($vhostinfo['recordid']) || !is_scalar($vhostinfo['recordid']))) {
+					$vhostinfo['recordid'] = 0;
+				}
+
 				// getVhost 失败返回 false，取 ['recordid'] 在 PHP 8 告警。
 				if (is_array($vhostinfo) && 0 < $vhostinfo['recordid']) {
-					@apicall('record', 'delDnsdunRecord', array($vhostinfo['recordid']));
+					@apicall('record', 'delDnsdunRecord', array(intval($vhostinfo['recordid'])));
 				}
 			}
 		}

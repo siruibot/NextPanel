@@ -8,6 +8,8 @@ class FlowControl extends Control
 	 */
 	public function viewFlow()
 	{
+		// 流量查询需等待 SQLite 读取，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$name = getRole('vhost');
 		$t_type = filterParam(isset($_REQUEST['t']) ? $_REQUEST['t'] : '', 'word');
 

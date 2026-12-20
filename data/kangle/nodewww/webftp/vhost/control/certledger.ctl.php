@@ -470,6 +470,7 @@ class CertledgerControl extends Control
 
 	private function show_msg($msg)
 	{
+		$msg = is_scalar($msg) ? strval($msg) : '操作失败，请重试';
 		$this->_tpl->assign('msg', $msg);
 		$this->_tpl->assign('jump_url', '?c=certledger&a=form');
 		$this->_tpl->assign('button_text', '返回重新填写');

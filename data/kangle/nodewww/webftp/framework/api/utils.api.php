@@ -494,10 +494,25 @@ class UtilsAPI extends API
 		$head = "<?php\r\n";
 		$ok = (@fwrite($fp, $head) === strlen($head));
 
+		/* 低负载：原实现每个配置项单独 fwrite 一行，节点/设置字段多时一次保存
+		 * 产生数十次系统调用；先拼成单块再一次写入，仍写临时文件后原子 rename。
+		 * 脏 $nodes / 非数组行 / 缺键行统一跳过，避免 foreach 与下标告警。 */
+		if (!is_array($nodes)) {
+			$nodes = array();
+		}
+
+		$body = '';
+
 		foreach ($nodes as $node) {
-			if (!$this->writeItemConfig($fp, $node, $keyname, $cfg_name)) {
-				$ok = false;
+			if (!is_array($node)) {
+				continue;
 			}
+
+			$body .= $this->formatItemConfig($node, $keyname, $cfg_name);
+		}
+
+		if ($body !== '' && @fwrite($fp, $body) !== strlen($body)) {
+			$ok = false;
 		}
 
 		$tail = '?>';
@@ -523,19 +538,32 @@ class UtilsAPI extends API
 		return true;
 	}
 
-	private function writeItemConfig($fp, $node, $keyname, $cfg_name)
+	private function formatItemConfig($node, $keyname, $cfg_name)
 	{
 		// 键名/键值都可能来自管理端表单，直接拼进 PHP 源码时含引号即可注入代码。
 		// 统一交给 var_export：既保留原值（含 $、反斜杠），又生成合法字面量。
+		/* 缺键/数组键安全回落空串字面量，避免 PHP 8 下 Undefined array key 与
+		 * Array to string conversion 告警；已有标量键沿用原 var_export 路径。 */
+		if (!is_scalar($keyname)) {
+			$keyname = '';
+		}
+
+		if (isset($node[$keyname]) && is_scalar($node[$keyname])) {
+			$node_key = var_export((string) $node[$keyname], true);
+		}
+		else {
+			$node_key = "''";
+		}
+
 		$str = '$GLOBALS[' . var_export($cfg_name . '_cfg', true) . ']['
-			. var_export((string) $node[$keyname], true) . ']=array(';
+			. $node_key . ']=array(';
 		$item = '';
 		$keys = array_keys($node);
 		$i = 0;
 
 		while ($i < count($keys)) {
 			$key = $keys[$i];
-			$value = $node[$key];
+			$value = isset($node[$key]) ? $node[$key] : '';
 
 			if ($item != '') {
 				$item .= ',';
@@ -547,7 +575,7 @@ class UtilsAPI extends API
 		}
 
 		$str .= $item . ");\r\n";
-		return (@fwrite($fp, $str) === strlen($str));
+		return $str;
 	}
 
 	public function xmlencode($str)

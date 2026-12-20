@@ -16,6 +16,8 @@ class AntisqlControl extends Control
 
 	public function antisqlFrom()
 	{
+		// 访问链读取/建表需等待 WHM 返回，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$this->antisqlAddTable();
 		$result = $this->access->listChain(SQL_TABLE_NAME);
 		// 无规则或内核读取失败时模板仍 foreach $sql，未初始化会告警。
@@ -50,7 +52,8 @@ class AntisqlControl extends Control
 		$check_result = apicall('access', 'checkAccess', array('free', '2.9.6'));
 
 		if ($check_result !== true) {
-			$this->_tpl->assign('msg', $check_result);
+			$msg = (is_scalar($check_result) && strval($check_result) !== '') ? strval($check_result) : '无权限操作';
+			$this->_tpl->assign('msg', $msg);
 			return $this->_tpl->fetch('msg.html');
 		}
 
@@ -163,6 +166,7 @@ class AntisqlControl extends Control
 
 	private function show_msg($msg)
 	{
+		$msg = is_scalar($msg) ? strval($msg) : '操作失败，请重试';
 		$this->_tpl->assign('msg', $msg);
 		return $this->_tpl->fetch('msg.html');
 	}

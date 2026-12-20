@@ -48,6 +48,8 @@ class DomainControl extends Control
 	public function domainAdd()
 	{
 		$this->require_post();
+		// 写保留域名配置文件可能受磁盘/权限影响，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		// trim() 参数加 is_scalar 守卫：PHP 8 下 $_* 可能为数组，trim(array) 抛 TypeError，未定义或数组时降级为空串。
 		$domain_name = ep_request_str('domain_name');
 
@@ -72,6 +74,8 @@ class DomainControl extends Control
 	public function domainDel()
 	{
 		$this->require_post();
+		// 写保留域名配置文件可能受磁盘/权限影响，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$del_domain_name = ep_request_str('domain_name');
 
 		if ($del_domain_name === '' || !preg_match('/^[A-Za-z0-9*._-]+$/', $del_domain_name)) {

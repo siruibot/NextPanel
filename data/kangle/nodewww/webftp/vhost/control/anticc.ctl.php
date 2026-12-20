@@ -428,6 +428,7 @@ class AnticcControl extends Control
 
 	private function show_msg($msg)
 	{
+		$msg = is_scalar($msg) ? strval($msg) : '操作失败，请重试';
 		$this->_tpl->assign('msg', $msg);
 		return $this->_tpl->fetch('msg.html');
 	}

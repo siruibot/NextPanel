@@ -185,6 +185,38 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+
+- 全仓深度审计：vhost 只读页锁释放/消息标量兜底、域名脏归属与配置写入低负载：
+  - [antisql.ctl.php](data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php)、
+    [antiupload.ctl.php](data/kangle/nodewww/webftp/vhost/control/antiupload.ctl.php)、
+    [flow.ctl.php](data/kangle/nodewww/webftp/vhost/control/flow.ctl.php)、
+    [index.ctl.php](data/kangle/nodewww/webftp/vhost/control/index.ctl.php)：`antisqlFrom()`/
+    `antiuploadFrom()`/`viewFlow()`/`top()` 在读取 WHM 访问链、SQLite 流量或模板环境前
+    先 `ep_session_release_lock()`，避免只读页面等待期间阻塞同浏览器并发请求。
+  - vhost 控制器消息兜底：`anticc`/`antisql`/`antiupload`/`banip`/`cache`/`certledger`/
+    `geoip`/`protection`/`response`/`rewrite`/`whitelist` 的 `show_msg()` 与 `connection`
+    的 `showMsg()` 对非标量消息回落「操作失败，请重试」；`antisql`/`capability`/`http3`/
+    `webwaf` 的访问拒绝分支对数组 `checkAccess` 返回回落「无权限操作」，不再把数组交给模板。
+  - [domain.ctl.php](data/kangle/nodewww/webftp/vhost/control/domain.ctl.php)：`show()`
+    释放会话锁并将 `name`/`cdn`/`port`/`subdir_flag`/`subdir` 归一为标量；`add()` 对
+    `findDomain` 缺 `vhost` 键/数组 `vhost` 按未知归属 fail-closed 拒绝，泛域循环将数组
+    `vhost` 归为空串并保留统一授权入口；`releaseForeignDomain()` 参数标量化；`del()` 先
+    归一缺失/数组 `recordid` 再按整数传远端删除。
+  - [admin/control/domain.ctl.php](data/kangle/nodewww/webftp/admin/control/domain.ctl.php)：
+    `domainAdd()`/`domainDel()` 在 `require_post()` 后释放会话锁再原子写保留域名配置。
+  - [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)：`writeConfig()`
+    将全部配置项拼成单块一次 `fwrite`（节点/设置字段多时减少数十次系统调用），跳过非数组
+    脏节点；`formatItemConfig()` 对缺键/数组键安全回落空串字面量，保持原 `var_export`
+    输出格式与临时文件原子 rename。
+  - 新增 [vhost_readonly_msg_domain_test.php](tests/php/vhost_readonly_msg_domain_test.php)
+    （45 PASS）：动态覆盖 12 个控制器消息兜底与无数组直传、4 个访问拒绝分支、
+    `antisqlFrom`/`antiuploadFrom`/`viewFlow`/`top` 锁顺序、`domain` show/add/del 脏数据、
+    admin 保留域名锁与 `writeConfig` 单块写入/脏节点。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 117 轮 6 项静态断言。
+  - 回归：`make php-test` 108 个单测文件全部通过（新增 45 PASS）、
+    `kangle-test.sh` 1695 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：Realip 只读锁/数组消息与 Host SSH 开关/改密标量解析：
   - [realip.ctl.php](data/kangle/nodewww/webftp/vhost/control/realip.ctl.php)：
     `realipForm()` 在读取访问链/状态前释放文件会话锁；对非数组状态与数组 `msg`
