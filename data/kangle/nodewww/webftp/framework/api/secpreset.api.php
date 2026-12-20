@@ -82,6 +82,10 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XWEBAUTH = 'secpreset_poison_xwebauth_v1';
 	const CHAIN_POISON_XCLIENTCERT = 'secpreset_poison_xclientcert_v1';
 	const CHAIN_POISON_XSSLCLIENT = 'secpreset_poison_xsslclient_v1';
+	const CHAIN_POISON_XAUTHUSERHDR = 'secpreset_poison_xauthuserhdr_v1';
+	const CHAIN_POISON_XAUTHREQUSER = 'secpreset_poison_xauthrequser_v1';
+	const CHAIN_POISON_XFWDEMAIL = 'secpreset_poison_xfwdemail_v1';
+	const CHAIN_POISON_XFWDPREF = 'secpreset_poison_xfwdpref_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2011,6 +2015,10 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XWEBAUTH => 'X-WEBAUTH-USER',
 			self::CHAIN_POISON_XCLIENTCERT => 'X-Forwarded-Client-Cert',
 			self::CHAIN_POISON_XSSLCLIENT => 'X-SSL-Client-S-DN',
+			self::CHAIN_POISON_XAUTHUSERHDR => 'X-Auth-User',
+			self::CHAIN_POISON_XAUTHREQUSER => 'X-Auth-Request-User',
+			self::CHAIN_POISON_XFWDEMAIL => 'X-Forwarded-Email',
+			self::CHAIN_POISON_XFWDPREF => 'X-Forwarded-Preferred-Username',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2893,7 +2901,7 @@ class SecpresetAPI extends API
 			),
 			'mark_add_header#csp' => array(
 				'attr' => 'Content-Security-Policy',
-				'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+				'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests",
 				'force' => 0,
 			),
 			'mark_add_header#coop' => array(
@@ -2924,6 +2932,9 @@ class SecpresetAPI extends API
 				'val' => 'same-site',
 				'force' => 0,
 			),
+			'mark_remove_header#pagespeed' => array('attr' => 'X-Page-Speed', 'val' => '.*'),
+			'mark_remove_header#modpagespeed' => array('attr' => 'X-Mod-Pagespeed', 'val' => '.*'),
+			'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
 		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {

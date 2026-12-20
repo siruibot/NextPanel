@@ -26,14 +26,27 @@ class AdmincronControl extends Control
 		$keyword = ep_request_str('keyword');
 		$all = daocall('admincron', 'getList', array());
 		$all = is_array($all) ? $all : array();
+		$clean = array();
+
+		/* DAO 返回的脏行/数组字段会让模板与关键词检索产生 Array to string 告警；
+		 * 统一归一为标量默认值后再排序/分页。 */
+		foreach ($all as $task) {
+			$task = $this->cleanTask($task);
+
+			if ($task !== null) {
+				$clean[] = $task;
+			}
+		}
+
+		$all = $clean;
 
 		if ($keyword !== '') {
 			$matched = array();
 
 			foreach ($all as $task) {
-				if (stripos(strval($task['name']), $keyword) !== false
-					|| stripos(strval($task['cmd']), $keyword) !== false
-					|| stripos(strval($task['cron']), $keyword) !== false) {
+				if (stripos($task['name'], $keyword) !== false
+					|| stripos($task['cmd'], $keyword) !== false
+					|| stripos($task['cron'], $keyword) !== false) {
 					$matched[] = $task;
 				}
 			}
@@ -44,15 +57,16 @@ class AdmincronControl extends Control
 		$count = count($all);
 
 		foreach ($all as $key => $task) {
-			$all[$key]['cron_desc'] = apicall('admincron', 'describe', array($task['cron']));
-			$all[$key]['last_run_text'] = intval($task['last_run']) > 0 ? date('Y-m-d H:i:s', intval($task['last_run'])) : '—';
-			$st = intval($task['last_status']);
+			$desc = apicall('admincron', 'describe', array($task['cron']));
+			$all[$key]['cron_desc'] = is_scalar($desc) ? strval($desc) : $task['cron'];
+			$all[$key]['last_run_text'] = $task['last_run'] > 0 ? date('Y-m-d H:i:s', $task['last_run']) : '—';
+			$st = $task['last_status'];
 			$all[$key]['status_text'] = ($st === 1) ? '成功' : (($st === 2) ? '失败' : '未执行');
 		}
 
 		$page_count = 15;
 		$total_page = max(1, (int) ceil($count / $page_count));
-		$page = intval(isset($_REQUEST['page']) ? $_REQUEST['page'] : 1);
+		$page = intval(ep_request_str('page', '1'));
 
 		if ($page < 1) {
 			$page = 1;
@@ -93,10 +107,10 @@ class AdmincronControl extends Control
 	public function editForm()
 	{
 		apicall('admincron', 'ensureTable', array());
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
-		$task = daocall('admincron', 'get', array($id));
+		$id = $this->requestId();
+		$task = $this->cleanTask(daocall('admincron', 'get', array($id)));
 
-		if (!$task) {
+		if ($task === null) {
 			$this->_tpl->assign('msg', '任务不存在');
 			$this->_tpl->assign('jump_url', '?c=admincron');
 			$this->_tpl->assign('button_text', '返回列表');
@@ -170,7 +184,7 @@ class AdmincronControl extends Control
 	public function del()
 	{
 		$this->requirePost();
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
+		$id = $this->requestId();
 		$ok = apicall('admincron', 'del', array($id));
 		audit('cron', 'del', strval($id), $ok === false ? 'error' : 'success', array('error' => $ok === false ? $this->lastError() : ''));
 
@@ -194,8 +208,8 @@ class AdmincronControl extends Control
 	public function toggle()
 	{
 		$this->requirePost();
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
-		$enabled = intval(isset($_REQUEST['enabled']) ? $_REQUEST['enabled'] : 0) === 1 ? 1 : 0;
+		$id = $this->requestId();
+		$enabled = ep_request_str('enabled', '0') === '1' ? 1 : 0;
 		$ok = apicall('admincron', 'toggle', array($id, $enabled));
 		audit('cron', 'toggle', strval($id), $ok === false ? 'error' : 'success', array('enabled' => $enabled));
 		$msg = $ok === false ? '操作失败：' . $this->lastError() : ($enabled ? '任务已启用' : '任务已停用');
@@ -217,7 +231,7 @@ class AdmincronControl extends Control
 	public function run()
 	{
 		$this->requirePost();
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
+		$id = $this->requestId();
 		$ok = apicall('admincron', 'spawn', array($id));
 		audit('cron', 'run', strval($id), $ok === false ? 'error' : 'success', array('error' => $ok === false ? $this->lastError() : ''));
 		exit(json_encode(array(
@@ -249,8 +263,9 @@ class AdmincronControl extends Control
 		// 阻塞同浏览器其它标签页的并发请求。
 		ep_session_release_lock();
 
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
+		$id = $this->requestId();
 		$log = apicall('admincron', 'getLog', array($id));
+		$log = is_scalar($log) ? strval($log) : '';
 		header('Content-Type: text/plain; charset=UTF-8');
 		header('Cache-Control: no-cache');
 		echo $log === '' ? '暂无执行日志' : $log;
@@ -263,10 +278,10 @@ class AdmincronControl extends Control
 	public function clearLog()
 	{
 		$this->requirePost();
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
+		$id = $this->requestId();
 		$task = daocall('admincron', 'get', array($id));
 
-		if (!$task) {
+		if (!is_array($task)) {
 			exit(json_encode(array('success' => false, 'msg' => '任务不存在')));
 		}
 
@@ -280,21 +295,21 @@ class AdmincronControl extends Control
 	 */
 	public function get()
 	{
-		$task = daocall('admincron', 'get', array(intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0)));
+		$task = $this->cleanTask(daocall('admincron', 'get', array($this->requestId())));
 		header('Content-Type: application/json; charset=UTF-8');
 
-		if (!$task) {
+		if ($task === null) {
 			echo '{}';
 			exit();
 		}
 
 		echo json_encode(array(
-			'id' => intval($task['id']),
-			'name' => strval($task['name']),
-			'type' => strval($task['type']),
-			'cmd' => strval($task['cmd']),
-			'cron' => strval($task['cron']),
-			'flock' => intval($task['flock'])
+			'id' => $task['id'],
+			'name' => $task['name'],
+			'type' => $task['type'],
+			'cmd' => $task['cmd'],
+			'cron' => $task['cron'],
+			'flock' => $task['flock']
 		));
 		exit();
 	}
@@ -304,7 +319,37 @@ class AdmincronControl extends Control
 	 */
 	private function lastError()
 	{
-		return !empty($GLOBALS['last_error']) ? strval($GLOBALS['last_error']) : '';
+		$err = isset($GLOBALS['last_error']) ? $GLOBALS['last_error'] : '';
+		return is_scalar($err) ? strval($err) : '';
+	}
+
+	/**
+	 * 读取任务 id：数组参数（id[]=x）在 PHP 8 会让 intval() 变成 1，
+	 * 可能误操作 id=1 的任务；非标量一律按 0（不存在）处理。
+	 */
+	private function requestId()
+	{
+		return intval(ep_request_str('id', '0'));
+	}
+
+	/**
+	 * 归一计划任务行：非数组返回 null，缺字段/数组字段回落标量默认值。
+	 */
+	private function cleanTask($task)
+	{
+		if (!is_array($task)) {
+			return null;
+		}
+
+		foreach (array('name', 'type', 'cmd', 'cron') as $field) {
+			$task[$field] = (isset($task[$field]) && is_scalar($task[$field])) ? strval($task[$field]) : '';
+		}
+
+		foreach (array('id', 'flock', 'enabled', 'last_run', 'last_status') as $field) {
+			$task[$field] = (isset($task[$field]) && is_scalar($task[$field])) ? intval($task[$field]) : 0;
+		}
+
+		return $task;
 	}
 
 	/**
@@ -328,7 +373,7 @@ class AdmincronControl extends Control
 			$url .= '&keyword=' . urlencode($keyword);
 		}
 
-		$page = intval(isset($_REQUEST['page']) ? $_REQUEST['page'] : 1);
+		$page = intval(ep_request_str('page', '1'));
 
 		if ($page > 1) {
 			$url .= '&page=' . $page;

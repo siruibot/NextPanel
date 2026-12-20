@@ -13630,6 +13630,61 @@ grep -Fq 'php tests/php/security_deep_hardening_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 security_deep_hardening_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 122 轮：计划任务/备份/CDN 节点数组入参与安全预设二次加固 ──────────
+R122_AC="$ROOT/data/kangle/nodewww/webftp/admin/control/admincron.ctl.php"
+R122_ACAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php"
+R122_BK="$ROOT/data/kangle/nodewww/webftp/admin/control/backup.ctl.php"
+R122_CDN="$ROOT/data/kangle/nodewww/webftp/api/control/cdn.ctl.php"
+R122_WF="$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php"
+R122_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R122_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R122_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq 'private function requestId()' "$R122_AC" \
+  && grep -Fq 'private function cleanTask($task)' "$R122_AC" \
+  && grep -Fq "ep_request_str('enabled', '0') === '1'" "$R122_AC" \
+  && grep -Fq 'is_scalar($log)' "$R122_AC" \
+  && ! grep -Fq "intval(isset(\$_REQUEST['id'])" "$R122_AC" \
+  && grep -Fq 'if (!is_scalar($cron))' "$R122_ACAPI" \
+  && grep -Fq 'if (!is_scalar($expr))' "$R122_ACAPI" \
+  && grep -Fq "is_scalar(\$setting['backup_dir'])" "$R122_BK" \
+  && grep -Fq "is_scalar(\$backup_save_place)" "$R122_BK" \
+  && grep -Fq 'if (!is_array($listdir))' "$R122_BK" \
+  && grep -Fq '$clean_dirs[] = strval($item);' "$R122_BK" \
+  && grep -Fq "is_scalar(\$vh['name'])" "$R122_CDN" \
+  && grep -Fq "is_scalar(\$vh['sync_seq'])" "$R122_CDN" \
+  && grep -Fq '$errText = array();' "$R122_CDN" \
+  && grep -Fq 'is_scalar($err)' "$R122_CDN" \
+  && grep -Fq "is_scalar(\$_REQUEST['dir'])" "$R122_WF" \
+  && grep -Fq "is_scalar(\$_REQUEST['file'])" "$R122_WF" \
+  && ok "计划任务/备份/CDN 节点与 WebFTP 的数组入参与脏行守卫已接线" \
+  || bad "计划任务/备份/CDN 节点/WebFTP 仍存在数组入参或脏行风险"
+grep -Fq 'CHAIN_POISON_XAUTHUSERHDR' "$R122_SEC" \
+  && grep -Fq "CHAIN_POISON_XAUTHUSERHDR => 'X-Auth-User'" "$R122_SEC" \
+  && grep -Fq "CHAIN_POISON_XFWDPREF => 'X-Forwarded-Preferred-Username'" "$R122_SEC" \
+  && grep -Fq 'CHAIN_POISON_XAUTHUSERHDR' "$R122_CDNP" \
+  && grep -Fq "'X-Auth-Request-User'" "$R122_CDNP" \
+  && grep -Fq "upgrade-insecure-requests" "$R122_SEC" \
+  && grep -Fq "upgrade-insecure-requests" "$R122_CDNP" \
+  && grep -Fq "'X-Page-Speed'" "$R122_SEC" \
+  && grep -Fq "'X-Mod-Pagespeed'" "$R122_SEC" \
+  && grep -Fq "'X-Backend'" "$R122_SEC" \
+  && grep -Fq "'X-Page-Speed'" "$R122_CDNP" \
+  && grep -Fq "'X-Mod-Pagespeed'" "$R122_CDNP" \
+  && grep -Fq "'X-Backend'" "$R122_CDNP" \
+  && [ "$(grep -Fc 'static $cached = null;' "$R122_CDNP")" -ge 4 ] \
+  && ok "安全预设二次加固：认证代理头/CSP 混合内容升级/指纹剥离与上传正则缓存" \
+  || bad "安全预设二次加固项缺失"
+grep -Fq 'X-Auth-User' "$R122_TPL" \
+  && grep -Fq 'X-Forwarded-Preferred-Username' "$R122_TPL" \
+  && grep -Fq 'upgrade-insecure-requests' "$R122_TPL" \
+  && grep -Fq 'X-Page-Speed' "$R122_TPL" \
+  && ok "后台安全页文案同步说明认证代理头/CSP 升级/指纹剥离" \
+  || bad "后台安全页文案未同步第122轮安全能力"
+grep -Fq 'php tests/php/admin_cron_backup_cdn_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP admin_cron_backup_cdn_guard_test: PASS=' "$ROOT/tests/php/admin_cron_backup_cdn_guard_test.php" \
+  && ok "本轮新增 admin_cron_backup_cdn_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

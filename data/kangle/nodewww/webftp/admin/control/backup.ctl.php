@@ -18,16 +18,25 @@ class BackupControl extends control
 	public function restore()
 	{
 		$setting = daocall('setting', 'getAll', array());
+		$setting = is_array($setting) ? $setting : array();
 		$ftp_dir = daocall('setting', 'get', array('ftp_dir'));
-		$backup_dir = !empty($setting['backup_dir']) ? $setting['backup_dir'] : '/backup/';
+		$ftp_dir = is_scalar($ftp_dir) ? strval($ftp_dir) : '';
+		$backup_dir = (isset($setting['backup_dir']) && is_scalar($setting['backup_dir'])
+			&& strval($setting['backup_dir']) !== '') ? strval($setting['backup_dir']) : '/backup/';
 		// backup_save_place 为可选配置（与 backupremote.ctl.php 一致缺省 'l' 本地），
-		// getAll 缺键时直接取值 PHP 8 告警；缺省 'l' 使恢复页默认选中本地存储。
+		// getAll 缺键或数组脏值时直接取值 PHP 8 告警/类型错误；归一为标量默认值。
 		$backup_save_place = isset($setting['backup_save_place']) ? $setting['backup_save_place'] : 'l';
+
+		if (!is_scalar($backup_save_place)) {
+			$backup_save_place = 'l';
+		}
+
+		$backup_save_place = strval($backup_save_place);
 
 		// 远程备份目录列举需等待 FTP 连接/列表返回，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 
-		if ($backup_save_place == 'r') {
+		if ($backup_save_place === 'r') {
 			$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
 		}
 		else {
@@ -37,10 +46,20 @@ class BackupControl extends control
 			$listdir = apicall('restore', 'listLocalDirFile', array($backup_dir));
 		}
 
-		if ($listdir === false) {
+		if (!is_array($listdir)) {
 			$listdir = array();
 		}
 
+		/* 备份目录条目若混入数组/对象，模板 escape/substr 会告警或 500；只保留非空标量。 */
+		$clean_dirs = array();
+
+		foreach ($listdir as $item) {
+			if (is_scalar($item) && strval($item) !== '') {
+				$clean_dirs[] = strval($item);
+			}
+		}
+
+		$listdir = $clean_dirs;
 		$this->_tpl->assign('listdir', $listdir);
 		$this->_tpl->assign('backup_dir', $backup_dir);
 		$this->_tpl->assign('backup_save_place', $backup_save_place);

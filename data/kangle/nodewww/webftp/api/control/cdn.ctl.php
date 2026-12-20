@@ -22,14 +22,14 @@ class CdnControl extends Control
 
 		if (is_array($vhs)) {
 			foreach ($vhs as $vh) {
-				if (!is_array($vh) || !isset($vh['name'])) {
+				if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name'])) {
 					continue;
 				}
 
-				$vh['name'] = substr($vh['name'], strlen($prefix));
+				$vh['name'] = substr(strval($vh['name']), strlen($prefix));
 				$vh['flow_limit'] = 0;
 				$vh['flow_cache'] = 0;
-				$vh['sync_seq'] = intval($vh['sync_seq']);
+				$vh['sync_seq'] = (isset($vh['sync_seq']) && is_scalar($vh['sync_seq'])) ? intval($vh['sync_seq']) : 0;
 				$vhs2[$vh['name']] = $vh;
 			}
 		}
@@ -87,10 +87,11 @@ class CdnControl extends Control
 		$vhs2 = array();
 
 		foreach ($vhs as $vh) {
-			if (!is_array($vh) || !isset($vh['name'])) {
+			if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name'])) {
 				continue;
 			}
 
+			$vh['name'] = strval($vh['name']);
 			$vh['flow_limit'] = 0;
 			$vhs2[$vh['name']] = $vh;
 		}
@@ -241,9 +242,17 @@ class CdnControl extends Control
 		$result = apicall('cdnSlave', 'sync', array($nodename, $sync, $del, $url));
 
 		if (!is_array($result) || empty($result['success'])) {
-			$msg = is_array($result) && !empty($result['errors'])
-				? implode('; ', array_slice($result['errors'], 0, 5))
-				: 'cdn sync failed';
+			$errText = array();
+
+			if (is_array($result) && isset($result['errors']) && is_array($result['errors'])) {
+				foreach (array_slice($result['errors'], 0, 5) as $err) {
+					if (is_scalar($err) && trim(strval($err)) !== '') {
+						$errText[] = trim(strval($err));
+					}
+				}
+			}
+
+			$msg = !empty($errText) ? implode('; ', $errText) : 'cdn sync failed';
 			whm_return(500, array('error' => $msg, 'result' => $result));
 		}
 

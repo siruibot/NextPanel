@@ -308,7 +308,8 @@ class AdmincronAPI extends API
 
 		// 先建目录：flock 打开锁文件时父目录不存在会直接失败（与 sync() 同理）。
 		$this->logDir(true);
-		@exec('nohup ' . $this->shellCommand($id, intval($task['flock'])) . ' </dev/null >/dev/null 2>&1 &');
+		$flock = (is_array($task) && isset($task['flock']) && is_scalar($task['flock'])) ? intval($task['flock']) : 0;
+		@exec('nohup ' . $this->shellCommand($id, $flock) . ' </dev/null >/dev/null 2>&1 &');
 		return true;
 	}
 
@@ -475,7 +476,11 @@ class AdmincronAPI extends API
 	 */
 	public function checkCron($expr)
 	{
-		$parts = preg_split('/\s+/', trim($expr));
+		if (!is_scalar($expr)) {
+			return false;
+		}
+
+		$parts = preg_split('/\s+/', trim(strval($expr)));
 
 		if (count($parts) !== 5) {
 			return false;
@@ -497,6 +502,10 @@ class AdmincronAPI extends API
 	 */
 	public function describe($cron)
 	{
+		if (!is_scalar($cron)) {
+			return '';
+		}
+
 		$cron = trim(preg_replace('/\s+/', ' ', strval($cron)));
 		$p = explode(' ', $cron);
 

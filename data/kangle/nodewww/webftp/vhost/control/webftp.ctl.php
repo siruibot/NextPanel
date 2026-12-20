@@ -483,7 +483,8 @@ class WebftpControl extends Control
 
 	public function cd()
 	{
-		$this->setcwd(isset($_REQUEST['file']) ? $_REQUEST['file'] : '/');
+		$file = (isset($_REQUEST['file']) && is_scalar($_REQUEST['file'])) ? $_REQUEST['file'] : '/';
+		$this->setcwd($file);
 		return $this->index();
 	}
 
@@ -492,13 +493,14 @@ class WebftpControl extends Control
 		/* dir 传的是 stat 的模式位与 S_IFDIR 的结果：目录为 16384，文件为 0。
 		 * 旧实现用 `$dir !== ''` 判断，字符串 '0' 非空，于是点文件名也被当成
 		 * 「进入目录」，文件永远下载不下来。按整数判断才区分得开。 */
-		$dir = isset($_REQUEST['dir']) ? intval($_REQUEST['dir']) : 0;
+		$dir = (isset($_REQUEST['dir']) && is_scalar($_REQUEST['dir'])) ? intval($_REQUEST['dir']) : 0;
 
 		if ($dir > 0) {
 			return $this->cd();
 		}
 
-		return $this->downfile($this->getphyfile(isset($_REQUEST['file']) ? $_REQUEST['file'] : ''));
+		$file = (isset($_REQUEST['file']) && is_scalar($_REQUEST['file'])) ? $_REQUEST['file'] : '';
+		return $this->downfile($this->getphyfile($file));
 	}
 
 	private function downfile($file_name)

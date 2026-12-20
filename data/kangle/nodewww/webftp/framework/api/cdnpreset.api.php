@@ -76,6 +76,10 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XWEBAUTH = 'secpreset_cdn_poison_xwebauth_v1';
 	const CHAIN_POISON_XCLIENTCERT = 'secpreset_cdn_poison_xclientcert_v1';
 	const CHAIN_POISON_XSSLCLIENT = 'secpreset_cdn_poison_xsslclient_v1';
+	const CHAIN_POISON_XAUTHUSERHDR = 'secpreset_cdn_poison_xauthuserhdr_v1';
+	const CHAIN_POISON_XAUTHREQUSER = 'secpreset_cdn_poison_xauthrequser_v1';
+	const CHAIN_POISON_XFWDEMAIL = 'secpreset_cdn_poison_xfwdemail_v1';
+	const CHAIN_POISON_XFWDPREF = 'secpreset_cdn_poison_xfwdpref_v1';
 
 	public function rulesFingerprint()
 	{
@@ -178,6 +182,12 @@ class CdnpresetAPI extends API
 	 */
 	private function uploadPattern()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$exts = array(
 			'php', 'phtml', 'php2', 'php3', 'php4', 'php5', 'php6', 'php7', 'php8', 'phar',
 			'pht', 'phtm', 'phps', 'jsp', 'jspx', 'jspf', 'asp', 'aspx', 'cer', 'asa', 'cdx',
@@ -185,7 +195,8 @@ class CdnpresetAPI extends API
 			'cfm', 'cfc', 'ashx', 'asmx', 'jspa', 'jsw', 'jsv', 'svc', 'axd',
 		);
 
-		return '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config(?:[. %;:].*)?$';
+		$cached = '\\.(' . implode('|', $exts) . ')(?:[. %;:].*)?$|\\.(?:htaccess|htpasswd|user\\.ini|vimrc|bashrc|profile|env)(?:[. %;:].*)?$|php\\.ini(?:[. %;:].*)?$|web\\.config(?:[. %;:].*)?$';
+		return $cached;
 	}
 
 	/**
@@ -574,6 +585,10 @@ class CdnpresetAPI extends API
 			'xwebauth' => array('secpreset_cdn_poison_xwebauth_v1', 'X-WEBAUTH-USER', 'xorig'),
 			'xclientcert' => array('secpreset_cdn_poison_xclientcert_v1', 'X-Forwarded-Client-Cert', 'xorig'),
 			'xsslclient' => array('secpreset_cdn_poison_xsslclient_v1', 'X-SSL-Client-S-DN', 'xorig'),
+			'xauthuserhdr' => array('secpreset_cdn_poison_xauthuserhdr_v1', 'X-Auth-User', 'xorig'),
+			'xauthrequser' => array('secpreset_cdn_poison_xauthrequser_v1', 'X-Auth-Request-User', 'xorig'),
+			'xfwdemail' => array('secpreset_cdn_poison_xfwdemail_v1', 'X-Forwarded-Email', 'xorig'),
+			'xfwdpref' => array('secpreset_cdn_poison_xfwdpref_v1', 'X-Forwarded-Preferred-Username', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1209,7 +1224,7 @@ class CdnpresetAPI extends API
 						),
 						'mark_add_header#csp' => array(
 							'attr' => 'Content-Security-Policy',
-							'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
+							'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests",
 							'force' => 0,
 						),
 						'mark_add_header#coop' => array(
@@ -1240,6 +1255,9 @@ class CdnpresetAPI extends API
 							'val' => 'same-site',
 							'force' => 0,
 						),
+						'mark_remove_header#pagespeed' => array('attr' => 'X-Page-Speed', 'val' => '.*'),
+						'mark_remove_header#modpagespeed' => array('attr' => 'X-Mod-Pagespeed', 'val' => '.*'),
+						'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
 						'mark_add_header#hsts' => array(
 							'attr' => 'Strict-Transport-Security',
 							'val' => 'max-age=31536000',

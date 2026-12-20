@@ -186,6 +186,35 @@
 
 ### Changed
 
+- 管理端数组入参/脏行守卫与安全预设二次加固（安全 / 可靠性 / 抗污染抗劫持抗投毒 / 低负载）：
+  - [admincron.ctl.php](data/kangle/nodewww/webftp/admin/control/admincron.ctl.php)、
+    [admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)：
+    `id[]`/`enabled[]`/`page[]` 等数组入参统一经 `ep_request_str()` 标量读取，修复 PHP `intval(array)=1`
+    导致误删/误启/误执行 id=1 任务的风险；新增 `requestId()`/`cleanTask()`，DAO 脏行、非标量
+    `last_error`/日志内容与模板字段统一兜底；`describe()`/`checkCron()` 拒绝数组表达式，`spawn()` 归一 `flock`。
+  - [backup.ctl.php](data/kangle/nodewww/webftp/admin/control/backup.ctl.php)：恢复页对 `getAll`
+    非数组/数组 `backup_dir`/`backup_save_place` 标量化降级，listdir 仅保留非空标量条目，避免模板告警/500。
+  - [cdn.ctl.php](data/kangle/nodewww/webftp/api/control/cdn.ctl.php)：`get_vhost_info()`/`getflow2()`
+    跳过非数组/数组 `name` 脏站点并归一 `sync_seq`；`sync()` 错误数组逐项标量过滤后拼接，消除 Array to string。
+  - [webftp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php)：`cd()`/`getfile()` 的
+    `dir`/`file` 数组入参按标量兜底，避免数组进入路径/下载分支。
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    Web/CDN 预设新增 `X-Auth-User`/`X-Auth-Request-User`/`X-Forwarded-Email`/`X-Forwarded-Preferred-Username`
+    认证代理伪造头拦截链（复用既有特性计数）；响应加固新增 CSP `upgrade-insecure-requests`
+    抗混合内容降级封锁，并剥离 `X-Page-Speed`/`X-Mod-Pagespeed`/`X-Backend` 指纹；
+    CDN `uploadPattern()` 增加单请求静态缓存。
+  - [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)：安全页文案同步说明
+    认证代理头、CSP 混合内容升级与新增指纹剥离。
+  - 测试：新增 [admin_cron_backup_cdn_guard_test.php](tests/php/admin_cron_backup_cdn_guard_test.php)
+    （19 PASS）；更新 [security_preset_test.php](tests/php/security_preset_test.php)（289 PASS）、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php)（201 PASS）、
+    [security_deep_hardening_test.php](tests/php/security_deep_hardening_test.php)（13 PASS）；
+    扩展 [kangle-test.sh](tests/kangle-test.sh) 第 122 轮断言。
+  - 回归：`make php-test` 113 个单测文件全部通过、`kangle-test.sh` 1715 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
+
 - 安全预设深度加固与全链路抗污染/抗劫持/抗投毒/低负载：
   - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)：
     新增 6 类认证与客户端证书伪造头拦截链（`X-Forwarded-User`/`X-Remote-User`/
