@@ -186,6 +186,8 @@ class SessionControl extends Control
 
 	public function foot2()
 	{
+		// 底部栏每次页面加载都会读取设置，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$setting = daocall('setting', 'getAll', array());
 		$this->assign('setting', $setting);
 		return $this->_tpl->fetch('common/foot.html');
@@ -211,6 +213,8 @@ class SessionControl extends Control
 
 	public function changePasswordForm()
 	{
+		// 改密表单只读渲染，先释放文件会话锁。
+		ep_session_release_lock();
 		needRole('vhost');
 		$vhost = getRole('vhost');
 		// 直接打开该页时会话里可能还没有 quota（未先经过首页），避免未定义索引告警

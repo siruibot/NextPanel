@@ -186,6 +186,40 @@
 
 ### Changed
 
+- 全仓深度审计：建站/产品数组入参净化、计划任务脏行/路径守卫与后台首页缓存低负载：
+  - [vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)：
+    `addVhost()` 入口拒绝非数组并将数组型字段（`name[]`/`passwd[]`/`gid[]` 等）统一降级
+    为空串，trim 字段显式 `is_scalar` 守卫；产品行非数组/缺字段（`id`/`subdir`）安全拒绝
+    或标量化；`newProduct()` 返回 false 时不再致命调用 `sell()`；`checkName()` 拒绝非标量
+    入参；`noticeChange()` 对数组 `module` 不调用 `modcall()`；`getQuota()` 对非数组用户/
+    缺失站点名/数组配额与库字段安全降级且不告警。
+  - [vhostproduct.api.php](data/kangle/nodewww/webftp/framework/api/vhostproduct.api.php)、
+    [product.dao.php](data/kangle/nodewww/webftp/framework/dao/product.dao.php)：产品保存
+    入口标量化数组字段，数组 `product_name` 按空拒绝、`cdn` 仅标量判断；`addProduct()`
+    将数组 `speed_limit` 按 0 处理，不再被 `intval(array)` 误算为 1024。
+  - [cron.api.php](data/kangle/nodewww/webftp/framework/api/cron.api.php)：`add()` 对脏
+    站点行缺 `cron` 字段按不支持计划任务处理；`sync()` 支持缺失站点名安全拒绝，跳过非数组
+    与缺 `cmd_type`/时间字段的脏行并按标量读取 `doc_root`/cron id；`getFilename()` 对站点名
+    做单段白名单校验，非法名（如 `../evil`）不再拼接进 `cron.d` 路径，`unlinkCronFile()`/
+    `delAll()` 同步拒绝定位非法任务文件。
+  - [flow.ctl.php](data/kangle/nodewww/webftp/admin/control/flow.ctl.php)、
+    [setting.ctl.php](data/kangle/nodewww/webftp/admin/control/setting.ctl.php)、
+    [session.ctl.php](data/kangle/nodewww/webftp/vhost/control/session.ctl.php)：后台流量
+    排行、系统设置 `setFrom()`/`index()`/`add()` 与用户底部栏 `foot2()`/改密表单
+    `changePasswordForm()` 在读取流量库/配置/渲染前释放会话锁，避免只读页面阻塞并发请求。
+  - [index.ctl.php](data/kangle/nodewww/webftp/admin/control/index.ctl.php)：管理首页
+    `core.whm info` 的 Kangle 版本/类型增加 60 秒 `.ep-cache/kangle_info.cache` 文件缓存
+    （原子写入、损坏/过期回退真实查询），降低高频刷新/多标签页对 WHM 的往返压力。
+  - 新增 [vhost_cron_setting_guard_test.php](tests/php/vhost_cron_setting_guard_test.php)
+    （31 PASS）：动态覆盖 `addVhost`/`checkName`/`noticeChange`/`getQuota` 数组与脏行场景、
+    产品 API/DAO 数组参数、计划任务脏行与 `../evil` 路径拒绝、`flowSort`/设置/底部栏锁、
+    admin 首页 Kangle 信息缓存命中/损坏回退。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 118 轮 6 项静态断言。
+  - 回归：`make php-test` 109 个单测文件全部通过（新增 31 PASS）、
+    `kangle-test.sh` 1701 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
+
 - 全仓深度审计：vhost 只读页锁释放/消息标量兜底、域名脏归属与配置写入低负载：
   - [antisql.ctl.php](data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php)、
     [antiupload.ctl.php](data/kangle/nodewww/webftp/vhost/control/antiupload.ctl.php)、

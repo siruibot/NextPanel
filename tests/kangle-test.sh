@@ -13489,6 +13489,54 @@ grep -Fq 'php tests/php/vhost_readonly_msg_domain_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 vhost_readonly_msg_domain_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 118 轮：建站/产品入参数组净化、计划任务脏行/路径与首页缓存 ──
+R118_VAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/vhost.api.php"
+R118_VPAPI="$ROOT/data/kangle/nodewww/webftp/framework/api/vhostproduct.api.php"
+R118_PDAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/product.dao.php"
+R118_CRON="$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php"
+R118_FLOW="$ROOT/data/kangle/nodewww/webftp/admin/control/flow.ctl.php"
+R118_SET="$ROOT/data/kangle/nodewww/webftp/admin/control/setting.ctl.php"
+R118_SESS="$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php"
+R118_AIDX="$ROOT/data/kangle/nodewww/webftp/admin/control/index.ctl.php"
+grep -Fq 'if (!is_array($params)) {' "$R118_VAPI" \
+  && grep -Fq '$params[$pk] = '\'''\''' "$R118_VAPI" \
+  && grep -Fq 'if (!is_scalar($name)) {' "$R118_VAPI" \
+  && grep -Fq '产品服务不可用' "$R118_VAPI" \
+  && grep -Fq 'if (!is_array($user)) {' "$R118_VAPI" \
+  && ok "addVhost/checkName/getQuota 对数组入参与脏产品/用户行安全失败" \
+  || bad "建站 API 仍可能因数组字段 trim/下标或 false 上调用 sell 致命告警"
+grep -Fq 'foreach ($arr as $ak => $av)' "$R118_VPAPI" \
+  && grep -Fq 'is_scalar($arr['\''cdn'\''])' "$R118_VPAPI" \
+  && grep -Fq 'is_scalar($arr['\''speed_limit'\''])' "$R118_PDAO" \
+  && grep -Fq 'isset($arr['\''speed_limit'\''])' "$R118_PDAO" \
+  && ok "产品保存数组字段标量化，数组 speed_limit 不再被 intval 成 1*1024" \
+  || bad "产品 API/DAO 仍把数组参数拼入 trim 或按错误带宽保存"
+grep -Fq 'isset($user['\''cron'\'']) && is_scalar($user['\''cron'\''])' "$R118_CRON" \
+  && grep -Fq 'if (!is_array($cron)) {' "$R118_CRON" \
+  && grep -Fq 'isset($cron['\''cmd_type'\'']) && is_scalar($cron['\''cmd_type'\''])' "$R118_CRON" \
+  && grep -Fq "preg_match('/^[A-Za-z0-9_.-]+\$/D', \$vhost)" "$R118_CRON" \
+  && grep -Fq '站点名非法，无法写入计划任务文件' "$R118_CRON" \
+  && ok "计划任务脏站点行/脏 cron 行安全跳过，非法站点名拒绝拼接 cron.d 路径" \
+  || bad "计划任务仍可能对脏行告警或用 ../ 站点名写出/删除 cron 文件"
+grep -A5 'public function flowSort()' "$R118_FLOW" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A7 'public function setFrom()' "$R118_SET" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A7 'public function index()' "$R118_SET" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A7 'public function add()' "$R118_SET" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A6 'public function foot2()' "$R118_SESS" | grep -Fq 'ep_session_release_lock();' \
+  && grep -A7 'public function changePasswordForm()' "$R118_SESS" | grep -Fq 'ep_session_release_lock();' \
+  && ok "后台流量页、设置页与用户底部栏/改密表单只读渲染前释放会话锁" \
+  || bad "只读页面仍持有会话锁阻塞同浏览器并发请求"
+grep -Fq 'kangle_info.cache' "$R118_AIDX" \
+  && grep -Fq '$kmtime >= $now - 60' "$R118_AIDX" \
+  && grep -Fq 'ep_write_file_atomic($kangle_cache_file' "$R118_AIDX" \
+  && grep -Fq "apicall('nodes', 'getKangleInfo'" "$R118_AIDX" \
+  && ok "admin 首页 Kangle 版本/类型 60 秒文件缓存，减少高频刷新 WHM 往返" \
+  || bad "admin 首页仍每次刷新请求 WHM，或缓存缺失时未保留真实查询"
+grep -Fq 'php tests/php/vhost_cron_setting_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP vhost_cron_setting_guard_test: PASS=' "$ROOT/tests/php/vhost_cron_setting_guard_test.php" \
+  && ok "本轮新增 vhost_cron_setting_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

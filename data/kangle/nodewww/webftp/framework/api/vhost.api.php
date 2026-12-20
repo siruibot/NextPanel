@@ -61,6 +61,20 @@ class VhostAPI extends API
 	 */
 	public function addVhost($params)
 	{
+		if (!is_array($params)) {
+			setLastError('参数错误');
+			return false;
+		}
+
+		/* 控制器与 DA API 会把整个 $_REQUEST/$_POST 传进来：数组型字段（如
+		 * name[]=x）在 trim()/explode()/modcall() 中会抛 TypeError 或拼出
+		 * "Array"；入口统一把非标量值降级为空串，与下游 WhmCall/DAO 容错一致。 */
+		foreach ($params as $pk => $pv) {
+			if (!is_scalar($pv)) {
+				$params[$pk] = '';
+			}
+		}
+
 		// 集成步修复（上游同款，.temp/repos/easypanel/framework/api/vhost.api.php:59）：
 		// 原 `$arr = ''` 在 PHP 7.4 下后续 $arr[...] 写入全部静默失效，
 		// 字符串传入 Product::sell() 触发 "Cannot unset string offsets" fatal，
@@ -82,8 +96,8 @@ class VhostAPI extends API
 			$params['max_worker'] = 0;
 		}
 
-		$product_id = isset($params['product_id']) ? $params['product_id'] : 0;
-		$product_name = isset($params['product_name']) ? $params['product_name'] : '';
+		$product_id = isset($params['product_id']) && is_scalar($params['product_id']) ? $params['product_id'] : 0;
+		$product_name = isset($params['product_name']) && is_scalar($params['product_name']) ? $params['product_name'] : '';
 
 		if (!$is_edit) {
 			$vhost_name = isset($params['name']) && is_scalar($params['name']) ? trim(strval($params['name'])) : '';
@@ -104,17 +118,17 @@ class VhostAPI extends API
 			if ($product_name) {
 				$product_info = daocall('product', 'getProductByName', array($product_name));
 
-				if (!$product_info) {
+				if (!is_array($product_info) || !$product_info) {
 					setLastError('产品没找到');
 					return false;
 				}
 
-				$product_id = $product_info['id'];
+				$product_id = (isset($product_info['id']) && is_scalar($product_info['id'])) ? intval($product_info['id']) : 0;
 			}
 			else {
 				$product_info = daocall('product', 'getProduct', array($product_id));
 
-				if (!$product_info) {
+				if (!is_array($product_info) || !$product_info) {
 					setLastError('产品没找到');
 					return false;
 				}
@@ -122,10 +136,10 @@ class VhostAPI extends API
 
 			$arr['product_id'] = $product_id;
 			$arr['edit'] = $is_edit;
-			$domain_dir_value = $product_info['subdir'];
+			$domain_dir_value = (isset($product_info['subdir']) && is_scalar($product_info['subdir'])) ? strval($product_info['subdir']) : '';
 
 			foreach ($product_info as $key => $value) {
-				$arr[$key] = $value;
+				$arr[$key] = is_scalar($value) ? $value : '';
 			}
 		}
 		else {
@@ -144,31 +158,36 @@ class VhostAPI extends API
 			$arr['module'] = isset($params['module']) ? $params['module'] : '';
 		}
 
-		$arr['name'] = trim(isset($params['name']) ? $params['name'] : '');
+		$arr['name'] = trim(isset($params['name']) && is_scalar($params['name']) ? strval($params['name']) : '');
 		$arr['month'] = intval(isset($params['month']) ? $params['month'] : 0);
 
 		if ($is_edit) {
-			$arr['uid'] = trim(isset($params['uid']) ? $params['uid'] : '');
+			$arr['uid'] = trim(isset($params['uid']) && is_scalar($params['uid']) ? strval($params['uid']) : '');
 			unset($arr['passwd']);
 		}
 		else {
 			$arr['init'] = 1;
-			$arr['passwd'] = trim(isset($params['passwd']) ? $params['passwd'] : '');
+			$arr['passwd'] = trim(isset($params['passwd']) && is_scalar($params['passwd']) ? strval($params['passwd']) : '');
 		}
 
-		if (!empty($params['gid'])) {
-			$arr['gid'] = trim($params['gid']);
+		if (!empty($params['gid']) && is_scalar($params['gid'])) {
+			$arr['gid'] = trim(strval($params['gid']));
 		}
 
-		if (!empty($params['doc_root'])) {
-			$arr['doc_root'] = trim($params['doc_root']);
+		if (!empty($params['doc_root']) && is_scalar($params['doc_root'])) {
+			$arr['doc_root'] = trim(strval($params['doc_root']));
 		}
 
-		if (!empty($params['vhost_domains'])) {
-			$arr['vhost_domains'] = trim($params['vhost_domains']);
+		if (!empty($params['vhost_domains']) && is_scalar($params['vhost_domains'])) {
+			$arr['vhost_domains'] = trim(strval($params['vhost_domains']));
 		}
 
 		$product = apicall('product', 'newProduct', array('vhost'));
+
+		if (!is_object($product) || !method_exists($product, 'sell')) {
+			setLastError('产品服务不可用');
+			return false;
+		}
 
 		if ($product->sell($arr['name'], $product_id, $arr)) {
 			if (!empty($arr['module'])) {
@@ -244,6 +263,11 @@ class VhostAPI extends API
 
 	public function checkName($name, $checkExsit = true)
 	{
+		if (!is_scalar($name)) {
+			return false;
+		}
+
+		$name = strval($name);
 		$arr = array('mysql', 'root');
 
 		if (in_array($name, $arr)) {
@@ -298,8 +322,10 @@ class VhostAPI extends API
 		}
 
 		$vhost = daocall('vhost', 'getVhost', array($name));
-		if ($vhost && $vhost['module']) {
-			modcall($vhost['module'], $vhost['module'] . '_update', array($vhost));
+
+		if (is_array($vhost) && isset($vhost['module']) && is_scalar($vhost['module']) && $vhost['module'] !== '') {
+			$module = strval($vhost['module']);
+			modcall($module, $module . '_update', array($vhost));
 		}
 
 		return true;
@@ -307,6 +333,16 @@ class VhostAPI extends API
 
 	public function getQuota($user)
 	{
+		if (!is_array($user)) {
+			return false;
+		}
+
+		$name = (isset($user['name']) && is_scalar($user['name'])) ? strval($user['name']) : '';
+
+		if ($name === '') {
+			return false;
+		}
+
 		$whm = apicall('nodes', 'makeWhm', array('localhost'));
 
 		// 与 check_ssl 相同：kangle 不可达时 makeWhm 为 false，直接 ->call 会
@@ -316,21 +352,26 @@ class VhostAPI extends API
 		}
 
 		$whmCall = new WhmCall('vhost.whm', 'get_quota', 5);
-		$whmCall->addParam('vh', $user['name']);
+		$whmCall->addParam('vh', $name);
 		$result = $whm->call($whmCall, 5);
 
 		if (!$result) {
 			return false;
 		}
 
-		$ret['web_limit'] = (string) $result->get('quota_limit');
-		$ret['web_used'] = (string) $result->get('quota_used');
+		$web_limit = $result->get('quota_limit');
+		$web_used = $result->get('quota_used');
+		$ret['web_limit'] = is_scalar($web_limit) ? strval($web_limit) : '';
+		$ret['web_used'] = is_scalar($web_used) ? strval($web_used) : '';
+		$db_quota = (isset($user['db_quota']) && is_scalar($user['db_quota'])) ? intval($user['db_quota']) : 0;
 
-		if (0 < $user['db_quota']) {
-			$db = apicall('nodes', 'makeDbProduct', array('localhost', $user['db_type']));
+		if (0 < $db_quota) {
+			$db_type = (isset($user['db_type']) && is_scalar($user['db_type'])) ? strval($user['db_type']) : '';
+			$db_name = (isset($user['db_name']) && is_scalar($user['db_name'])) ? strval($user['db_name']) : '';
+			$db = apicall('nodes', 'makeDbProduct', array('localhost', $db_type));
 
 			if (is_object($db)) {
-				$used = $db->used($user['db_name']);
+				$used = $db->used($db_name);
 				$ret['db_limit'] = $user['db_quota'];
 				$ret['db_used'] = $used;
 			}

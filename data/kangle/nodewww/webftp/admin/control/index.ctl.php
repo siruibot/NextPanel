@@ -164,17 +164,60 @@ class IndexControl extends Control
 		}
 
 		$this->assign('dbisok', $db_health);
-		$info = apicall('nodes', 'getKangleInfo', array('localhost'));
-
-		// Kangle 控制台暂时不可达时 apicall 会返回 false；模板直接调用
-		// $info->get() 会在 PHP 8 下抛「Call to a member function get() on bool」，
-		// 导致整个管理首页 500，这里改为读取结果并给出空字符串兜底。
+		/* 低负载：首页每次刷新都调用 core.whm info（本机 HTTP 往返）；版本/类型
+		 * 极少变化，按 60 秒文件缓存复用（与 db_integrity 同目录），多标签页/高频
+		 * 刷新不再重复请求 WHM；缓存缺失/损坏/过期时回退真实调用。 */
+		$kangle_cache_file = $cache_dir !== '' ? $cache_dir . '/kangle_info.cache' : '';
 		$kangle_version = '';
 		$kangle_type = '';
+		$info = null;
+		$kangle_hit = false;
 
-		if (is_object($info) && method_exists($info, 'get')) {
-			$kangle_version = (string) $info->get('version');
-			$kangle_type = (string) $info->get('type');
+		if ($kangle_cache_file !== '' && is_file($kangle_cache_file)) {
+			$kmtime = @filemtime($kangle_cache_file);
+
+			if ($kmtime !== false && $kmtime >= $now - 60) {
+				$kraw = @file_get_contents($kangle_cache_file);
+				$kdata = is_string($kraw) ? @json_decode($kraw, true) : null;
+
+				if (is_array($kdata) && isset($kdata['version'], $kdata['type'])
+					&& is_scalar($kdata['version']) && is_scalar($kdata['type'])) {
+					$kangle_version = strval($kdata['version']);
+					$kangle_type = strval($kdata['type']);
+					$kangle_hit = true;
+				}
+			}
+		}
+
+		if (!$kangle_hit) {
+			$info = apicall('nodes', 'getKangleInfo', array('localhost'));
+
+			// Kangle 控制台暂时不可达时 apicall 会返回 false；模板直接调用
+			// $info->get() 会在 PHP 8 下抛「Call to a member function get() on bool」，
+			// 导致整个管理首页 500，这里改为读取结果并给出空字符串兜底。
+			if (is_object($info) && method_exists($info, 'get')) {
+				$kv = $info->get('version');
+				$kt = $info->get('type');
+				$kangle_version = is_scalar($kv) ? strval($kv) : '';
+				$kangle_type = is_scalar($kt) ? strval($kt) : '';
+
+				if ($kangle_cache_file !== '' && ($kangle_version !== '' || $kangle_type !== '')) {
+					$kdir = dirname($kangle_cache_file);
+
+					if (is_dir($kdir) || @mkdir($kdir, 0700, true) || is_dir($kdir)) {
+						$kpayload = json_encode(array('version' => $kangle_version, 'type' => $kangle_type));
+
+						if (is_string($kpayload)) {
+							if (function_exists('ep_write_file_atomic')) {
+								@ep_write_file_atomic($kangle_cache_file, $kpayload, 0600);
+							}
+							else {
+								@file_put_contents($kangle_cache_file, $kpayload);
+							}
+						}
+					}
+				}
+			}
 		}
 
 		$this->assign('info', $info);

@@ -5,6 +5,8 @@ class FlowControl extends control
 {
 	public function flowSort()
 	{
+		// 流量排行读取 SQLite 流量库，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$flowobj = new flow('global.db');
 
 		if (!is_object($flowobj)) {

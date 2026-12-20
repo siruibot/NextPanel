@@ -8,14 +8,22 @@ class VhostproductAPI extends API
 			return false;
 		}
 
-		$name = isset($arr['product_name']) ? trim(strval($arr['product_name'])) : '';
+		/* 表单会把整个 $_REQUEST 传进来：先标量化，防止数组字段进入
+		 * trim()/DAO 拼接链产生告警或把产品字段清空。 */
+		foreach ($arr as $ak => $av) {
+			if (!is_scalar($av)) {
+				$arr[$ak] = '';
+			}
+		}
+
+		$name = (isset($arr['product_name']) && is_scalar($arr['product_name'])) ? trim(strval($arr['product_name'])) : '';
 
 		if ($name === '') {
 			setLastError('产品名不能为空');
 			return false;
 		}
 
-		if (isset($arr['cdn']) && $arr['cdn'] == '1') {
+		if (isset($arr['cdn']) && is_scalar($arr['cdn']) && $arr['cdn'] == '1') {
 			$arr['subdir_flag'] = 1;
 			$arr['templete'] = 'html';
 			$arr['subtemplete'] = null;

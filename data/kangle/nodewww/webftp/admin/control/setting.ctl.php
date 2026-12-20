@@ -4,11 +4,15 @@ class SettingControl extends Control
 {
 	public function setFrom()
 	{
+		// 只读表单页：渲染前先释放文件会话锁，避免阻塞同浏览器并发请求。
+		ep_session_release_lock();
 		return $this->fetch('setting/setFrom.html');
 	}
 
 	public function index()
 	{
+		// 系统设置页读取配置与磁盘统计，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		@load_conf('pub:settingrule');
 		@load_conf('pub:setting');
 
@@ -98,6 +102,8 @@ class SettingControl extends Control
 	public function add()
 	{
 		$this->require_post();
+		// 写入单项设置前释放文件会话锁（后续无需再写会话）。
+		ep_session_release_lock();
 		$name = ep_request_str('name', '', null, false);
 		$value = ep_request_str('value', '', null, false);
 

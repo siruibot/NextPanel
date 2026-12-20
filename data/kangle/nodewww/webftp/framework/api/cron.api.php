@@ -13,12 +13,13 @@ class CronAPI extends API
 		if ($vhost) {
 			$user = daocall('vhost', 'getVhost', array($vhost));
 
-			if (!$user) {
+			if (!is_array($user) || !$user) {
 				trigger_error('cannot get vhost');
 				return false;
 			}
 
-			$max_cron = $user['cron'];
+			// 脏站点行缺 cron 字段/为数组时按不支持计划任务处理（与旧 null==0 语义一致且不告警）
+			$max_cron = (isset($user['cron']) && is_scalar($user['cron'])) ? intval($user['cron']) : 0;
 		}
 
 		if ($max_cron == 0) {
@@ -137,6 +138,11 @@ class CronAPI extends API
 	{
 		$file = $this->getFilename($vhost);
 
+		if ($file === '') {
+			setLastError('站点名非法，无法定位计划任务文件');
+			return false;
+		}
+
 		if (is_file($file)) {
 			@unlink($file);
 
@@ -158,7 +164,12 @@ class CronAPI extends API
 	{
 		if (is_array($vhost)) {
 			$user = $vhost;
-			$vhost = $user['name'];
+			$vhost = (isset($user['name']) && is_scalar($user['name'])) ? strval($user['name']) : '';
+
+			if ($vhost === '') {
+				setLastError('站点名非法，无法同步计划任务');
+				return false;
+			}
 		}
 		else {
 			$user = daocall('vhost', 'getVhost', array($vhost));
@@ -166,6 +177,18 @@ class CronAPI extends API
 			if (!$user) {
 				return $this->unlinkCronFile($vhost);
 			}
+
+			if (!is_array($user)) {
+				setLastError('站点信息异常，无法同步计划任务');
+				return false;
+			}
+		}
+
+		$file = $this->getFilename($vhost);
+
+		if ($file === '') {
+			setLastError('站点名非法，无法写入计划任务文件');
+			return false;
 		}
 
 		$crons = daocall('cron', 'get', array($vhost));
@@ -193,17 +216,24 @@ class CronAPI extends API
 		// 属性值统一做 XML 转义：$vhost / doc_root 来自数据库，历史脏数据
 		// 仍可能带引号；转义后即便被篡改也只会成为字面量，无法闭合属性。
 		$runas = apicall('utils', 'xmlencode', array(strval($vhost)));
-		$stdout = apicall('utils', 'xmlencode', array(strval($user['doc_root']) . '/logs/cron.log'));
+		$user_doc_root = (isset($user['doc_root']) && is_scalar($user['doc_root'])) ? strval($user['doc_root']) : '';
+		$stdout = apicall('utils', 'xmlencode', array($user_doc_root . '/logs/cron.log'));
 
 		foreach ($crons as $cron) {
-			switch ($cron['cmd_type']) {
+			if (!is_array($cron)) {
+				continue;
+			}
+
+			$cmd_type = (isset($cron['cmd_type']) && is_scalar($cron['cmd_type'])) ? intval($cron['cmd_type']) : -1;
+
+			switch ($cmd_type) {
 			case 0:
 				// 老数据可能是在校验上线前写入的，渲染时再兜一层：
 				// 任一时间字段非法就跳过该行，绝不把可疑内容写进 kangle XML。
 				$ok = true;
 
 				foreach (array('min', 'hour', 'day', 'month', 'mday') as $field) {
-					if (!$this->validCronField($cron[$field])) {
+					if (!isset($cron[$field]) || !$this->validCronField($cron[$field])) {
 						$ok = false;
 						break;
 					}
@@ -213,7 +243,8 @@ class CronAPI extends API
 				// 等脏数据，绝不能继续写进 kangle XML 被执行；合法公网 URL 保留。
 				if (!$ok || !isset($cron['cmd']) || !is_scalar($cron['cmd'])
 					|| !ep_is_public_http_url(trim(strval($cron['cmd'])))) {
-					trigger_error('skip invalid cron row id=' . intval($cron['id']));
+					$cron_id = (isset($cron['id']) && is_scalar($cron['id'])) ? intval($cron['id']) : 0;
+					trigger_error('skip invalid cron row id=' . $cron_id);
 					break;
 				}
 
@@ -233,7 +264,6 @@ class CronAPI extends API
 		}
 
 		$str .= "</config>\r\n<!--cron_file_is_ok-->";
-		$file = $this->getFilename($vhost);
 		/* 先写同目录临时文件再 rename：直接 'wb' 截断后若短写（磁盘满），
 		 * cron.d 会留下半截 XML，kangle 无法解析，该站点全部计划任务停摆；
 		 * 原子替换失败时旧文件原样保留。 */
@@ -335,6 +365,14 @@ class CronAPI extends API
 
 	private function getFilename($vhost)
 	{
+		/* vhost 会直接拼进 cron.d 文件名：站点名异常（数组/空/含 ../ 等）
+		 * 时拒绝落盘，防止写出 cron.d 目录或覆盖其它任务文件。 */
+		$vhost = is_scalar($vhost) ? strval($vhost) : '';
+
+		if ($vhost === '' || !preg_match('/^[A-Za-z0-9_.-]+$/D', $vhost)) {
+			return '';
+		}
+
 		return $GLOBALS['safe_dir'] . 'cron.d/cron_' . $vhost . '.xml';
 	}
 

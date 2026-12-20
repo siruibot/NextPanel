@@ -23,8 +23,9 @@ class ProductDAO extends DAO
 	public function addProduct($attr, $id = null)
 	{
 		$arr = is_array($attr) ? $attr : array();
-		/* 部分调用方（如 CDN 产品）不带 speed_limit，缺键直接相乘在 PHP 8 告警。 */
-		$arr['speed_limit'] = (isset($arr['speed_limit']) ? intval($arr['speed_limit']) : 0) * 1024;
+		/* 部分调用方（如 CDN 产品）不带 speed_limit，缺键直接相乘在 PHP 8 告警；
+		 * 数组型入参（speed_limit[]=x）也按 0 处理，避免 intval(array) 变成 1*1024。 */
+		$arr['speed_limit'] = ((isset($arr['speed_limit']) && is_scalar($arr['speed_limit'])) ? intval($arr['speed_limit']) : 0) * 1024;
 
 		if ($id != null) {
 			foreach ($this->MAP_ARR as $k => $v) {
