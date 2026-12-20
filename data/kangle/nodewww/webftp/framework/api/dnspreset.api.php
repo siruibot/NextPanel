@@ -25,6 +25,7 @@ class DnspresetAPI extends API
 				'features' => array(
 					'recursion_off', 'transfer_restrict', 'update_restrict', 'query_acl',
 					'hide_version', 'minimal_responses', 'cache_pollution_guard',
+					'nxdomain_aa_guard', 'dnssec_validation_off',
 					'amplification_guard', 'cache_ttl_cap', 'rate_limit',
 				),
 			),
@@ -33,6 +34,7 @@ class DnspresetAPI extends API
 				'features' => array(
 					'recursion_off', 'transfer_restrict', 'update_restrict', 'query_acl',
 					'hide_version', 'minimal_responses', 'cache_pollution_guard',
+					'nxdomain_aa_guard', 'dnssec_validation_off',
 					'amplification_guard',
 				),
 			),

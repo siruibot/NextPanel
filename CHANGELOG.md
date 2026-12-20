@@ -186,6 +186,35 @@
 
 ### Changed
 
+- 安全预设深度加固与全链路抗污染/抗劫持/抗投毒/低负载：
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)：
+    新增 6 类认证与客户端证书伪造头拦截链（`X-Forwarded-User`/`X-Remote-User`/
+    `X-Authenticated-User`/`X-WEBAUTH-USER`/`X-Forwarded-Client-Cert`/`X-SSL-Client-S-DN`，
+    归入既有 `poison_headers` 特性，保持特性计数稳定）；响应加固新增
+    `Cross-Origin-Resource-Policy: same-site`、CSP `object-src 'none'` 与 `Via`/
+    `X-Application-Context`/`X-Envoy-Upstream-Service-Time` 指纹剥离；部署暴露与路径链新增
+    `key/pem/p12/pfx/jks/keystore/kdbx/ovpn/ppk/mobileconfig` 私钥证书拦截；`rulesFingerprint()`、
+    `sqlPattern()`、`exploitPattern()` 增加单请求静态缓存，减少重复整文件读取/哈希与巨型正则重建。
+  - [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    CDN 边缘请求侧新增同 6 类认证/客户端证书伪造头拦截链（复用 `xorig` 特性），
+    `paths` 严格/均衡规则补充私钥/证书/密钥库/配置后缀拦截；全局响应加固同步补充 CORP、
+    CSP `object-src 'none'`、代理指纹剥离；指纹与大型正则增加单请求静态缓存。
+  - [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php)、
+    [dnspreset.api.php](data/kangle/nodewww/webftp/framework/api/dnspreset.api.php)：
+    BIND 严格/均衡配置新增 `auth-nxdomain no;`（禁止对 NXDOMAIN 置 AA，降低 NXDOMAIN
+    缓存投毒面）与 `dnssec-validation no;`（纯权威服明确关闭递归信任验证）；DNS 预设
+    功能项新增 `nxdomain_aa_guard`/`dnssec_validation_off`。
+  - [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)：后台安全页
+    文案同步说明认证伪造头、CORP/CSP object-src、私钥暴露拦截与 BIND 防投毒加固。
+  - 测试：[security_deep_hardening_test.php](tests/php/security_deep_hardening_test.php)
+    （13 PASS）及既有 [security_preset_test.php](tests/php/security_preset_test.php)（289 PASS）、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php)（201 PASS）动态覆盖
+    新拦截链/响应加固/路径规则/静态缓存/BIND 渲染/文案接线；同步扩展
+    [kangle-test.sh](tests/kangle-test.sh) 第 121 轮 4 项静态断言。
+  - 回归：`make php-test` 112 个单测文件全部通过、`kangle-test.sh` 1711 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
+
 - 全仓深度审计：DNS 凭据脏行/数组字段守卫与远程备份设置标量化：
   - [dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)：
     新增 `credField()` 将凭据行 NULL/缺失/数组字段统一回落空串；`credentialEnv()`、

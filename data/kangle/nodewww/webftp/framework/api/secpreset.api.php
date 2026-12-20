@@ -76,6 +76,12 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_FORWARDED = 'secpreset_poison_forwarded_v1';
 	const CHAIN_POISON_XCLIENTIP = 'secpreset_poison_xclientip_v1';
 	const CHAIN_POISON_CLIENTIP = 'secpreset_poison_clientip_v1';
+	const CHAIN_POISON_XFWDUSER = 'secpreset_poison_xfwduser_v1';
+	const CHAIN_POISON_XREMOTEUSER = 'secpreset_poison_xremoteuser_v1';
+	const CHAIN_POISON_XAUTHUSER = 'secpreset_poison_xauthuser_v1';
+	const CHAIN_POISON_XWEBAUTH = 'secpreset_poison_xwebauth_v1';
+	const CHAIN_POISON_XCLIENTCERT = 'secpreset_poison_xclientcert_v1';
+	const CHAIN_POISON_XSSLCLIENT = 'secpreset_poison_xsslclient_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -111,11 +117,18 @@ class SecpresetAPI extends API
 	 */
 	public function rulesFingerprint()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$raw = @file_get_contents(__FILE__);
 		if (!is_string($raw)) {
 			$raw = self::META_VERSION . ':' . serialize($this->presets());
 		}
-		return substr(sha1($raw), 0, 16);
+		$cached = substr(sha1($raw), 0, 16);
+		return $cached;
 	}
 
 	public function rulesMetaName()
@@ -176,6 +189,12 @@ class SecpresetAPI extends API
 	 */
 	public function sqlPattern()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$sep = '(?:[[:space:]]|/\*[^*]{0,64}\*/)';
 		$alts = array(
 			'union([[:space:]]+(?:all|distinct))?[[:space:]]+select',
@@ -268,7 +287,8 @@ class SecpresetAPI extends API
 			'/\*![0-9]{0,5}[[:space:]]*(?:union|select|from|where|or|and|sleep|benchmark)',
 		);
 
-		return '.*(' . implode('|', $alts) . ').*';
+		$cached = '.*(' . implode('|', $alts) . ').*';
+		return $cached;
 	}
 
 	/**
@@ -280,6 +300,12 @@ class SecpresetAPI extends API
 	 */
 	public function exploitPattern()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$alts = array(
 			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:|ctx:|main:|marker:|java:|docker:|kubernetes:|spring:|log4j:)',
 			'\$\{[^}]{0,120}(?:script:|url:|dns:|file:)',
@@ -438,7 +464,8 @@ class SecpresetAPI extends API
 			'\$function[^a-z0-9]{0,4}:',
 		);
 
-		return '.*(' . implode('|', $alts) . ').*';
+		$cached = '.*(' . implode('|', $alts) . ').*';
+		return $cached;
 	}
 
 	private function validVhost($vhost)
@@ -1435,7 +1462,7 @@ class SecpresetAPI extends API
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $exposeErrors)) {
 			$exposeModels = array('acl_reg_path' => array(
-				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$',
+				'path' => '(^|/)(\.DS_Store|Thumbs\.db|\.htaccess|\.htpasswd|\.user\.ini|\.dockerignore|\.editorconfig|\.gitignore|\.gitattributes|\.npmrc|\.pypirc|\.bash_history|\.zsh_history|\.python_history|\.mysql_history|\.psql_history|\.bashrc|\.zshrc|\.profile|\.vimrc|\.ftpconfig|sftp\.json|remote-sync\.json|\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\.git-credentials|\.netrc|\.pgpass|\.my\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\.(?:json|lock|phar)(?:\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\.json|pnpm-lock\.yaml|bun\.lockb|Jenkinsfile|\.gitlab-ci\.yml|\.travis\.yml|azure-pipelines\.yml|bitbucket-pipelines\.yml|yarn\.lock|web\.config(?:\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\..*)?|docker-compose(?:\.override)?\.ya?ml|compose\.ya?ml|id_rsa|\.aws/(?:credentials|config)|\.kube/config|\.docker/config\.json|terraform\.tfstate(?:\.backup)?|error_log|php_errorlog|php_errors\.log|debug\.log|laravel\.log|application\.log|php\.ini|nginx\.conf|httpd\.conf|access\.log|error\.log)$|(^|/)(\.idea|\.vscode|__pycache__|\.ssh|\.github|\.gitlab|\.circleci|\.terraform|\.gnupg|\.kube|\.docker|\.azure|\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$|(^|/)[^/]+\.(?:key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig)$',
 				'nc' => 1,
 			));
 
@@ -1978,6 +2005,12 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XFWDCONTEXT => 'X-Forwarded-Context',
 			self::CHAIN_POISON_XSCRIPTNAME => 'X-Script-Name',
 			self::CHAIN_POISON_XFWDUI => 'X-Forwarded-Uri',
+			self::CHAIN_POISON_XFWDUSER => 'X-Forwarded-User',
+			self::CHAIN_POISON_XREMOTEUSER => 'X-Remote-User',
+			self::CHAIN_POISON_XAUTHUSER => 'X-Authenticated-User',
+			self::CHAIN_POISON_XWEBAUTH => 'X-WEBAUTH-USER',
+			self::CHAIN_POISON_XCLIENTCERT => 'X-Forwarded-Client-Cert',
+			self::CHAIN_POISON_XSSLCLIENT => 'X-SSL-Client-S-DN',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2860,7 +2893,7 @@ class SecpresetAPI extends API
 			),
 			'mark_add_header#csp' => array(
 				'attr' => 'Content-Security-Policy',
-				'val' => "frame-ancestors 'self'; base-uri 'self'",
+				'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
 				'force' => 0,
 			),
 			'mark_add_header#coop' => array(
@@ -2881,6 +2914,14 @@ class SecpresetAPI extends API
 			'mark_add_header#download' => array(
 				'attr' => 'X-Download-Options',
 				'val' => 'noopen',
+				'force' => 0,
+			),
+			'mark_remove_header#via' => array('attr' => 'Via', 'val' => '.*'),
+			'mark_remove_header#appctx' => array('attr' => 'X-Application-Context', 'val' => '.*'),
+			'mark_remove_header#envoytime' => array('attr' => 'X-Envoy-Upstream-Service-Time', 'val' => '.*'),
+			'mark_add_header#corp' => array(
+				'attr' => 'Cross-Origin-Resource-Policy',
+				'val' => 'same-site',
 				'force' => 0,
 			),
 		);

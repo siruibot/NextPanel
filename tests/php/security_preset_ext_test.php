@@ -2052,5 +2052,41 @@ ext_check('CDN 反向代理入口校验域名/目标/端口并清理 HTML 危险
 	&& strpos($hostcdn, '65535') !== false
 	&& strpos($hostcdn, '目标地址格式不正确') !== false);
 
+ext_check('严格/均衡 BIND 配置 auth-nxdomain/dnssec-validation 防投毒',
+	strpos($strictConf, 'auth-nxdomain no;') !== false
+	&& strpos($strictConf, 'dnssec-validation no;') !== false
+	&& strpos($balancedConf, 'auth-nxdomain no;') !== false
+	&& strpos($balancedConf, 'dnssec-validation no;') !== false
+	&& strpos($offConf, 'auth-nxdomain') === false
+	&& strpos($offConf, 'dnssec-validation') === false);
+$cdnDeepPoison = array(
+	'secpreset_cdn_poison_xfwduser_v1' => 'X-Forwarded-User',
+	'secpreset_cdn_poison_xremoteuser_v1' => 'X-Remote-User',
+	'secpreset_cdn_poison_xauthuser_v1' => 'X-Authenticated-User',
+	'secpreset_cdn_poison_xwebauth_v1' => 'X-WEBAUTH-USER',
+	'secpreset_cdn_poison_xclientcert_v1' => 'X-Forwarded-Client-Cert',
+	'secpreset_cdn_poison_xsslclient_v1' => 'X-SSL-Client-S-DN',
+);
+$cdnDeepPoisonOk = true;
+foreach ($cdnDeepPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname) {
+		$cdnDeepPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增认证/客户端证书伪造头拦截链', $cdnDeepPoisonOk);
+ext_check('CDN 全局响应链新增 CORP/CSP object-src 与代理指纹剥离',
+	is_array($edgeHardChain)
+	&& isset($edgeHardChain['models']['mark_add_header#corp'], $edgeHardChain['models']['mark_remove_header#via'])
+	&& $edgeHardChain['models']['mark_add_header#corp']['attr'] === 'Cross-Origin-Resource-Policy'
+	&& $edgeHardChain['models']['mark_add_header#corp']['val'] === 'same-site'
+	&& $edgeHardChain['models']['mark_remove_header#via']['attr'] === 'Via'
+	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "object-src 'none'") !== false);
+ext_check('CDN 边缘路径规则拦截私钥/证书/密钥库暴露',
+	isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
+	&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig') !== false);
+
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

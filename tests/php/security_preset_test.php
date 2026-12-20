@@ -2756,5 +2756,40 @@ $mk = (string) @file_get_contents($root . '/Makefile');
 preset_check('Makefile 提供 security-preset 一键入口',
 	strpos($mk, 'security-preset:') !== false);
 
+$deepPoison = array(
+	'secpreset_poison_xfwduser_v1' => 'X-Forwarded-User',
+	'secpreset_poison_xremoteuser_v1' => 'X-Remote-User',
+	'secpreset_poison_xauthuser_v1' => 'X-Authenticated-User',
+	'secpreset_poison_xwebauth_v1' => 'X-WEBAUTH-USER',
+	'secpreset_poison_xclientcert_v1' => 'X-Forwarded-Client-Cert',
+	'secpreset_poison_xsslclient_v1' => 'X-SSL-Client-S-DN',
+);
+$deepPoisonOk = true;
+foreach ($deepPoison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| intval($chains[$cname]['models']['acl_header']['regex']) !== 1
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$deepPoisonOk = false;
+	}
+}
+preset_check('新增认证伪造/客户端证书伪造头拦截链（Web 请求侧）', $deepPoisonOk);
+preset_check('响应加固新增 CORP/CSP object-src 与代理指纹剥离',
+	is_array($hardChain)
+	&& isset($hardChain['models']['mark_add_header#corp'], $hardChain['models']['mark_remove_header#via'],
+		$hardChain['models']['mark_remove_header#appctx'], $hardChain['models']['mark_remove_header#envoytime'])
+	&& $hardChain['models']['mark_add_header#corp']['attr'] === 'Cross-Origin-Resource-Policy'
+	&& $hardChain['models']['mark_add_header#corp']['val'] === 'same-site'
+	&& $hardChain['models']['mark_remove_header#via']['attr'] === 'Via'
+	&& $hardChain['models']['mark_remove_header#appctx']['attr'] === 'X-Application-Context'
+	&& $hardChain['models']['mark_remove_header#envoytime']['attr'] === 'X-Envoy-Upstream-Service-Time'
+	&& strpos($hardChain['models']['mark_add_header#csp']['val'], "object-src 'none'") !== false);
+preset_check('部署暴露防护链新增私钥/证书/密钥库扩展拦截',
+	is_array($exposeGuard)
+	&& isset($exposeGuard['models']['acl_reg_path']['path'])
+	&& strpos($exposeGuard['models']['acl_reg_path']['path'], 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig') !== false);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

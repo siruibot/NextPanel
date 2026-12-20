@@ -13586,6 +13586,50 @@ grep -Fq 'php tests/php/dns_cred_remote_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 dns_cred_remote_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 121 轮：安全预设深度加固（认证伪造头/抗投毒响应/私钥暴露/BIND 防污染） ──
+R121_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R121_CDN="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R121_BIND="$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php"
+R121_DNS="$ROOT/data/kangle/nodewww/webftp/framework/api/dnspreset.api.php"
+R121_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq "const CHAIN_POISON_XFWDUSER = 'secpreset_poison_xfwduser_v1';" "$R121_SEC" \
+  && grep -Fq "self::CHAIN_POISON_XFWDUSER => 'X-Forwarded-User'" "$R121_SEC" \
+  && grep -Fq "self::CHAIN_POISON_XCLIENTCERT => 'X-Forwarded-Client-Cert'" "$R121_SEC" \
+  && grep -Fq "self::CHAIN_POISON_XSSLCLIENT => 'X-SSL-Client-S-DN'" "$R121_SEC" \
+  && grep -Fq "'mark_add_header#corp'" "$R121_SEC" \
+  && grep -Fq "'Cross-Origin-Resource-Policy'" "$R121_SEC" \
+  && grep -Fq "'mark_remove_header#appctx'" "$R121_SEC" \
+  && grep -Fq "object-src 'none'" "$R121_SEC" \
+  && grep -Fq 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig' "$R121_SEC" \
+  && [ "$(grep -Fc 'static $cached = null;' "$R121_SEC")" -ge 3 ] \
+  && grep -Fq 'const CHAIN_POISON_XFWDUSER = '\''secpreset_cdn_poison_xfwduser_v1'\'';' "$R121_CDN" \
+  && grep -Fq "'xfwduser' => array('secpreset_cdn_poison_xfwduser_v1', 'X-Forwarded-User', 'xorig')" "$R121_CDN" \
+  && grep -Fq "'xsslclient' => array('secpreset_cdn_poison_xsslclient_v1', 'X-SSL-Client-S-DN', 'xorig')" "$R121_CDN" \
+  && grep -Fq "'mark_add_header#corp'" "$R121_CDN" \
+  && grep -Fq "'mark_remove_header#envoytime'" "$R121_CDN" \
+  && grep -Fq "object-src 'none'" "$R121_CDN" \
+  && [ "$(grep -Fc 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig' "$R121_CDN")" -ge 2 ] \
+  && [ "$(grep -Fc 'static $cached = null;' "$R121_CDN")" -ge 3 ] \
+  && ok "Web/CDN 安全预设新增认证伪造头/CORP/CSP object-src/私钥暴露拦截与静态缓存" \
+  || bad "Web/CDN 安全预设缺少认证伪造头/抗劫持响应/私钥暴露拦截或静态缓存"
+grep -Fq 'auth-nxdomain no;' "$R121_BIND" \
+  && grep -Fq 'dnssec-validation no;' "$R121_BIND" \
+  && grep -Fq "'nxdomain_aa_guard', 'dnssec_validation_off'" "$R121_DNS" \
+  && ok "BIND 预设渲染 auth-nxdomain/dnssec-validation 防缓存投毒并声明功能项" \
+  || bad "DNS 预设仍缺少 NXDOMAIN AA 与 DNSSEC 验证防投毒加固"
+grep -Fq 'X-Forwarded-User' "$R121_TPL" \
+  && grep -Fq 'Cross-Origin-Resource-Policy' "$R121_TPL" \
+  && grep -Fq "object-src 'none'" "$R121_TPL" \
+  && grep -Fq 'key/pem/p12/pfx' "$R121_TPL" \
+  && grep -Fq 'auth-nxdomain no' "$R121_TPL" \
+  && grep -Fq 'dnssec-validation no' "$R121_TPL" \
+  && ok "后台安全页文案同步说明新增抗污染/抗劫持/抗投毒与私钥防护能力" \
+  || bad "后台安全页文案未同步新增安全保护能力"
+grep -Fq 'php tests/php/security_deep_hardening_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP security_deep_hardening_test: PASS=' "$ROOT/tests/php/security_deep_hardening_test.php" \
+  && ok "本轮新增 security_deep_hardening_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

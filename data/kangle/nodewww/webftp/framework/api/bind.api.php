@@ -1169,6 +1169,8 @@ class BindAPI extends API
 			$string .= "\t\tallow-update { none; };\n";
 			$string .= "\t\tallow-new-zones no;\n";
 			$string .= "\t\tallow-notify { none; };\n";
+			$string .= "\t\tauth-nxdomain no;\n";
+			$string .= "\t\tdnssec-validation no;\n";
 			$string .= "\t\tempty-zones-enable yes;\n";
 			$string .= "\t\tversion none;\n";
 			$string .= "\t\tserver-id none;\n";

@@ -70,14 +70,27 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XFWDCONTEXT = 'secpreset_cdn_poison_xfwdcontext_v1';
 	const CHAIN_POISON_XSCRIPTNAME = 'secpreset_cdn_poison_xscriptname_v1';
 	const CHAIN_POISON_XFWDUI = 'secpreset_cdn_poison_xfwdui_v1';
+	const CHAIN_POISON_XFWDUSER = 'secpreset_cdn_poison_xfwduser_v1';
+	const CHAIN_POISON_XREMOTEUSER = 'secpreset_cdn_poison_xremoteuser_v1';
+	const CHAIN_POISON_XAUTHUSER = 'secpreset_cdn_poison_xauthuser_v1';
+	const CHAIN_POISON_XWEBAUTH = 'secpreset_cdn_poison_xwebauth_v1';
+	const CHAIN_POISON_XCLIENTCERT = 'secpreset_cdn_poison_xclientcert_v1';
+	const CHAIN_POISON_XSSLCLIENT = 'secpreset_cdn_poison_xsslclient_v1';
 
 	public function rulesFingerprint()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$raw = @file_get_contents(__FILE__);
 		if (!is_string($raw)) {
 			$raw = self::META_VERSION . ':' . serialize($this->presets());
 		}
-		return substr(sha1($raw), 0, 16);
+		$cached = substr(sha1($raw), 0, 16);
+		return $cached;
 	}
 
 	public function rulesMetaName()
@@ -93,14 +106,14 @@ class CdnpresetAPI extends API
 				'web_mode' => 'strict',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider|fscan|afrog|goby|yakit|vulmap|rustscan',
-				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%u2216|%u29f8|%u29f9|%e2%81%84|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|%f0%80%80%ae|%f0%80%80%af|%f0%80%80%2e|%f0%80%80%2f|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.zsh_history|\\.python_history|\\.mysql_history|\\.psql_history|\\.bashrc|\\.zshrc|\\.profile|\\.vimrc|\\.ftpconfig|sftp\\.json|remote-sync\\.json|\\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\\.(?:json|lock|phar)(?:\\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config(?:\\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.aws/(?:credentials|config)|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|php_errors\\.log|debug\\.log|laravel\\.log|application\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|\\.gnupg|\\.kube|\\.docker|\\.azure|\\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$|[.](?:bak|old|orig|save|swp|swo|sql|dump|db)(?:[.](?:gz|zip|tar|tgz|rar|7z|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz))?$|\x7e$|(^|/)(?:backup|backups|dump|db|database|www|web|site|htdocs|public_html|wwwroot)[.](?:zip|tar|tgz|rar|7z|gz|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz)$',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%u2216|%u29f8|%u29f9|%e2%81%84|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|%f0%80%80%ae|%f0%80%80%af|%f0%80%80%2e|%f0%80%80%2f|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.zsh_history|\\.python_history|\\.mysql_history|\\.psql_history|\\.bashrc|\\.zshrc|\\.profile|\\.vimrc|\\.ftpconfig|sftp\\.json|remote-sync\\.json|\\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\\.(?:json|lock|phar)(?:\\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config(?:\\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.aws/(?:credentials|config)|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|php_errors\\.log|debug\\.log|laravel\\.log|application\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|\\.gnupg|\\.kube|\\.docker|\\.azure|\\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$|[.](?:bak|old|orig|save|swp|swo|sql|dump|db)(?:[.](?:gz|zip|tar|tgz|rar|7z|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz))?$|\x7e$|(^|/)(?:backup|backups|dump|db|database|www|web|site|htdocs|public_html|wwwroot)[.](?:zip|tar|tgz|rar|7z|gz|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz)$|(^|/)[^/]+\.(?:key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig)$',
 			),
 			self::MODE_BALANCED => array(
 				'label' => '均衡防护',
 				'web_mode' => 'balanced',
 				'block_methods' => array('TRACE', 'TRACK', 'CONNECT', 'PROPFIND', 'PROPPATCH', 'MKCOL', 'LOCK', 'UNLOCK', 'COPY', 'MOVE', 'MKACTIVITY', 'CHECKOUT', 'MERGE', 'REPORT', 'SEARCH', 'ACL', 'PURGE', 'BAN'),
 				'scanners' => 'sqlmap|nikto|nmap|masscan|acunetix|nessus|openvas|wpscan|dirbuster|gobuster|zgrab|whatweb|nuclei|jaeles|feroxbuster|ffuf|w3af|skipfish|joomscan|droopescan|dalfox|arjun|xray|burp|zaproxy|netsparker|appscan|dirsearch|wfuzz|subfinder|amass|shodan|censys|zoomeye|httrack|katana|httpx|naabu|dnsx|gau|waybackurls|assetfinder|shuffledns|theharvester|metasploit|dirb|fierce|sublist3r|dnsrecon|dnsenum|httprobe|hakrawler|gospider|kiterunner|commix|xsstrike|wafw00f|paramspider|fscan|afrog|goby|yakit|vulmap|rustscan',
-				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%u2216|%u29f8|%u29f9|%e2%81%84|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|%f0%80%80%ae|%f0%80%80%af|%f0%80%80%2e|%f0%80%80%2f|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.zsh_history|\\.python_history|\\.mysql_history|\\.psql_history|\\.bashrc|\\.zshrc|\\.profile|\\.vimrc|\\.ftpconfig|sftp\\.json|remote-sync\\.json|\\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\\.(?:json|lock|phar)(?:\\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config(?:\\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.aws/(?:credentials|config)|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|php_errors\\.log|debug\\.log|laravel\\.log|application\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|\\.gnupg|\\.kube|\\.docker|\\.azure|\\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$|[.](?:bak|old|orig|save|swp|swo|sql|dump|db)(?:[.](?:gz|zip|tar|tgz|rar|7z|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz))?$|\x7e$|(^|/)(?:backup|backups|dump|db|database|www|web|site|htdocs|public_html|wwwroot)[.](?:zip|tar|tgz|rar|7z|gz|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz)$',
+				'paths' => '^/(\\.git|\\.svn|\\.hg|\\.bzr|CVS)(/|$)|(^|/)\\.env(\\.|$)|(^|/)(?:\\.|%2e){2}(/|$)|(?:\\.|%2e){2}%2f|(?:\\.|%2e){2}%5c|%2e%2e|%252e|%2e%2f|%2e%5c|%2f%2e|%5c%2e|%00|%0d|%0a|%09|%0b|%0c|%5c|%252f|%255c|%c0%ae|%c0%af|%e0%80%ae|%ef%bc%8e|%ef%bc%8f|%e2%88%95|%c1%9c|%e0%80%af|%u002e|%u002f|%u005c|%u0000|%uff0e|%u2215|%u2044|%u2216|%u29f8|%u29f9|%e2%81%84|%e3%80%82|%ef%bd%a1|%e2%80%a4|%ef%b9%92|%ef%bc%bc|\x5c|\.{3,}(?:/|\x5c)|%c0%80|%e0%80%80|%25%32%65|%25%32%66|%25%35%63|%2525(?:2e|2f|5c)|%c0%2f|%c1%1c|%c0%2e|%e0%80%2e|%f0%80%80%ae|%f0%80%80%af|%f0%80%80%2e|%f0%80%80%2f|(^|/)(\\.DS_Store|Thumbs\\.db|\\.htaccess|\\.htpasswd|\\.user\\.ini|\\.dockerignore|\\.editorconfig|\.gitignore|\.gitattributes|\\.npmrc|\\.pypirc|\\.bash_history|\\.zsh_history|\\.python_history|\\.mysql_history|\\.psql_history|\\.bashrc|\\.zshrc|\\.profile|\\.vimrc|\\.ftpconfig|sftp\\.json|remote-sync\\.json|\\.gitconfig|known_hosts|my[.]cnf|my[.]ini|redis[.]conf|sshd_config|ssh_config|apache2[.]conf|pg_hba[.]conf|mongodb[.]conf|eval-stdin[.]php|\\.git-credentials|\\.netrc|\\.pgpass|\\.my\\.cnf|id_dsa|id_ecdsa|id_ed25519|requirements\.txt|go\.(?:mod|sum)|Pipfile(?:\.lock)?|Gemfile(?:\.lock)?|phpunit\.xml(?:\.dist)?|\.phpunit\.result\.cache|phpinfo\.php|wp-config\.php(?:\.(?:bak|old|orig|save|swp|txt))?|configuration\.php(?:\.(?:bak|old|orig|save|swp|txt))?|settings\.py|local_settings\.py|composer\\.(?:json|lock|phar)(?:\\.(?:bak|old|orig|save|swp|txt))?|package(?:-lock)?\\.json|pnpm-lock\\.yaml|bun\\.lockb|Jenkinsfile|\\.gitlab-ci\\.yml|\\.travis\\.yml|azure-pipelines\\.yml|bitbucket-pipelines\\.yml|yarn\\.lock|web\\.config(?:\\.(?:bak|old|orig|save|swp|txt|dist|sample|example))?|Dockerfile(?:\\..*)?|docker-compose(?:\\.override)?\\.ya?ml|compose\\.ya?ml|id_rsa|\\.aws/(?:credentials|config)|\\.kube/config|\\.docker/config\\.json|terraform\\.tfstate(?:\\.backup)?|error_log|php_errorlog|php_errors\\.log|debug\\.log|laravel\\.log|application\\.log|php\\.ini|nginx\\.conf|httpd\\.conf|access\\.log|error\\.log)$|(^|/)(\\.idea|\\.vscode|__pycache__|\\.ssh|\\.github|\\.gitlab|\\.circleci|\\.terraform|\\.gnupg|\\.kube|\\.docker|\\.azure|\\.config|storage/logs|runtime/log|WEB-INF|META-INF)(/|$)|(^|/)(actuator/(?:env|heapdump|beans|configprops|mappings|jolokia|autoconfig|dump|gateway|refresh|restart|shutdown|threaddump|logfile|caches|scheduledtasks|httptrace|metrics|prometheus)|server-status|server-info|nginx_status|fpm-status|php-fpm-status|_profiler/phpinfo|_ignition/execute-solution|_debugbar/(?:open|assets)|__clockwork)(/|$)|(^|/)[^/]+\.(?:sqlite3?|db|sql)$|[.](?:bak|old|orig|save|swp|swo|sql|dump|db)(?:[.](?:gz|zip|tar|tgz|rar|7z|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz))?$|\x7e$|(^|/)(?:backup|backups|dump|db|database|www|web|site|htdocs|public_html|wwwroot)[.](?:zip|tar|tgz|rar|7z|gz|bz2|xz|tar[.]gz|tar[.]bz2|tar[.]xz)$|(^|/)[^/]+\.(?:key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig)$',
 			),
 		);
 	}
@@ -181,6 +194,12 @@ class CdnpresetAPI extends API
 	 */
 	public function sqlPattern()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$sep = '(?:[[:space:]]|/\*[^*]{0,64}\*/)';
 		$alts = array(
 			'union([[:space:]]+(?:all|distinct))?[[:space:]]+select',
@@ -273,11 +292,18 @@ class CdnpresetAPI extends API
 			'/\*![0-9]{0,5}[[:space:]]*(?:union|select|from|where|or|and|sleep|benchmark)',
 		);
 
-		return '.*(' . implode('|', $alts) . ').*';
+		$cached = '.*(' . implode('|', $alts) . ').*';
+		return $cached;
 	}
 
 	public function exploitPattern()
 	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
 		$alts = array(
 			'\$\{[^}]{0,120}(?:jndi|lower:j|upper:j|env:|sys:|date:|ctx:|main:|marker:|java:|docker:|kubernetes:|spring:|log4j:)',
 			'\$\{[^}]{0,120}(?:script:|url:|dns:|file:)',
@@ -436,7 +462,8 @@ class CdnpresetAPI extends API
 			'\$function[^a-z0-9]{0,4}:',
 		);
 
-		return '.*(' . implode('|', $alts) . ').*';
+		$cached = '.*(' . implode('|', $alts) . ').*';
+		return $cached;
 	}
 
 	private function applyEdgeGuard($cfg)
@@ -541,6 +568,12 @@ class CdnpresetAPI extends API
 			'xfwdcontext' => array('secpreset_cdn_poison_xfwdcontext_v1', 'X-Forwarded-Context', 'xorig'),
 			'xscriptname' => array('secpreset_cdn_poison_xscriptname_v1', 'X-Script-Name', 'xorig'),
 			'xfwdui' => array('secpreset_cdn_poison_xfwdui_v1', 'X-Forwarded-Uri', 'xorig'),
+			'xfwduser' => array('secpreset_cdn_poison_xfwduser_v1', 'X-Forwarded-User', 'xorig'),
+			'xremoteuser' => array('secpreset_cdn_poison_xremoteuser_v1', 'X-Remote-User', 'xorig'),
+			'xauthuser' => array('secpreset_cdn_poison_xauthuser_v1', 'X-Authenticated-User', 'xorig'),
+			'xwebauth' => array('secpreset_cdn_poison_xwebauth_v1', 'X-WEBAUTH-USER', 'xorig'),
+			'xclientcert' => array('secpreset_cdn_poison_xclientcert_v1', 'X-Forwarded-Client-Cert', 'xorig'),
+			'xsslclient' => array('secpreset_cdn_poison_xsslclient_v1', 'X-SSL-Client-S-DN', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1176,7 +1209,7 @@ class CdnpresetAPI extends API
 						),
 						'mark_add_header#csp' => array(
 							'attr' => 'Content-Security-Policy',
-							'val' => "frame-ancestors 'self'; base-uri 'self'",
+							'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'",
 							'force' => 0,
 						),
 						'mark_add_header#coop' => array(
@@ -1197,6 +1230,14 @@ class CdnpresetAPI extends API
 						'mark_add_header#download' => array(
 							'attr' => 'X-Download-Options',
 							'val' => 'noopen',
+							'force' => 0,
+						),
+						'mark_remove_header#via' => array('attr' => 'Via', 'val' => '.*'),
+						'mark_remove_header#appctx' => array('attr' => 'X-Application-Context', 'val' => '.*'),
+						'mark_remove_header#envoytime' => array('attr' => 'X-Envoy-Upstream-Service-Time', 'val' => '.*'),
+						'mark_add_header#corp' => array(
+							'attr' => 'Cross-Origin-Resource-Policy',
+							'val' => 'same-site',
 							'force' => 0,
 						),
 						'mark_add_header#hsts' => array(
