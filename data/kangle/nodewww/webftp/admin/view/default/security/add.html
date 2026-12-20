@@ -9,6 +9,37 @@
 </script>
 <div class="ep-content">
   <div class="ep-card ep-mb-4">
+    <div class="ep-card-header"><h3><i data-lucide="refresh-cw"></i> 官方安全补丁自动同步（PHP / MySQL / phpMyAdmin）</h3></div>
+    <div class="ep-card-body">
+      <div class="ep-alert ep-alert-info ep-mb-4">
+        默认开启：每日自动检查并同步官方最新安全补丁与漏洞补丁。PHP-FPM 容器按官方安全基线与 php.net 最新版本重建；MySQL 基于官方 mysql:8.4 LTS 镜像执行 <code>build --pull</code> 并健康校验后重建；phpMyAdmin 从官方版本接口获取 5.2 分支最新版，校验官方 SHA256 后更新到独立运行目录（保留 config.inc.php，不修改 git 工作区）。
+      </div>
+      {{if $auto_patch_enabled}}
+      <div class="ep-alert ep-alert-success ep-mb-4">
+        当前状态：<strong>已开启</strong> · 每日 {{$auto_patch_time|escape}} · 调度：{{$auto_patch_schedule|escape}}{{if $auto_patch_last_time}} · 上次执行：{{$auto_patch_last_time|escape}}（{{$auto_patch_last_state|escape}}）{{/if}}{{if $auto_patch_last_message}}<br>最近结果：{{$auto_patch_last_message|escape}}{{/if}}
+      </div>
+      {{else}}
+      <div class="ep-alert ep-alert-warning ep-mb-4">
+        当前状态：<strong>已关闭</strong> · 调度：{{$auto_patch_schedule|escape}}{{if $auto_patch_last_time}} · 上次执行：{{$auto_patch_last_time|escape}}（{{$auto_patch_last_state|escape}}）{{/if}}{{if $auto_patch_last_message}}<br>最近结果：{{$auto_patch_last_message|escape}}{{/if}}
+      </div>
+      {{/if}}
+      <div class="ep-alert ep-alert-info ep-mb-4">
+        PHP：{{if $auto_patch_php}}已启用{{else}}已关闭{{/if}}{{if $auto_patch_php_state}}（{{$auto_patch_php_state|escape}}{{if $auto_patch_php_version}} {{$auto_patch_php_version|escape}}{{/if}}）{{/if}} ·
+        MySQL：{{if $auto_patch_mysql}}已启用{{else}}已关闭{{/if}}{{if $auto_patch_mysql_state}}（{{$auto_patch_mysql_state|escape}}{{if $auto_patch_mysql_version}} {{$auto_patch_mysql_version|escape}}{{/if}}）{{/if}} ·
+        phpMyAdmin：{{if $auto_patch_phpmyadmin}}已启用{{else}}已关闭{{/if}}{{if $auto_patch_pma_state}}（{{$auto_patch_pma_state|escape}}{{if $auto_patch_pma_version}} {{$auto_patch_pma_version|escape}}{{/if}}）{{/if}}
+        {{if $auto_patch_mysql_message}}<br>MySQL：{{$auto_patch_mysql_message|escape}}{{/if}}
+        {{if $auto_patch_pma_message}}<br>phpMyAdmin：{{$auto_patch_pma_message|escape}}{{/if}}
+      </div>
+      <form action="?c=security&amp;a=toggleAutoPatch" method="post" class="ep-form">
+        {{$csrf_field}}
+        <input type="hidden" name="enabled" value="{{if $auto_patch_enabled}}0{{else}}1{{/if}}">
+        <button type="submit" class="btn {{if $auto_patch_enabled}}btn-sm{{else}}btn-primary{{/if}}">
+          <i data-lucide="refresh-cw"></i> {{if $auto_patch_enabled}}一键关闭自动同步{{else}}一键开启自动同步（默认）{{/if}}
+        </button>
+      </form>
+    </div>
+  </div>
+  <div class="ep-card ep-mb-4">
     <div class="ep-card-header"><h3><i data-lucide="shield-check"></i> 全套严格防御（Web + CDN + DNS）</h3></div>
     <div class="ep-card-body">
       <div class="ep-alert ep-alert-info ep-mb-4">

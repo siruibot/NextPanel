@@ -47,7 +47,11 @@ genpass() {
 # 导致 phpMyAdmin 登录页 500（Class ... InMemoryCache not found）。这里做一次自愈。
 panel_vendor_check() {
   local root="${1:-${PROJECT_DIR:-$PWD}}"
-  local rel="data/kangle/nodewww/dbadmin/mysql/vendor"
+  local pma_dir="data/kangle/nodewww/dbadmin/mysql"
+  if [[ -f "$root/data/kangle/nodewww/dbadmin/runtime/index.php" ]]; then
+    pma_dir="data/kangle/nodewww/dbadmin/runtime"
+  fi
+  local rel="${pma_dir}/vendor"
   local needed=(
     "$rel/phpmyadmin/motranslator/src/Cache/InMemoryCache.php"
     "$rel/psr/cache"
@@ -59,6 +63,10 @@ panel_vendor_check() {
     [[ -e "$root/$f" ]] || { missing=1; break; }
   done
   [[ "$missing" -eq 0 ]] && return 0
+
+  if [[ "$pma_dir" == *"/runtime" ]]; then
+    die "phpMyAdmin 运行目录 vendor 缺失必要组件: $f（请运行 tools/security-patch-sync.sh --apply 重新同步）"
+  fi
 
   warn "检测到 phpMyAdmin vendor 缺失 cache 组件，尝试从仓库还原…"
   if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

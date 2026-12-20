@@ -441,6 +441,140 @@ class HostApi extends API
 	}
 
 	/**
+	 * 定位宿主上的 NextPanel 项目目录。
+	 *
+	 * 优先读取 compose 标签 com.docker.compose.project.working_dir；
+	 * 旧版 compose/手工启动无标签时，从本容器 /vhs/kangle 挂载源
+	 * （<project>/data/kangle）反推项目根。校验为纯绝对安全路径，
+	 * 防止异常标签/挂载源引入空格、引号或 .. 传给宿主 shell。
+	 *
+	 * @return string 项目绝对路径；无法定位返回空串
+	 */
+	private function resolveProjectDir()
+	{
+		static $cached = null;
+
+		if ($cached !== null) {
+			return $cached;
+		}
+
+		$cached = '';
+		$candidates = array();
+		$envDir = getenv('EP_HOST_PROJECT_DIR');
+
+		if (is_string($envDir) && $envDir !== '') {
+			$candidates[] = $envDir;
+		}
+
+		$label = $this->runDocker('inspect nextpanel --format \'{{index .Config.Labels "com.docker.compose.project.working_dir"}}\'', 15);
+		if (isset($label['code'], $label['output']) && (int)$label['code'] === 0) {
+			$candidates[] = trim(strval($label['output']));
+		}
+
+		$mount = $this->runDocker('inspect nextpanel --format \'{{range .Mounts}}{{if eq .Destination "/vhs/kangle"}}{{.Source}}{{end}}{{end}}\'', 15);
+		if (isset($mount['code'], $mount['output']) && (int)$mount['code'] === 0) {
+			$src = rtrim(trim(strval($mount['output'])), '/');
+			if (substr($src, -12) === '/data/kangle') {
+				$candidates[] = substr($src, 0, -12);
+			}
+		}
+
+		foreach ($candidates as $dir) {
+			$dir = rtrim(trim(strval($dir)), '/');
+
+			if ($dir === '' || $dir === '/'
+				|| strpos($dir, "\0") !== false
+				|| strpos($dir, "\n") !== false
+				|| strpos($dir, "\r") !== false) {
+				continue;
+			}
+			if (!preg_match('#^/[A-Za-z0-9._/-]+$#', $dir)) {
+				continue;
+			}
+			if (strpos($dir, '/../') !== false || substr($dir, -3) === '/..'
+				|| strpos($dir, '/./') !== false) {
+				continue;
+			}
+			$cached = $dir;
+			break;
+		}
+
+		return $cached;
+	}
+
+	/**
+	 * 读取 PHP / MySQL / phpMyAdmin 官方安全补丁自动同步状态。
+	 *
+	 * 状态由宿主脚本写入共享目录 safe_dir/.ep-cache/security-patch-status，
+	 * 面板无需阻塞调用宿主命令即可快速渲染开关状态；缓存缺失时默认开启。
+	 *
+	 * @return array
+	 */
+	public function getAutoPatchStatus()
+	{
+		if (function_exists('ep_security_patch_status')) {
+			$st = ep_security_patch_status();
+			if (is_array($st)) {
+				return array_merge(array('success' => true), $st);
+			}
+		}
+
+		return array(
+			'success' => true, 'enabled' => true, 'php' => true,
+			'mysql' => true, 'phpmyadmin' => true,
+			'schedule' => 'unknown', 'schedule_time' => '04:45',
+			'last_state' => 'never', 'last_time' => '', 'last_message' => '',
+			'php_state' => '', 'php_version' => '', 'php_message' => '',
+			'mysql_state' => '', 'mysql_version' => '', 'mysql_message' => '',
+			'pma_state' => '', 'pma_version' => '', 'pma_message' => '',
+		);
+	}
+
+	/**
+	 * 后台一键开关：写宿主 .env、安装/移除定时调度并同步状态缓存。
+	 *
+	 * 仅允许布尔/0/1 输入；宿主脚本固定为本项目 tools/security-patch-sync.sh，
+	 * 项目路径经 resolveProjectDir() 严格校验后 escapeshellarg 再进入宿主 shell。
+	 *
+	 * @param mixed $enabled true/'1'/1 开启；false/'0'/0 关闭
+	 * @return array success/msg/status
+	 */
+	public function setAutoPatch($enabled)
+	{
+		$on = ($enabled === true || $enabled === 1 || $enabled === '1'
+			|| (is_string($enabled) && strtolower(trim($enabled)) === 'true'));
+		$dir = $this->resolveProjectDir();
+
+		if ($dir === '') {
+			$msg = '无法定位宿主 NextPanel 目录，无法切换官方安全补丁自动同步';
+			$this->auditHost('setAutoPatch', $on ? 'on' : 'off', 'error', array('msg' => $msg));
+			return array('success' => false, 'msg' => $msg);
+		}
+
+		$inner = 'cd ' . escapeshellarg($dir)
+			. ' && if [ ! -x ./tools/security-patch-sync.sh ]; then echo "缺少可执行文件 tools/security-patch-sync.sh"; exit 3; fi'
+			. ' && ./tools/security-patch-sync.sh --set-enabled ' . ($on ? '1' : '0') . ' 2>&1';
+		$r = $this->hostExec($inner, 120);
+		$out = (isset($r['output']) && is_scalar($r['output'])) ? trim(strval($r['output'])) : '';
+
+		if (!$this->hostOk($r, array(0))) {
+			$msg = $out !== '' ? $out : '切换失败（宿主脚本不可用或权限不足）';
+			$this->auditHost('setAutoPatch', $on ? 'on' : 'off', 'error', array('msg' => substr($msg, 0, 300)));
+			return array('success' => false, 'enabled' => !$on, 'msg' => '操作失败：' . $msg);
+		}
+
+		$this->auditHost('setAutoPatch', $on ? 'on' : 'off', 'success', array('dir' => $dir));
+		$status = $this->getAutoPatchStatus();
+
+		return array(
+			'success' => true,
+			'enabled' => $on,
+			'msg' => $on ? '官方安全补丁自动同步已开启（PHP / MySQL / phpMyAdmin）' : '官方安全补丁自动同步已关闭',
+			'status' => $status,
+		);
+	}
+
+	/**
 	 * 宿主级操作审计的统一出口（1-B）
 	 *
 	 * 收口成一个方法，是为了让「哪些信息禁止入审计」只在一个地方被约束，

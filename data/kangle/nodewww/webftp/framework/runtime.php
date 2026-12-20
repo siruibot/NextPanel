@@ -1788,9 +1788,98 @@ function ep_phpmyadmin_available()
 	}
 
 	// SYS_ROOT = <nodewww>/webftp/framework；nodewww = dirname(dirname(SYS_ROOT))
-	$available = is_file(dirname(dirname(SYS_ROOT)) . '/dbadmin/mysql/index.php');
+	$dbadmin_base = dirname(dirname(SYS_ROOT)) . '/dbadmin';
+	$available = is_file($dbadmin_base . '/runtime/index.php') || is_file($dbadmin_base . '/mysql/index.php');
 
 	return $available;
+}
+
+/**
+ * 读取 PHP / MySQL / phpMyAdmin 官方安全补丁自动同步状态。
+ *
+ * 宿主脚本 tools/security-patch-sync.sh 会把状态写入共享的
+ * safe_dir/.ep-cache/security-patch-status；缓存缺失时回落到容器环境变量
+ * （compose env_file 来自 .env），缺省按「已开启」处理（与默认值一致）。
+ *
+ * @return array 归一化后的状态字段
+ */
+function ep_security_patch_status()
+{
+	$status = array(
+		'enabled' => true, 'php' => true, 'mysql' => true, 'phpmyadmin' => true,
+		'schedule' => 'unknown', 'schedule_time' => '04:45',
+		'last_state' => 'never', 'last_time' => '', 'last_message' => '',
+		'php_state' => '', 'php_version' => '', 'php_message' => '',
+		'mysql_state' => '', 'mysql_version' => '', 'mysql_message' => '',
+		'pma_state' => '', 'pma_version' => '', 'pma_message' => '',
+	);
+	$safe = (isset($GLOBALS['safe_dir']) && is_scalar($GLOBALS['safe_dir']))
+		? rtrim(strval($GLOBALS['safe_dir']), '/\\') : '';
+	$file = $safe !== '' ? $safe . '/.ep-cache/security-patch-status' : '';
+	$read = false;
+
+	if ($file !== '' && is_file($file) && is_readable($file)) {
+		$raw = @file_get_contents($file, false, null, 0, 65536);
+
+		if (is_string($raw) && $raw !== '') {
+			$map = array(
+				'ENABLED' => 'enabled', 'PHP' => 'php', 'MYSQL' => 'mysql',
+				'PHPMYADMIN' => 'phpmyadmin', 'SCHEDULE' => 'schedule',
+				'SCHEDULE_TIME' => 'schedule_time', 'LAST_STATE' => 'last_state',
+				'LAST_TIME' => 'last_time', 'LAST_MESSAGE' => 'last_message',
+				'PHP_STATE' => 'php_state', 'PHP_VERSION' => 'php_version',
+				'PHP_MESSAGE' => 'php_message', 'MYSQL_STATE' => 'mysql_state',
+				'MYSQL_VERSION' => 'mysql_version', 'MYSQL_MESSAGE' => 'mysql_message',
+				'PMA_STATE' => 'pma_state', 'PMA_VERSION' => 'pma_version',
+				'PMA_MESSAGE' => 'pma_message',
+			);
+
+			foreach (preg_split('/\r?\n/', $raw) as $line) {
+				$pos = strpos($line, '=');
+				if ($pos === false) {
+					continue;
+				}
+				$key = trim(substr($line, 0, $pos));
+				if (!isset($map[$key])) {
+					continue;
+				}
+				$val = trim(substr($line, $pos + 1));
+				$field = $map[$key];
+
+				if (in_array($field, array('enabled', 'php', 'mysql', 'phpmyadmin'), true)) {
+					$status[$field] = in_array(strtolower($val), array('1', 'true', 'yes', 'on'), true);
+					$read = true;
+				}
+				else if (is_scalar($val)) {
+					$status[$field] = substr(strval($val), 0, 400);
+					$read = true;
+				}
+			}
+		}
+	}
+
+	if (!$read) {
+		$flag = function ($key) {
+			$v = getenv($key);
+			if ($v === false && isset($_SERVER[$key])) {
+				$v = $_SERVER[$key];
+			}
+			if ($v === false && isset($_ENV[$key])) {
+				$v = $_ENV[$key];
+			}
+			if ($v === false || $v === null || $v === '') {
+				return true;
+			}
+			return in_array(strtolower(trim(strval($v))), array('1', 'true', 'yes', 'on'), true);
+		};
+		$master = $flag('SECURITY_PATCH_SYNC');
+		$status['enabled'] = $master;
+		$status['php'] = $master && $flag('PHP_SECURITY_SYNC');
+		$status['mysql'] = $master && $flag('MYSQL_SECURITY_SYNC');
+		$status['phpmyadmin'] = $master && $flag('PHPMYADMIN_SECURITY_SYNC');
+	}
+
+	return $status;
 }
 
 /**
@@ -3126,6 +3215,10 @@ function csrf_enforce_level($c, $a)
 			'del'         => CSRF_REAUTH_STRICT,
 		),
 		// admin-system-cron：计划任务写动作入强制清单
+		// 官方安全补丁自动同步一键开关（写宿主 .env 与定时调度）
+		'security' => array(
+			'toggleAutoPatch' => CSRF_REAUTH_NONE,
+		),
 		'admincron' => array(
 			/* NP-07：save/run 可写入并执行任意 shell 命令（容器内 root），
 			 * 与 changeRootPassword/docker.restart 同为最高危操作，必须二次密码；

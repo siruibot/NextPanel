@@ -83,7 +83,101 @@ class SecurityControl extends Control
 		$this->_tpl->assign('dns_preset_time', $dnsTime);
 		$this->_tpl->assign('dns_preset_time_text', $dnsTime > 0 ? date('Y-m-d H:i:s', $dnsTime) : '');
 
+		/* 官方安全补丁自动同步状态（PHP / MySQL / phpMyAdmin，默认开启）：
+		 * 直接读取宿主脚本写入的共享状态缓存，不阻塞调用宿主命令。 */
+		$autoPatch = function_exists('ep_security_patch_status') ? ep_security_patch_status() : array();
+
+		if (!is_array($autoPatch)) {
+			$autoPatch = array();
+		}
+
+		$apStr = function ($key, $default = '') use ($autoPatch) {
+			if (!isset($autoPatch[$key]) || !is_scalar($autoPatch[$key])) {
+				return $default;
+			}
+			$v = trim(strval($autoPatch[$key]));
+			return $v === '' ? $default : $v;
+		};
+		$apEnabled = array_key_exists('enabled', $autoPatch) ? !empty($autoPatch['enabled']) : true;
+		$apPhp = array_key_exists('php', $autoPatch) ? !empty($autoPatch['php']) : true;
+		$apMysql = array_key_exists('mysql', $autoPatch) ? !empty($autoPatch['mysql']) : true;
+		$apPma = array_key_exists('phpmyadmin', $autoPatch) ? !empty($autoPatch['phpmyadmin']) : true;
+		$apScheduleRaw = $apStr('schedule', 'unknown');
+		$apScheduleMap = array(
+			'systemd' => 'systemd timer',
+			'cron' => 'cron 定时任务',
+			'cron-nod' => 'cron 文件已写入（未检测到 cron 守护）',
+			'systemd-stopped' => 'systemd timer（未激活）',
+			'missing' => '未安装定时任务',
+			'unknown' => '待首次同步确认',
+		);
+		$apStateMap = array(
+			'ok' => '正常',
+			'updated' => '已更新',
+			'warning' => '告警',
+			'failed' => '失败',
+			'skipped' => '跳过',
+			'disabled' => '已关闭',
+			'never' => '尚未执行',
+			'success' => '成功',
+		);
+		$apStateText = function ($v) use ($apStateMap) {
+			return isset($apStateMap[$v]) ? $apStateMap[$v] : $v;
+		};
+		$this->_tpl->assign('auto_patch_enabled', $apEnabled ? 1 : 0);
+		$this->_tpl->assign('auto_patch_php', $apPhp ? 1 : 0);
+		$this->_tpl->assign('auto_patch_mysql', $apMysql ? 1 : 0);
+		$this->_tpl->assign('auto_patch_phpmyadmin', $apPma ? 1 : 0);
+		$this->_tpl->assign('auto_patch_schedule', isset($apScheduleMap[$apScheduleRaw]) ? $apScheduleMap[$apScheduleRaw] : $apScheduleRaw);
+		$this->_tpl->assign('auto_patch_time', $apStr('schedule_time', '04:45'));
+		$this->_tpl->assign('auto_patch_last_state', $apStateText($apStr('last_state', 'never')));
+		$this->_tpl->assign('auto_patch_last_time', $apStr('last_time', ''));
+		$this->_tpl->assign('auto_patch_last_message', $apStr('last_message', ''));
+		$this->_tpl->assign('auto_patch_php_state', $apStateText($apStr('php_state', '')));
+		$this->_tpl->assign('auto_patch_php_version', $apStr('php_version', ''));
+		$this->_tpl->assign('auto_patch_php_message', $apStr('php_message', ''));
+		$this->_tpl->assign('auto_patch_mysql_state', $apStateText($apStr('mysql_state', '')));
+		$this->_tpl->assign('auto_patch_mysql_version', $apStr('mysql_version', ''));
+		$this->_tpl->assign('auto_patch_mysql_message', $apStr('mysql_message', ''));
+		$this->_tpl->assign('auto_patch_pma_state', $apStateText($apStr('pma_state', '')));
+		$this->_tpl->assign('auto_patch_pma_version', $apStr('pma_version', ''));
+		$this->_tpl->assign('auto_patch_pma_message', $apStr('pma_message', ''));
+
 		return $this->_tpl->fetch('security/add.html');
+	}
+
+	/**
+	 * 一键开关官方安全补丁自动同步（PHP / MySQL / phpMyAdmin）。
+	 *
+	 * 宿主脚本会原子更新 .env 中 SECURITY_PATCH_SYNC 与三组件开关，
+	 * 并安装/移除每日 systemd timer 或 cron；状态写入共享缓存后页面立即回显。
+	 */
+	public function toggleAutoPatch()
+	{
+		$this->require_post();
+		ep_session_release_lock();
+		@set_time_limit(0);
+
+		$enabled = ep_request_str('enabled', '0') === '1';
+		$res = apicall('host', 'setAutoPatch', array($enabled));
+		$ok = is_array($res) && !empty($res['success']);
+		$msg = '';
+
+		if (is_array($res) && isset($res['msg']) && is_scalar($res['msg'])) {
+			$msg = trim(strval($res['msg']));
+		}
+		if ($ok) {
+			$msg = $enabled
+				? '官方安全补丁自动同步已开启（PHP / MySQL / phpMyAdmin 每日自动同步）'
+				: '官方安全补丁自动同步已关闭';
+		}
+		else if ($msg === '') {
+			$msg = '切换失败：宿主接口不可用或权限不足';
+		}
+
+		$this->panelMsg = $msg;
+		audit('security', 'toggleAutoPatch', $enabled ? 'on' : 'off', $ok ? 'success' : 'error', array('msg' => $msg));
+		return $this->addFrom();
 	}
 
 	/**

@@ -186,6 +186,43 @@
 
 ### Changed
 
+- PHP / MySQL / phpMyAdmin 官方安全补丁默认自动同步与后台一键开关：
+  - 新增 [security-patch-sync.sh](tools/security-patch-sync.sh)：统一同步三组件官方最新安全补丁/漏洞补丁。
+    PHP 调用既有 [php-security-sync.sh](tools/php-security-sync.sh) 按官方安全基线与 php.net 最新版本重建
+    受支持的 phpXX-fpm 容器（内置 PHP 7.4.33 已 EOL 持续告警迁移）；MySQL 对官方 `mysql:8.4`
+    LTS 镜像执行 `build --pull` 并 `up -d --no-deps mysql`，等待健康检查/`mysqladmin ping` 通过；
+    phpMyAdmin 从官方 `version.json` 获取 5.2 分支最新版，校验官方 SHA256、校验归档无越界路径后，
+    更新到独立运行目录 `dbadmin/runtime/`（保留 `config.inc.php` 并收紧 0600，不修改 git 跟踪的
+    `dbadmin/mysql/`，失败自动回滚）。支持 `--apply/--check/--status/--set-enabled/
+    --install-schedule/--remove-schedule/--policy/--selftest`，每日默认 04:45 执行，cron/systemd 自适应。
+  - 默认开启：`.env.example` 与 `install.sh` 新增 `SECURITY_PATCH_SYNC=1`、
+    `SECURITY_PATCH_SYNC_TIME=04:45`、`PHP_SECURITY_SYNC=1`、`MYSQL_SECURITY_SYNC=1`、
+    `PHPMYADMIN_SECURITY_SYNC=1`；安装/升级/`np.sh reconcile` 默认安装安全补丁调度（独立于仓库
+    自动更新），`uninstall.sh` 清理对应 systemd timer/cron；同时修复 install.sh 与同步脚本时间校验
+    正则拒绝 `04:45` 这类前导零小时的问题。
+  - phpMyAdmin 独立运行目录：[dbadmin/index.php](data/kangle/nodewww/dbadmin/index.php) 优先 302
+    到 `runtime/`（缺失回退 `mysql/`）；[nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)
+    将配置写入当前生效目录；[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)
+    `ep_phpmyadmin_available()` 同时识别 runtime 与 mysql；[panel.sh](lib/panel.sh) 自愈检查兼容
+    runtime；[.gitignore](.gitignore) 忽略运行期目录。
+  - 后台一键开关：[host.api.php](data/kangle/nodewww/webftp/framework/api/host.api.php) 新增
+    `getAutoPatchStatus()` 与 `setAutoPatch()`，通过 compose 标签/挂载源严格定位宿主项目目录，
+    在宿主执行 `tools/security-patch-sync.sh --set-enabled 1|0` 原子写 `.env` 并装/卸调度；
+    [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) 新增 `ep_security_patch_status()`
+    读取共享状态缓存（缺失时回落容器 env 并默认开启），并将 `security.toggleAutoPatch` 纳入
+    CSRF 强制清单；[security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php)
+    新增 `toggleAutoPatch()`（POST/释放会话锁/审计/数组入参按关闭处理）并在 `addFrom()` 回显开关、
+    调度、上次结果与三组件版本；[add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)
+    增加“官方安全补丁自动同步”卡片与一键开启/关闭按钮。
+  - 测试：新增 [security_auto_patch_test.php](tests/php/security_auto_patch_test.php)（24 PASS）；
+    [security-test.sh](tests/security-test.sh) 增加本地夹具覆盖默认开启、phpMyAdmin 5.2.2->5.2.4
+    校验/幂等/篡改拒绝、一键开关写 `.env` 与 cron 装卸、安装升级卸载接线（150 PASS）；
+    更新 [polling_session_lock_test.php](tests/php/polling_session_lock_test.php)；
+    [kangle-test.sh](tests/kangle-test.sh) 扩展第 127 轮断言（1735 PASS）。
+  - 回归：`make php-test` 118 个单测文件全部通过、`kangle-test.sh` 1735 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 150 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 安全预设补充 PHP-CGI/HTTPoxy/云认证伪造头拦截与 ACME/证书/迁移健壮性守卫：
   - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
     [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：

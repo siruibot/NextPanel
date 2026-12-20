@@ -134,6 +134,9 @@ data/kangle/**/cache/
 !data/kangle/nodewww/dbadmin/mysql/vendor/psr/cache/
 !data/kangle/nodewww/dbadmin/mysql/vendor/symfony/cache/
 !data/kangle/nodewww/dbadmin/mysql/vendor/twig/twig/src/Cache/
+# phpMyAdmin 官方安全补丁自动同步后的独立运行目录（运行期覆盖，不入库；
+# 入口 dbadmin/index.php 优先使用 runtime/，缺失时回退内置 mysql/）
+data/kangle/nodewww/dbadmin/runtime/
 data/kangle/**/*.log
 data/kangle/**/*.sock
 data/kangle/**/*.pid

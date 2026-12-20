@@ -74,6 +74,8 @@
 #   ./install.sh --auto-update                # 开启每日自动更新（默认关闭）
 #   ./install.sh --no-auto-update             # 确认关闭每日自动更新（默认行为，兼容旧参数）
 #   ./install.sh --auto-update-time=05:30     # 自定义自动更新时间（默认 04:30）
+#   ./install.sh --no-security-patch          # 关闭 PHP/MySQL/phpMyAdmin 官方安全补丁自动同步（默认开启）
+#   ./install.sh --security-patch-time=04:45  # 自定义安全补丁同步时间（默认 04:45）
 #   ./install.sh --backup-keep=5              # 升级前备份保留份数（0=不自动清理）
 #   ./install.sh --allow-unsupported          # 允许在 UNSUPPORTED 系统上强制继续
 #   注：一键命令（脚本会自动克隆本仓库后再安装）：
@@ -328,6 +330,13 @@ ALLOW_UNSUPPORTED=0  # 1 = 允许在 UNSUPPORTED 系统上强制继续
 AUTO_UPDATE_ON=0     # 1 = 安装每日自动更新任务（默认关闭，需 --auto-update 显式开启）
 AUTO_UPDATE_TIME="04:30"
 AUTO_UPDATE_DONE=0   # 1 = 本次已成功安装调度（摘要据此如实反映，避免虚报已启用）
+# 官方安全补丁自动同步：PHP/MySQL/phpMyAdmin 默认开启（独立于仓库自动更新）
+SECURITY_PATCH_SYNC_ON=1
+SECURITY_PATCH_SYNC_TIME="04:45"
+SECURITY_PATCH_SYNC_DONE=0
+PHP_SECURITY_SYNC_VAL=1
+MYSQL_SECURITY_SYNC_VAL=1
+PHPMYADMIN_SECURITY_SYNC_VAL=1
 BACKUP_KEEP=5        # 升级前备份保留份数（0=不自动清理）
 API_REQUIRE_HTTPS=0  # 机器对机器 API 是否强制 HTTPS（1 强制 / 0 兼容内网 HTTP）
 SITE_SYNC_TARGET=""  # 官网发布目标目录；留空 = 不自动发布
@@ -340,6 +349,8 @@ KANGLE_PASS_SET=0
 MYSQL_PASS_SET=0
 AUTO_UPDATE_SET=0
 AUTO_UPDATE_TIME_SET=0
+SECURITY_PATCH_SYNC_SET=0
+SECURITY_PATCH_SYNC_TIME_SET=0
 BACKUP_KEEP_SET=0
 SITE_SYNC_TARGET_SET=0
 SITE_SYNC_SOURCE_SET=0
@@ -367,6 +378,9 @@ while [[ $# -gt 0 ]]; do
     --auto-update) AUTO_UPDATE_ON=1; AUTO_UPDATE_SET=1 ;;
     --no-auto-update) AUTO_UPDATE_ON=0; AUTO_UPDATE_SET=1 ;;
     --auto-update-time=*) AUTO_UPDATE_TIME="${1#*=}"; AUTO_UPDATE_TIME_SET=1 ;;
+    --security-patch) SECURITY_PATCH_SYNC_ON=1; SECURITY_PATCH_SYNC_SET=1 ;;
+    --no-security-patch) SECURITY_PATCH_SYNC_ON=0; SECURITY_PATCH_SYNC_SET=1 ;;
+    --security-patch-time=*) SECURITY_PATCH_SYNC_TIME="${1#*=}"; SECURITY_PATCH_SYNC_TIME_SET=1 ;;
     --backup-keep=*) BACKUP_KEEP="${1#*=}"; BACKUP_KEEP_SET=1 ;;
     --site-sync-target=*) SITE_SYNC_TARGET="${1#*=}"; SITE_SYNC_TARGET_SET=1 ;;
     --site-sync-source=*) SITE_SYNC_SOURCE="${1#*=}"; SITE_SYNC_SOURCE_SET=1 ;;
@@ -454,6 +468,31 @@ if [[ -f "$PROJECT_DIR/.env" ]] && declare -F dotenv_get >/dev/null 2>&1; then
     _reuse_v="$(dotenv_get AUTO_UPDATE_TIME "$ENV_EXISTING" 2>/dev/null || true)"
     [[ -n "$_reuse_v" ]] && AUTO_UPDATE_TIME="$_reuse_v"
   fi
+  if [[ "$SECURITY_PATCH_SYNC_SET" -eq 0 ]]; then
+    _reuse_v="$(dotenv_get SECURITY_PATCH_SYNC "$ENV_EXISTING" 2>/dev/null || true)"
+    if [[ -n "$_reuse_v" ]]; then
+      if declare -F env_truthy >/dev/null 2>&1 && env_truthy "$_reuse_v"; then
+        SECURITY_PATCH_SYNC_ON=1
+      else
+        case "$_reuse_v" in
+          0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) SECURITY_PATCH_SYNC_ON=0 ;;
+        esac
+      fi
+    fi
+  fi
+  if [[ "$SECURITY_PATCH_SYNC_TIME_SET" -eq 0 ]]; then
+    _reuse_v="$(dotenv_get SECURITY_PATCH_SYNC_TIME "$ENV_EXISTING" 2>/dev/null || true)"
+    [[ -n "$_reuse_v" ]] && SECURITY_PATCH_SYNC_TIME="$_reuse_v"
+  fi
+  for _sp_pair in "PHP_SECURITY_SYNC:PHP_SECURITY_SYNC_VAL" "MYSQL_SECURITY_SYNC:MYSQL_SECURITY_SYNC_VAL" "PHPMYADMIN_SECURITY_SYNC:PHPMYADMIN_SECURITY_SYNC_VAL"; do
+    _sp_key="${_sp_pair%%:*}"
+    _sp_var="${_sp_pair##*:}"
+    _reuse_v="$(dotenv_get "$_sp_key" "$ENV_EXISTING" 2>/dev/null || true)"
+    if [[ "$_reuse_v" == "0" || "$_reuse_v" == "1" ]]; then
+      printf -v "$_sp_var" '%s' "$_reuse_v"
+    fi
+  done
+  unset _sp_pair _sp_key _sp_var
   if [[ "$BACKUP_KEEP_SET" -eq 0 ]]; then
     _reuse_v="$(dotenv_get BACKUP_KEEP "$ENV_EXISTING" 2>/dev/null || true)"
     [[ "$_reuse_v" =~ ^[0-9]+$ ]] && BACKUP_KEEP="$_reuse_v"
@@ -490,12 +529,21 @@ esac
 if [[ "$AUTO_UPDATE_ON" -eq 1 ]]; then
   # 接受 4:30 与 04:30 两种写法，统一规范化为 HH:MM 后再写入 .env / 安装调度，
   # 否则下游按两位小时校验会失败，表现为「一键安装成功但自动更新任务装不上」。
-  if [[ "$AUTO_UPDATE_TIME" =~ ^([0-9]|1[0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+  if [[ "$AUTO_UPDATE_TIME" =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]]; then
     printf -v _au_hh '%02d' "$((10#${AUTO_UPDATE_TIME%%:*}))"
     printf -v _au_mm '%02d' "$((10#${AUTO_UPDATE_TIME##*:}))"
     AUTO_UPDATE_TIME="${_au_hh}:${_au_mm}"
   else
     die "--auto-update-time 格式非法: $AUTO_UPDATE_TIME（应为 HH:MM，如 04:30）"
+  fi
+fi
+if [[ "$SECURITY_PATCH_SYNC_ON" -eq 1 ]]; then
+  if [[ "$SECURITY_PATCH_SYNC_TIME" =~ ^([01]?[0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+    printf -v _sp_hh '%02d' "$((10#${SECURITY_PATCH_SYNC_TIME%%:*}))"
+    printf -v _sp_mm '%02d' "$((10#${SECURITY_PATCH_SYNC_TIME##*:}))"
+    SECURITY_PATCH_SYNC_TIME="${_sp_hh}:${_sp_mm}"
+  else
+    die "--security-patch-time 格式非法: $SECURITY_PATCH_SYNC_TIME（应为 HH:MM，如 04:45）"
   fi
 fi
 
@@ -938,6 +986,15 @@ MIRROR_BASE="$MIRROR_BASE"
 # 自动更新 / acme.sh 下载在直连 GitHub 失败时依次尝试的镜像前缀（空格分隔；置空 = 仅直连）
 NP_GIT_MIRRORS="$GIT_MIRRORS_SAVE"
 
+# ── 官方安全补丁自动同步（PHP / MySQL / phpMyAdmin，默认开启）──
+# 每日检查并同步官方最新安全补丁与漏洞补丁；独立于仓库代码自动更新
+SECURITY_PATCH_SYNC=$SECURITY_PATCH_SYNC_ON
+SECURITY_PATCH_SYNC_TIME="$SECURITY_PATCH_SYNC_TIME"
+SECURITY_PATCH_SYNC_LOG=/var/log/nextpanel-security-patch.log
+PHP_SECURITY_SYNC=$PHP_SECURITY_SYNC_VAL
+MYSQL_SECURITY_SYNC=$MYSQL_SECURITY_SYNC_VAL
+PHPMYADMIN_SECURITY_SYNC=$PHPMYADMIN_SECURITY_SYNC_VAL
+
 # ── 自动更新 ──
 # 每日检查 origin 当前分支并快进同步（1 开启 / 0 关闭）；升级动作复用 upgrade.sh
 AUTO_UPDATE=$AUTO_UPDATE_ON
@@ -1114,6 +1171,30 @@ else
   fi
 fi
 
+# ───────────────────────── 安全补丁自动同步调度（默认开启）─────────────────────────
+if [[ "$SECURITY_PATCH_SYNC_ON" -eq 1 ]]; then
+  if [[ -x ./tools/security-patch-sync.sh ]]; then
+    log "安装每日官方安全补丁同步任务（$SECURITY_PATCH_SYNC_TIME）..."
+    if ./tools/security-patch-sync.sh --install-schedule --time="$SECURITY_PATCH_SYNC_TIME"; then
+      SECURITY_PATCH_SYNC_DONE=1
+      ok "安全补丁自动同步已启用：PHP / MySQL / phpMyAdmin 每日 $SECURITY_PATCH_SYNC_TIME"
+    else
+      warn "安全补丁自动同步任务安装失败，可稍后手动运行: ./tools/security-patch-sync.sh --install-schedule"
+    fi
+  else
+    warn "tools/security-patch-sync.sh 不存在或不可执行，跳过安全补丁自动同步任务"
+  fi
+else
+  log "官方安全补丁自动同步为关闭状态（.env SECURITY_PATCH_SYNC=0 / --no-security-patch），移除已有定时任务..."
+  if [[ -x ./tools/security-patch-sync.sh ]]; then
+    if ./tools/security-patch-sync.sh --remove-schedule >/dev/null 2>&1; then
+      ok "已确保安全补丁自动同步定时任务不存在"
+    else
+      warn "移除安全补丁自动同步定时任务失败，可稍后运行: ./tools/security-patch-sync.sh --remove-schedule"
+    fi
+  fi
+fi
+
 # ───────────────────────── 首次发布官网 ─────────────────────────
 # 未指定 --site-sync-target 时整段跳过；失败不阻断安装，后续可手动补跑。
 SITE_SYNC_DONE=0
@@ -1186,6 +1267,15 @@ if [[ "$AUTO_UPDATE_ON" -eq 1 ]]; then
   fi
 else
   echo "  自动更新: 未启用（默认关闭；需要时加 --auto-update 开启，make auto-update-status 可查最近结果）"
+fi
+if [[ "$SECURITY_PATCH_SYNC_ON" -eq 1 ]]; then
+  if [[ "$SECURITY_PATCH_SYNC_DONE" -eq 1 ]]; then
+    echo "  安全补丁自动同步: 已启用（PHP/MySQL/phpMyAdmin，每日 $SECURITY_PATCH_SYNC_TIME）"
+  else
+    echo "  安全补丁自动同步: 未完成（定时任务安装失败，可运行 ./tools/security-patch-sync.sh --install-schedule 重试）"
+  fi
+else
+  echo "  安全补丁自动同步: 未启用（SECURITY_PATCH_SYNC=0）"
 fi
 if [[ -n "$SITE_SYNC_TARGET" ]]; then
   echo "  官网发布: $([[ "$SITE_SYNC_DONE" -eq 1 ]] && echo "已发布到 $SITE_SYNC_TARGET" || echo "未完成（可运行 ./site-sync.sh 重试）")"

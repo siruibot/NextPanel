@@ -323,6 +323,180 @@ grep -Fq '部分内核参数未能恢复为优化前值' "$ROOT/lib/bbr.sh" \
   && ok "BBR --revert 回读 sysctl 恢复结果，未恢复不再宣称已回滚" \
   || bad "sysctl 恢复失败仍报已回滚，用户误以为网络参数已复原"
 
+# ── 官方安全补丁自动同步（PHP / MySQL / phpMyAdmin，默认开启）──
+SPTS="$ROOT/tools/security-patch-sync.sh"
+if [[ -x "$SPTS" ]] && "$SPTS" --selftest >/dev/null 2>&1; then
+  ok "安全补丁同步脚本 selftest 通过（版本比较/时间/官方 JSON 解析）"
+else
+  bad "安全补丁同步脚本 selftest 失败或不可执行"
+fi
+
+AP="$TMP/autopatch"
+mkdir -p "$AP"
+cat > "$AP/default.env" <<'EOF'
+KANGLE_MODE=full
+EOF
+sp_default_status="$(NP_SECURITY_PATCH_ENV_FILE="$AP/default.env" "$SPTS" --status 2>/dev/null || true)"
+if [[ "$sp_default_status" == *"已开启"* ]]; then
+  ok "旧 .env 未配置时安全补丁自动同步默认开启"
+else
+  bad "安全补丁自动同步未做到默认开启"
+fi
+if [[ "$sp_default_status" == *"PHP=on MySQL=on phpMyAdmin=on"* ]]; then
+  ok "默认状态三组件（PHP/MySQL/phpMyAdmin）全部开启"
+else
+  bad "默认组件开关状态不正确"
+fi
+
+# phpMyAdmin 本地夹具：5.2.2 -> 官方 5.2.4，校验 SHA256 与 config.inc.php 保留
+mkdir -p "$AP/pma/mysql/libraries/classes"
+printf '<?php // old-index\n' > "$AP/pma/mysql/index.php"
+printf '<?php $cfg["secret"]="keepme";\n' > "$AP/pma/mysql/config.inc.php"
+printf "<?php\nclass Version { public const VERSION = '5.2.2' . VERSION_SUFFIX; }\n" > "$AP/pma/mysql/libraries/classes/Version.php"
+mkdir -p "$AP/src/phpMyAdmin-5.2.4-all-languages/libraries/classes" "$AP/src/phpMyAdmin-5.2.4-all-languages/vendor"
+printf '<?php // new-index-524\n' > "$AP/src/phpMyAdmin-5.2.4-all-languages/index.php"
+printf "<?php\nclass Version { public const VERSION = '5.2.4' . VERSION_SUFFIX; }\n" > "$AP/src/phpMyAdmin-5.2.4-all-languages/libraries/classes/Version.php"
+printf 'vendor\n' > "$AP/src/phpMyAdmin-5.2.4-all-languages/vendor/marker.txt"
+tar -czf "$AP/pma-5.2.4.tar.gz" -C "$AP/src" phpMyAdmin-5.2.4-all-languages
+sha256sum "$AP/pma-5.2.4.tar.gz" | awk '{print $1"  phpMyAdmin-5.2.4-all-languages.tar.gz"}' > "$AP/pma-5.2.4.sha256"
+printf '{"version":"5.2.4","releases":[{"version":"5.2.4"},{"version":"4.9.11"}]}\n' > "$AP/pma-version.json"
+cat > "$AP/pma.env" <<'EOF'
+KANGLE_MODE=full
+SECURITY_PATCH_SYNC=1
+PHP_SECURITY_SYNC=0
+MYSQL_SECURITY_SYNC=0
+PHPMYADMIN_SECURITY_SYNC=1
+SECURITY_PATCH_SYNC_TIME=04:45
+EOF
+ap_pma_run() {
+  env NP_SECURITY_PATCH_ENV_FILE="$AP/pma.env" NP_PMA_BASE_DIR="$AP/pma" \
+    NP_PMA_VERSION_FILE="$AP/pma-version.json" \
+    NP_PMA_ARCHIVE_FILE="$AP/pma-5.2.4.tar.gz" \
+    NP_PMA_CHECKSUM_FILE="$AP/pma-5.2.4.sha256" \
+    NP_SECURITY_PATCH_STATE_DIR="$AP/state" \
+    NP_SECURITY_PATCH_STATUS_CACHE="$AP/cache/status" \
+    "$SPTS" "$@"
+}
+if ap_pma_run --apply >/dev/null 2>&1; then
+  ok "phpMyAdmin 夹具同步执行成功"
+else
+  bad "phpMyAdmin 夹具同步失败"
+fi
+[[ -f "$AP/pma/runtime/index.php" && "$(sed -n "s/.*VERSION = '\([0-9.]*\)'.*/\1/p" "$AP/pma/runtime/libraries/classes/Version.php" | head -n1)" == "5.2.4" ]] \
+  && ok "phpMyAdmin 官方新版落入独立 runtime/ 目录（5.2.4）" \
+  || bad "phpMyAdmin 新版未落入 runtime/ 或版本不符"
+[[ -f "$AP/pma/mysql/index.php" ]] && grep -q 'old-index' "$AP/pma/mysql/index.php" \
+  && ok "同步不改动 git 跟踪的内置 mysql/ 目录" \
+  || bad "同步污染了内置 mysql/ 目录"
+grep -q 'keepme' "$AP/pma/runtime/config.inc.php" && [[ "$(stat -c '%a' "$AP/pma/runtime/config.inc.php" 2>/dev/null)" == "600" ]] \
+  && ok "phpMyAdmin 同步保留 config.inc.php 并收紧为 0600" \
+  || bad "phpMyAdmin config.inc.php 丢失或权限未收紧"
+grep -Fq 'PMA_STATE=updated' "$AP/cache/status" && grep -Fq 'PMA_VERSION=5.2.4' "$AP/cache/status" \
+  && grep -Fq 'ENABLED=1' "$AP/cache/status" && grep -Fq 'LAST_STATE=success' "$AP/cache/status" \
+  && ok "同步状态缓存记录 updated/5.2.4/success 供后台回显" \
+  || bad "phpMyAdmin 同步状态缓存内容不正确"
+if ap_pma_run --apply >/dev/null 2>&1 && grep -Fq 'PMA_STATE=ok' "$AP/cache/status"; then
+  ok "phpMyAdmin 已是最新时幂等跳过（PMA_STATE=ok）"
+else
+  bad "phpMyAdmin 幂等重跑未识别为已最新"
+fi
+
+# 校验和不匹配必须失败并保留旧 runtime，不能被投毒归档覆盖
+mkdir -p "$AP/src/phpMyAdmin-5.2.5-all-languages/libraries/classes"
+printf '<?php // evil-525\n' > "$AP/src/phpMyAdmin-5.2.5-all-languages/index.php"
+printf "<?php\nclass Version { public const VERSION = '5.2.5' . VERSION_SUFFIX; }\n" > "$AP/src/phpMyAdmin-5.2.5-all-languages/libraries/classes/Version.php"
+tar -czf "$AP/pma-5.2.5.tar.gz" -C "$AP/src" phpMyAdmin-5.2.5-all-languages
+printf '%064d  phpMyAdmin-5.2.5-all-languages.tar.gz\n' 0 > "$AP/pma-5.2.5.sha256"
+printf '{"version":"5.2.5"}\n' > "$AP/pma-version-525.json"
+if env NP_SECURITY_PATCH_ENV_FILE="$AP/pma.env" NP_PMA_BASE_DIR="$AP/pma" \
+  NP_PMA_VERSION_FILE="$AP/pma-version-525.json" \
+  NP_PMA_ARCHIVE_FILE="$AP/pma-5.2.5.tar.gz" \
+  NP_PMA_CHECKSUM_FILE="$AP/pma-5.2.5.sha256" \
+  NP_SECURITY_PATCH_STATE_DIR="$AP/state" \
+  NP_SECURITY_PATCH_STATUS_CACHE="$AP/cache/status" \
+  "$SPTS" --apply >/dev/null 2>&1; then
+  bad "SHA256 不匹配的 phpMyAdmin 归档未被拒绝"
+else
+  ok "SHA256 不匹配的 phpMyAdmin 归档被拒绝（exit 非 0）"
+fi
+[[ "$(sed -n "s/.*VERSION = '\([0-9.]*\)'.*/\1/p" "$AP/pma/runtime/libraries/classes/Version.php" | head -n1)" == "5.2.4" ]] \
+  && grep -Fq 'PMA_STATE=failed' "$AP/cache/status" \
+  && ok "校验失败保留旧版 5.2.4 并记录 failed 状态" \
+  || bad "校验失败后旧版 phpMyAdmin 被破坏或状态未记 failed"
+
+# 一键开关：写 .env 四键 + 安装/移除 cron + 状态缓存
+cat > "$AP/toggle.env" <<'EOF'
+KANGLE_MODE=full
+SECURITY_PATCH_SYNC=1
+SECURITY_PATCH_SYNC_TIME=04:45
+PHP_SECURITY_SYNC=1
+MYSQL_SECURITY_SYNC=1
+PHPMYADMIN_SECURITY_SYNC=1
+EOF
+ap_toggle_run() {
+  env NP_SECURITY_PATCH_ENV_FILE="$AP/toggle.env" \
+    NP_SECURITY_PATCH_STATE_DIR="$AP/toggle-state" \
+    NP_SECURITY_PATCH_STATUS_CACHE="$AP/toggle-cache/status" \
+    NP_SECURITY_PATCH_CRON_FILE="$AP/cron/nextpanel-security-patch" \
+    NP_SECURITY_PATCH_SYSTEMD_DIR="$AP/systemd" \
+    NP_SECURITY_PATCH_FORCE_CRON=1 \
+    NP_SECURITY_PATCH_SKIP_CRON_CHECK=1 \
+    NP_SECURITY_PATCH_ALLOW_NONROOT=1 \
+    "$SPTS" "$@"
+}
+if ap_toggle_run --set-enabled 0 >/dev/null 2>&1 && grep -Fxq 'SECURITY_PATCH_SYNC=0' "$AP/toggle.env" \
+  && grep -Fxq 'PHP_SECURITY_SYNC=0' "$AP/toggle.env" \
+  && grep -Fxq 'MYSQL_SECURITY_SYNC=0' "$AP/toggle.env" \
+  && grep -Fxq 'PHPMYADMIN_SECURITY_SYNC=0' "$AP/toggle.env" \
+  && grep -Fq 'ENABLED=0' "$AP/toggle-cache/status"; then
+  ok "一键关闭写入 .env 四开关为 0 并同步状态缓存"
+else
+  bad "一键关闭未正确写入 .env / 状态缓存"
+fi
+if ap_toggle_run --set-enabled 1 >/dev/null 2>&1 \
+  && grep -Fxq 'SECURITY_PATCH_SYNC=1' "$AP/toggle.env" \
+  && grep -Fxq 'MYSQL_SECURITY_SYNC=1' "$AP/toggle.env" \
+  && grep -Fq '45 04 * * * root' "$AP/cron/nextpanel-security-patch" \
+  && grep -Fq -- '--apply --quiet' "$AP/cron/nextpanel-security-patch" \
+  && grep -Fq 'SCHEDULE=cron' "$AP/toggle-cache/status"; then
+  ok "一键开启写入 .env=1 并安装每日 04:45 cron 调度"
+else
+  bad "一键开启未正确写入 .env / 安装 cron 调度"
+fi
+sp_toggle_status="$(ap_toggle_run --status 2>/dev/null || true)"
+if [[ "$sp_toggle_status" == *"自动安全补丁同步: 已开启"* ]]; then
+  ok "--status 正确回显已开启"
+else
+  bad "--status 未回显已开启"
+fi
+sp_toggle_json="$(ap_toggle_run --status-json 2>/dev/null || true)"
+if [[ "$sp_toggle_json" == *'"enabled":true'* ]]; then
+  ok "--status-json 输出合法启用状态"
+else
+  bad "--status-json 输出异常"
+fi
+if ap_toggle_run --remove-schedule >/dev/null 2>&1 && [[ ! -e "$AP/cron/nextpanel-security-patch" ]]; then
+  ok "--remove-schedule 正确移除 cron 调度"
+else
+  bad "--remove-schedule 未移除调度文件"
+fi
+
+# 安装/升级/巡检/卸载接线（默认开启）
+grep -Fq 'SECURITY_PATCH_SYNC_ON=1' "$ROOT/install.sh" \
+  && grep -Fq 'tools/security-patch-sync.sh --install-schedule' "$ROOT/install.sh" \
+  && ok "install.sh 默认开启并安装安全补丁同步调度" \
+  || bad "install.sh 缺少默认安全补丁调度接线"
+grep -Fq 'tools/security-patch-sync.sh --install-schedule' "$ROOT/upgrade.sh" \
+  && grep -Fq 'tools/security-patch-sync.sh" --install-schedule' "$ROOT/np.sh" \
+  && grep -Fq 'nextpanel-security-patch.timer' "$ROOT/uninstall.sh" \
+  && ok "upgrade.sh / np.sh / uninstall.sh 均接线安全补丁调度" \
+  || bad "升级/巡检/卸载脚本缺少安全补丁调度接线"
+grep -Fq 'SECURITY_PATCH_SYNC=1' "$ROOT/.env.example" \
+  && grep -Fq 'MYSQL_SECURITY_SYNC=1' "$ROOT/.env.example" \
+  && grep -Fq 'PHPMYADMIN_SECURITY_SYNC=1' "$ROOT/.env.example" \
+  && ok ".env.example 默认开启 PHP/MySQL/phpMyAdmin 安全补丁同步" \
+  || bad ".env.example 未默认开启三项安全补丁同步"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

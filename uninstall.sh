@@ -135,6 +135,29 @@ else
   ok "已移除自动更新定时任务"
 fi
 
+# ───────────────────────── 官方安全补丁自动同步任务 ─────────────────────────
+if [[ -x ./tools/security-patch-sync.sh ]]; then
+  ./tools/security-patch-sync.sh --remove-schedule >/dev/null 2>&1 || true
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl disable --now nextpanel-security-patch.timer >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/nextpanel-security-patch.timer         /etc/systemd/system/nextpanel-security-patch.service 2>/dev/null || true
+  systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+rm -f /etc/cron.d/nextpanel-security-patch 2>/dev/null || true
+PATCH_SCHED_LEFT=0
+for _pf in /etc/systemd/system/nextpanel-security-patch.timer            /etc/systemd/system/nextpanel-security-patch.service            /etc/cron.d/nextpanel-security-patch; do
+  [[ -e "$_pf" ]] && PATCH_SCHED_LEFT=1
+done
+if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nextpanel-security-patch.timer 2>/dev/null; then
+  PATCH_SCHED_LEFT=1
+fi
+if [[ "$PATCH_SCHED_LEFT" -eq 1 ]]; then
+  warn "安全补丁自动同步调度未能完全删除，请手动检查 /etc/systemd/system/nextpanel-security-patch.* 与 /etc/cron.d/nextpanel-security-patch"
+else
+  ok "已移除安全补丁自动同步定时任务"
+fi
+
 # ───────────────────────── 1) 备份 ─────────────────────────
 BK_FILE=""
 BK_OK=0

@@ -448,6 +448,32 @@ reconcile_cmd() {
     fi
   fi
 
+  # 官方安全补丁自动同步调度（默认开启，独立于仓库自动更新）
+  local _spv=""
+  _spv="$(dotenv_get SECURITY_PATCH_SYNC "$ROOT/.env" 2>/dev/null || true)"
+  [[ -n "$_spv" ]] || _spv=1
+  if env_truthy "$_spv"; then
+    if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+      ok "安全补丁自动同步已开启，非 root 跳过调度安装（需 root）"
+    elif [[ -x "$ROOT/tools/security-patch-sync.sh" ]] && "$ROOT/tools/security-patch-sync.sh" --install-schedule >"$tmp/patch.log" 2>&1; then
+      ok "安全补丁自动同步定时任务已就绪"
+    else
+      warn "安全补丁自动同步调度安装失败，详见 $tmp/patch.log"
+      failed=$((failed + 1))
+    fi
+  else
+    if [[ "${EUID:-$(id -u)}" -eq 0 && -x "$ROOT/tools/security-patch-sync.sh" ]]; then
+      if "$ROOT/tools/security-patch-sync.sh" --remove-schedule >"$tmp/patch.log" 2>&1; then
+        ok "SECURITY_PATCH_SYNC=0，安全补丁自动同步调度已移除"
+      else
+        warn "安全补丁自动同步调度移除失败，详见 $tmp/patch.log"
+        failed=$((failed + 1))
+      fi
+    else
+      ok "SECURITY_PATCH_SYNC=0，跳过（非 root 无法移除系统调度）"
+    fi
+  fi
+
   log "3/4 DNS 守护自愈（按历史配置重建）"
   if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
     # 非 root 无法写 /usr/local/sbin 与系统定时器，退回只读检查

@@ -13853,6 +13853,66 @@ grep -Fq 'php tests/php/preset_phpcgi_proxy_reliability_test.php' "$ROOT/Makefil
   && ok "本轮新增 preset_phpcgi_proxy_reliability_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 127 轮：PHP/MySQL/phpMyAdmin 官方安全补丁默认自动同步与后台一键开关 ──
+R127_TOOL="$ROOT/tools/security-patch-sync.sh"
+R127_HOST="$ROOT/data/kangle/nodewww/webftp/framework/api/host.api.php"
+R127_CTL="$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php"
+R127_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+R127_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+R127_ENV="$ROOT/.env.example"
+R127_INST="$ROOT/install.sh"
+R127_UPG="$ROOT/upgrade.sh"
+R127_NP="$ROOT/np.sh"
+R127_UNI="$ROOT/uninstall.sh"
+R127_PMA_IDX="$ROOT/data/kangle/nodewww/dbadmin/index.php"
+R127_NODES="$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php"
+[[ -x "$R127_TOOL" ]] \
+  && grep -Fq 'tools/php-security-sync.sh' "$R127_TOOL" \
+  && grep -Fq 'build --pull mysql' "$R127_TOOL" \
+  && grep -Fq 'phpMyAdmin-${latest}-all-languages.tar.gz' "$R127_TOOL" \
+  && grep -Fq 'sha256sum' "$R127_TOOL" \
+  && grep -Fq -- '--set-enabled' "$R127_TOOL" \
+  && grep -Fq -- '--install-schedule' "$R127_TOOL" \
+  && grep -Fq -- '--remove-schedule' "$R127_TOOL" \
+  && ok "统一安全补丁同步脚本覆盖 PHP/MySQL/phpMyAdmin、SHA256 校验与调度开关" \
+  || bad "安全补丁统一同步脚本缺失或能力不完整"
+grep -Fq 'function ep_security_patch_status()' "$R127_RT" \
+  && grep -Fq "'toggleAutoPatch' => CSRF_REAUTH_NONE" "$R127_RT" \
+  && grep -Fq "is_file(\$dbadmin_base . '/runtime/index.php') || is_file(\$dbadmin_base . '/mysql/index.php')" "$R127_RT" \
+  && grep -Fq 'public function getAutoPatchStatus()' "$R127_HOST" \
+  && grep -Fq 'public function setAutoPatch($enabled)' "$R127_HOST" \
+  && grep -Fq 'com.docker.compose.project.working_dir' "$R127_HOST" \
+  && grep -Fq -- '--set-enabled' "$R127_HOST" \
+  && grep -Fq 'public function toggleAutoPatch()' "$R127_CTL" \
+  && grep -Fq "apicall('host', 'setAutoPatch'" "$R127_CTL" \
+  && grep -Fq 'a=toggleAutoPatch' "$R127_TPL" \
+  && grep -Fq '一键关闭自动同步' "$R127_TPL" \
+  && grep -Fq '一键开启自动同步' "$R127_TPL" \
+  && grep -Fq '{{$csrf_field}}' "$R127_TPL" \
+  && ok "后台安全页增加 PHP/MySQL/phpMyAdmin 安全补丁自动同步状态与一键开关（CSRF/POST/审计）" \
+  || bad "后台一键开关接线不完整"
+grep -Fq "is_file(__DIR__ . '/runtime/index.php') ? 'runtime/' : 'mysql/'" "$R127_PMA_IDX" \
+  && grep -Fq "is_file(\$phpmyadmin_base . '/runtime/index.php') ? \$phpmyadmin_base . '/runtime' : \$phpmyadmin_base . '/mysql'" "$R127_NODES" \
+  && grep -Fq 'data/kangle/nodewww/dbadmin/runtime/' "$ROOT/.gitignore" \
+  && ok "phpMyAdmin 安全补丁使用独立 runtime/ 目录并优先于内置 mysql/，不污染 git 工作区" \
+  || bad "phpMyAdmin 运行目录隔离接线缺失"
+grep -Fq 'SECURITY_PATCH_SYNC=1' "$R127_ENV" \
+  && grep -Fq 'PHP_SECURITY_SYNC=1' "$R127_ENV" \
+  && grep -Fq 'MYSQL_SECURITY_SYNC=1' "$R127_ENV" \
+  && grep -Fq 'PHPMYADMIN_SECURITY_SYNC=1' "$R127_ENV" \
+  && grep -Fq 'SECURITY_PATCH_SYNC_ON=1' "$R127_INST" \
+  && grep -Fq 'tools/security-patch-sync.sh --install-schedule' "$R127_INST" \
+  && grep -Fq 'tools/security-patch-sync.sh --install-schedule' "$R127_UPG" \
+  && grep -Fq 'tools/security-patch-sync.sh" --install-schedule' "$R127_NP" \
+  && grep -Fq 'tools/security-patch-sync.sh --remove-schedule' "$R127_UNI" \
+  && ok "PHP/MySQL/phpMyAdmin 安全补丁自动同步默认开启并接入安装/升级/巡检/卸载" \
+  || bad "默认开启或安装/升级/巡检/卸载接线缺失"
+grep -Fq 'php tests/php/security_auto_patch_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP security_auto_patch_test: PASS=' "$ROOT/tests/php/security_auto_patch_test.php" \
+  && grep -Fq 'tools/security-patch-sync.sh' "$ROOT/tests/security-test.sh" \
+  && ok "本轮新增 security_auto_patch_test 与安全补丁同步夹具测试已接线" \
+  || bad "本轮新增测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

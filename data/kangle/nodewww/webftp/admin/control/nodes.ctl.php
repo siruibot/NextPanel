@@ -427,7 +427,11 @@ class NodesControl extends Control
 		$tpl->assign('db_skey', getRandPasswd(29));
 		$tpl->assign('auth_type', extension_loaded('mcrypt') ? 'cookie' : 'http');
 		$phpmyadmin_config = $tpl->fetch('phpmyadmin_config.html');
-		$phpmyadmin_cfg = dirname($GLOBALS['safe_dir']) . '/nodewww/dbadmin/mysql/config.inc.php';
+		/* 安全补丁同步后的 phpMyAdmin 位于独立运行目录 runtime/（优先）；
+		 * 配置必须写入当前生效目录，否则新版仍读取旧配置。 */
+		$phpmyadmin_base = dirname($GLOBALS['safe_dir']) . '/nodewww/dbadmin';
+		$phpmyadmin_dir = is_file($phpmyadmin_base . '/runtime/index.php') ? $phpmyadmin_base . '/runtime' : $phpmyadmin_base . '/mysql';
+		$phpmyadmin_cfg = $phpmyadmin_dir . '/config.inc.php';
 		// 该文件含 MySQL 账号与 blowfish secret：直接 'wb' 会先截断旧配置，
 		// 短写后再 unlink 会把原本可用的 phpMyAdmin 配置一并删掉。先写同目录
 		// 临时文件、校验完整后原子 rename，失败时旧配置保持可用。

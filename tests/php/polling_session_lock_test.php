@@ -287,6 +287,7 @@ $cases = array(
 	array('admin/control/security.ctl.php', 'applyCdnPreset', "apicall('cdnpreset', 'apply'"),
 	array('admin/control/security.ctl.php', 'applyDnsPreset', "apicall('dnspreset', 'apply'"),
 	array('admin/control/security.ctl.php', 'applyFullPreset', "apicall('secpreset', 'applyAll'"),
+	array('admin/control/security.ctl.php', 'toggleAutoPatch', "apicall('host', 'setAutoPatch'"),
 	array('vhost/control/index.ctl.php', 'dbadmin', 'ensurePmaSso'),
 	array('vhost/control/index.ctl.php', 'phpset', "apicall('vhost', 'updateInfo'"),
 	array('vhost/control/index.ctl.php', 'changeSubtemplete', "apicall('vhost', 'changeSubtemplete'"),

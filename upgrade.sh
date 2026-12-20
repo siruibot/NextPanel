@@ -552,6 +552,29 @@ if [[ -x ./np-auto-update.sh && "$EUID" -eq 0 ]]; then
   fi
 fi
 
+# ───────────────────── 官方安全补丁自动同步调度（默认开启）─────────────────────
+if [[ -x ./tools/security-patch-sync.sh && "$EUID" -eq 0 ]]; then
+  sp_sync=""
+  if declare -F dotenv_get >/dev/null 2>&1; then
+    sp_sync="$(dotenv_get SECURITY_PATCH_SYNC "$PROJECT_DIR/.env" 2>/dev/null || true)"
+  fi
+  [[ -n "$sp_sync" ]] || sp_sync=1
+  case "$(printf '%s' "$sp_sync" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes|on)
+      if ./tools/security-patch-sync.sh --install-schedule >/dev/null 2>&1; then
+        ok "官方安全补丁自动同步调度已就绪（PHP/MySQL/phpMyAdmin，默认开启）"
+      else
+        warn "安全补丁自动同步调度安装失败，可手动运行: ./tools/security-patch-sync.sh --install-schedule"
+      fi ;;
+    *)
+      if ./tools/security-patch-sync.sh --remove-schedule >/dev/null 2>&1; then
+        ok "SECURITY_PATCH_SYNC=0，已移除安全补丁自动同步调度"
+      else
+        warn "移除安全补丁自动同步调度失败，可手动运行: ./tools/security-patch-sync.sh --remove-schedule"
+      fi ;;
+  esac
+fi
+
 # ───────────────────────── 完成摘要 ─────────────────────────
 echo
 echo "=================================================================="
