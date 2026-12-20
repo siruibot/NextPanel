@@ -501,7 +501,7 @@ class UtilsAPI extends API
 		/* 关键配置不能边写边生效：直接 fopen('wt') 会先截断旧文件，进程在
 		 * 写入中途退出/磁盘写满时，下一次 include 得到半截 PHP，整站 500。
 		 * 先写同目录临时文件，完整写完后 rename 原子替换。 */
-		$tmp = $file . '.tmp.' . getmypid();
+		$tmp = $file . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 		$fp = fopen($tmp, 'wb');
 
 		if (!$fp) {

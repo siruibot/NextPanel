@@ -48,7 +48,8 @@ genpass() {
 panel_vendor_check() {
   local root="${1:-${PROJECT_DIR:-$PWD}}"
   local pma_dir="data/kangle/nodewww/dbadmin/mysql"
-  if [[ -f "$root/data/kangle/nodewww/dbadmin/runtime/index.php" ]]; then
+  if [[ -f "$root/data/kangle/nodewww/dbadmin/runtime/index.php" \
+        && -f "$root/data/kangle/nodewww/dbadmin/runtime/libraries/classes/Version.php" ]]; then
     pma_dir="data/kangle/nodewww/dbadmin/runtime"
   fi
   local rel="${pma_dir}/vendor"

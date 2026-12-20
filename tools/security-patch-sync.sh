@@ -674,19 +674,27 @@ run_pma_sync() {
     sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
   local runtime="$PMA_BASE/runtime"
-  local pma_dir=""
-  if [[ -f "$runtime/index.php" ]]; then
-    pma_dir="$runtime"
-  elif [[ -f "$PMA_BASE/mysql/index.php" ]]; then
-    pma_dir="$PMA_BASE/mysql"
-  else
-    ST_PMA_STATE="skipped"; ST_PMA_MESSAGE="未发现 phpMyAdmin 组件"; return 0
+  local pma_dir="" installed="" latest runtime_broken=0
+  if [[ -e "$runtime" || -L "$runtime" ]]; then
+    if [[ -f "$runtime/index.php" && -f "$runtime/libraries/classes/Version.php" ]]; then
+      pma_dir="$runtime"
+      installed="$(pma_version_in_dir "$runtime" 2>/dev/null || true)"
+    fi
+    # 运行目录存在但关键文件/版本损坏：标记损坏，允许以内置版本为基线重建修复
+    if [[ -z "$installed" ]]; then
+      runtime_broken=1
+    fi
   fi
-  local installed latest
-  installed="$(pma_version_in_dir "$pma_dir" 2>/dev/null || true)"
+  if [[ -z "$installed" && -f "$PMA_BASE/mysql/index.php" ]]; then
+    pma_dir="$PMA_BASE/mysql"
+    installed="$(pma_version_in_dir "$PMA_BASE/mysql" 2>/dev/null || true)"
+  fi
   if [[ -z "$installed" ]]; then
-    ST_PMA_STATE="failed"; ST_PMA_MESSAGE="无法读取当前 phpMyAdmin 版本"
-    sp_warn "$ST_PMA_MESSAGE"; return 2
+    if [[ "$runtime_broken" -eq 1 ]]; then
+      ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 运行目录损坏且无内置回退可用"
+      sp_warn "$ST_PMA_MESSAGE"; return 2
+    fi
+    ST_PMA_STATE="skipped"; ST_PMA_MESSAGE="未发现 phpMyAdmin 组件"; return 0
   fi
   ST_PMA_VERSION="$installed"
   latest="$(fetch_pma_version 2>/dev/null || true)"
@@ -694,7 +702,7 @@ run_pma_sync() {
     ST_PMA_STATE="warning"; ST_PMA_MESSAGE="无法获取 phpMyAdmin 官方最新版本（离线或网络异常）"
     sp_warn "$ST_PMA_MESSAGE"; return 1
   fi
-  if version_ge "$installed" "$latest"; then
+  if version_ge "$installed" "$latest" && [[ "$runtime_broken" -eq 0 ]]; then
     ST_PMA_STATE="ok"; ST_PMA_MESSAGE="phpMyAdmin 已是最新（$installed）"
     sp_log "$ST_PMA_MESSAGE"; return 0
   fi
@@ -802,7 +810,7 @@ run_pma_sync() {
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 归档内容/版本与预期不符"; sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
 
-  local cfg_src="$pma_dir/config.inc.php"
+  local cfg_src="$runtime/config.inc.php"
   [[ -f "$cfg_src" ]] || cfg_src="$PMA_BASE/mysql/config.inc.php"
   if [[ ! -f "$cfg_src" || -L "$cfg_src" ]]; then
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="缺少 config.inc.php 或配置为符号链接，无法安全切换"; sp_warn "$ST_PMA_MESSAGE"; return 2
@@ -845,7 +853,11 @@ run_pma_sync() {
   cleanup_pma_tmp
   ST_PMA_STATE="updated"
   ST_PMA_VERSION="$latest"
-  ST_PMA_MESSAGE="phpMyAdmin 官方安全补丁已同步：$installed -> $latest"
+  if [[ "$runtime_broken" -eq 1 ]]; then
+    ST_PMA_MESSAGE="phpMyAdmin 运行目录已重建修复：$installed -> $latest"
+  else
+    ST_PMA_MESSAGE="phpMyAdmin 官方安全补丁已同步：$installed -> $latest"
+  fi
   sp_log "$ST_PMA_MESSAGE"
   return 0
 }

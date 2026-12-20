@@ -1789,7 +1789,10 @@ function ep_phpmyadmin_available()
 
 	// SYS_ROOT = <nodewww>/webftp/framework；nodewww = dirname(dirname(SYS_ROOT))
 	$dbadmin_base = dirname(dirname(SYS_ROOT)) . '/dbadmin';
-	$available = is_file($dbadmin_base . '/runtime/index.php') || is_file($dbadmin_base . '/mysql/index.php');
+	$mysql_ok = is_file($dbadmin_base . '/mysql/index.php');
+	$runtime_ok = is_file($dbadmin_base . '/runtime/index.php')
+		&& is_file($dbadmin_base . '/runtime/libraries/classes/Version.php');
+	$available = $mysql_ok || $runtime_ok;
 
 	return $available;
 }

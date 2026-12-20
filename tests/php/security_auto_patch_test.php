@@ -350,8 +350,11 @@ $nodes_src = (string) @file_get_contents($web . '/admin/control/nodes.ctl.php');
 sap_check('nodes.ctl 配置写入当前生效 phpMyAdmin 目录（runtime 优先）',
 	strpos($nodes_src, "is_file(\$phpmyadmin_base . '/runtime/index.php') ? \$phpmyadmin_base . '/runtime' : \$phpmyadmin_base . '/mysql'") !== false);
 
-sap_check('ep_phpmyadmin_available 同时识别 runtime/ 与内置 mysql/',
-	strpos($runtime_src, "\$dbadmin_base . '/runtime/index.php') || is_file(\$dbadmin_base . '/mysql/index.php')") !== false);
+sap_check('ep_phpmyadmin_available 同时识别 runtime/（含版本文件校验）与内置 mysql/',
+	strpos($runtime_src, "\$mysql_ok = is_file(\$dbadmin_base . '/mysql/index.php');") !== false
+	&& strpos($runtime_src, "\$runtime_ok = is_file(\$dbadmin_base . '/runtime/index.php')") !== false
+	&& strpos($runtime_src, "&& is_file(\$dbadmin_base . '/runtime/libraries/classes/Version.php');") !== false
+	&& strpos($runtime_src, "\$available = \$mysql_ok || \$runtime_ok;") !== false);
 
 $gitignore = (string) @file_get_contents($root . '/.gitignore');
 sap_check('.gitignore 忽略 phpMyAdmin 运行期目录 runtime/',

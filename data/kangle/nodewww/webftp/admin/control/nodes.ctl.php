@@ -431,6 +431,9 @@ class NodesControl extends Control
 		 * 配置必须写入当前生效目录，否则新版仍读取旧配置。 */
 		$phpmyadmin_base = dirname($GLOBALS['safe_dir']) . '/nodewww/dbadmin';
 		$phpmyadmin_dir = is_file($phpmyadmin_base . '/runtime/index.php') ? $phpmyadmin_base . '/runtime' : $phpmyadmin_base . '/mysql';
+		if ($phpmyadmin_dir === $phpmyadmin_base . '/runtime' && !is_file($phpmyadmin_base . '/runtime/libraries/classes/Version.php')) {
+			$phpmyadmin_dir = $phpmyadmin_base . '/mysql';
+		}
 		$phpmyadmin_cfg = $phpmyadmin_dir . '/config.inc.php';
 		// 该文件含 MySQL 账号与 blowfish secret：直接 'wb' 会先截断旧配置，
 		// 短写后再 unlink 会把原本可用的 phpMyAdmin 配置一并删掉。先写同目录

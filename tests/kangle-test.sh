@@ -13878,7 +13878,8 @@ R127_NODES="$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php"
   || bad "安全补丁统一同步脚本缺失或能力不完整"
 grep -Fq 'function ep_security_patch_status()' "$R127_RT" \
   && grep -Fq "'toggleAutoPatch' => CSRF_REAUTH_NONE" "$R127_RT" \
-  && grep -Fq "is_file(\$dbadmin_base . '/runtime/index.php') || is_file(\$dbadmin_base . '/mysql/index.php')" "$R127_RT" \
+  && grep -Fq "\$mysql_ok = is_file(\$dbadmin_base . '/mysql/index.php');" "$R127_RT" \
+  && grep -Fq "Version.php');" "$R127_RT" \
   && grep -Fq 'public function getAutoPatchStatus()' "$R127_HOST" \
   && grep -Fq 'public function setAutoPatch($enabled)' "$R127_HOST" \
   && grep -Fq 'com.docker.compose.project.working_dir' "$R127_HOST" \
@@ -13997,6 +13998,41 @@ grep -Fq 'php tests/php/round129_temp_cache_test.php' "$ROOT/Makefile" \
   && grep -Fq 'PHP round129_temp_cache_test: PASS=' "$ROOT/tests/php/round129_temp_cache_test.php" \
   && ok "本轮新增 round129_temp_cache_test 已注册到 Makefile" \
   || bad "本轮新增测试未注册到 Makefile"
+
+# ── 第 130 轮：phpMyAdmin 运行目录损坏自愈与响应调试头剥离扩展 ──
+R130_TOOL="$ROOT/tools/security-patch-sync.sh"
+R130_IDX="$ROOT/data/kangle/nodewww/dbadmin/index.php"
+R130_NODES="$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php"
+R130_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+R130_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R130_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R130_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq "is_file(__DIR__ . '/runtime/libraries/classes/Version.php')" "$R130_IDX" \
+  && grep -Fq "is_file(\$phpmyadmin_base . '/runtime/libraries/classes/Version.php')" "$R130_NODES" \
+  && grep -Fq "Version.php');" "$R130_RT" \
+  && grep -Fq "runtime/libraries/classes/Version.php" "$ROOT/lib/panel.sh" \
+  && ok "phpMyAdmin 入口/配置/可用性/自愈检查均要求 runtime 版本文件完整，损坏自动回退 mysql" \
+  || bad "phpMyAdmin 运行目录损坏检查接线缺失"
+grep -Fq 'runtime_broken=1' "$R130_TOOL" \
+  && grep -Fq 'if [[ -z "$installed" && -f "$PMA_BASE/mysql/index.php" ]]; then' "$R130_TOOL" \
+  && grep -Fq 'local cfg_src="$runtime/config.inc.php"' "$R130_TOOL" \
+  && grep -Fq 'phpMyAdmin 运行目录已重建修复' "$R130_TOOL" \
+  && ok "安全补丁脚本可识别损坏 runtime、回退内置版本并重建修复" \
+  || bad "安全补丁脚本缺少 phpMyAdmin 运行目录损坏自愈逻辑"
+grep -Fq "'X-Debug-Exception'" "$R130_SEC" \
+  && grep -Fq "'X-Exception-Class'" "$R130_SEC" \
+  && grep -Fq "'X-Error-Message'" "$R130_SEC" \
+  && grep -Fq "'X-Php-Ob-Level'" "$R130_SEC" \
+  && grep -Fq "'X-Debug-Exception'" "$R130_CDNP" \
+  && grep -Fq "'X-Php-Ob-Level'" "$R130_CDNP" \
+  && grep -Fq 'X-Debug-Exception/X-Exception-Class/X-Error-Message/X-Php-Ob-Level' "$R130_TPL" \
+  && ok "Web/CDN 响应加固新增异常类/错误消息/PHP 输出层级调试头剥离并同步文案" \
+  || bad "响应加固缺少新增调试信息头剥离或文案未同步"
+grep -Fq "function_exists('random_int') ? random_int(1000, 999999)" "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && grep -Fq 'php tests/php/round130_pma_selfheal_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP round130_pma_selfheal_test: PASS=' "$ROOT/tests/php/round130_pma_selfheal_test.php" \
+  && ok "writeConfig 临时名随机化与第130轮新增测试已注册" \
+  || bad "writeConfig 随机临时名或第130轮测试注册缺失"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

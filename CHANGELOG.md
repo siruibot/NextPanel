@@ -186,6 +186,28 @@
 
 ### Changed
 
+- phpMyAdmin 运行目录损坏自愈、响应调试头剥离扩展与 writeConfig 临时名随机化：
+  - [security-patch-sync.sh](tools/security-patch-sync.sh)：识别 `dbadmin/runtime/` 缺失
+    `Version.php` 等损坏状态，自动回退内置 `mysql/` 版本作为基线并强制重建 runtime；
+    保留已有 `runtime/config.inc.php` 配置来源，修复状态记为“phpMyAdmin 运行目录已重建修复”。
+  - [dbadmin/index.php](data/kangle/nodewww/dbadmin/index.php)、
+    [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php)、
+    [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)、[panel.sh](lib/panel.sh)：
+    只有 `runtime/index.php` 与 `runtime/libraries/classes/Version.php` 同时存在才启用
+    runtime（否则即时回退内置 `mysql/`，避免损坏目录导致 3313 不可用；面板自愈检查同步收紧）。
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：响应加固
+    新增剥离 `X-Debug-Exception`、`X-Exception-Class`、`X-Error-Message`、`X-Php-Ob-Level`；
+    [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html) 文案同步。
+  - [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)：`writeConfig()`
+    临时文件改为随机后缀，降低并发/残留临时名碰撞面，保留 0600 权限与原子替换/失败清理。
+  - 测试：新增 [round130_pma_selfheal_test.php](tests/php/round130_pma_selfheal_test.php)（4 PASS）；
+    [security-test.sh](tests/security-test.sh) 增加损坏 runtime 自愈夹具（154 PASS）；
+    [kangle-test.sh](tests/kangle-test.sh) 扩展第 130 轮断言（1747 PASS）。
+  - 回归：`make php-test` 121 个单测文件全部通过、`kangle-test.sh` 1747 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 154 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 安全预设补充访问令牌/mTLS 补充身份头拦截，缓存与 php.ini 原子写可靠性加固：
   - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
     [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：

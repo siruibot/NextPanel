@@ -16,5 +16,8 @@ $qs = isset($_SERVER['QUERY_STRING']) && $_SERVER['QUERY_STRING'] !== ''
     ? '?' . $_SERVER['QUERY_STRING']
     : '';
 $pmaDir = is_file(__DIR__ . '/runtime/index.php') ? 'runtime/' : 'mysql/';
+if ($pmaDir === 'runtime/' && !is_file(__DIR__ . '/runtime/libraries/classes/Version.php')) {
+	$pmaDir = 'mysql/';
+}
 header('Location: ' . $pmaDir . $qs);
 exit;

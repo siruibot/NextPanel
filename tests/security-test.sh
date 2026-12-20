@@ -448,6 +448,24 @@ fi
   && ok "链接归档拒绝后保留旧版 5.2.4 并记录明确原因" \
   || bad "链接归档拒绝后旧版被破坏或状态消息缺失"
 
+# 运行目录损坏（缺失 Version.php）时下次同步应自动回退内置基线并重建修复
+rm -f "$AP/pma/runtime/libraries/classes/Version.php"
+if env NP_SECURITY_PATCH_ENV_FILE="$AP/pma.env" NP_PMA_BASE_DIR="$AP/pma" \
+  NP_PMA_VERSION_FILE="$AP/pma-version.json" \
+  NP_PMA_ARCHIVE_FILE="$AP/pma-5.2.4.tar.gz" \
+  NP_PMA_CHECKSUM_FILE="$AP/pma-5.2.4.sha256" \
+  NP_SECURITY_PATCH_STATE_DIR="$AP/state" \
+  NP_SECURITY_PATCH_STATUS_CACHE="$AP/cache/status" \
+  "$SPTS" --apply >/dev/null 2>&1; then
+  ok "phpMyAdmin 运行目录损坏后同步可自动重建修复"
+else
+  bad "phpMyAdmin 运行目录损坏后同步未能自愈"
+fi
+[[ "$(sed -n "s/.*VERSION = '\([0-9.]*\)'.*/\1/p" "$AP/pma/runtime/libraries/classes/Version.php" 2>/dev/null | head -n1)" == "5.2.4" ]] \
+  && grep -Fq 'PMA_MESSAGE=phpMyAdmin 运行目录已重建修复：' "$AP/cache/status" \
+  && ok "自愈后恢复完整 5.2.4 运行目录并记录重建修复状态" \
+  || bad "自愈后运行目录仍不完整或状态未记录"
+
 # 一键开关：写 .env 四键 + 安装/移除 cron + 状态缓存
 cat > "$AP/toggle.env" <<'EOF'
 KANGLE_MODE=full
