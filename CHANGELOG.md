@@ -186,6 +186,27 @@
 
 ### Changed
 
+- 全仓深度审计：DNS 凭据脏行/数组字段守卫与远程备份设置标量化：
+  - [dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php)：
+    新增 `credField()` 将凭据行 NULL/缺失/数组字段统一回落空串；`credentialEnv()`、
+    `listCredentials()`、`testCredential()`、`addTxt()`、`removeTxt()`、`listRecords()`、
+    `deleteRecord()`、`saveCredential()`、`deleteCredential()`、`setDefault()`、
+    `pickCredentialForDomain()` 对非数组凭据行/数组配置安全失败或跳过；`normalizeDomain()`
+    拒绝非标量；`checkHookToken()`/`hookHandle()` 对脏 token 行与非标量参数安全拒绝，
+    消除 trim(null)/json_decode(null)/数组转字符串等告警与 500 面。
+  - [remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)：
+    `RemoteStorage` 构造器统一把非标量设置值降级为空串，`create()` 对数组/非数组
+    `backup_remote_type` 安全回落 ftp，`resolveTimeout()` 标量读取超时；FTP/SFTP/WebDAV/
+    S3 四个适配器构造器改用归一后的 `$this->setting`，数组设置不再触发 trim 类型错误。
+  - 新增 [dns_cred_remote_guard_test.php](tests/php/dns_cred_remote_guard_test.php)（25 PASS）：
+    动态覆盖 DNS 凭据行非数组/数组字段/null 配置、凭据测试/TXT 增删/列表/删除/保存入口、
+    hook 边界、四类远程存储构造器数组设置与 `RemoteStorage::create` 类型回落。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 120 轮 3 项静态断言。
+  - 回归：`make php-test` 111 个单测文件全部通过（新增 25 PASS）、
+    `kangle-test.sh` 1707 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
+
 - 全仓深度审计：通知系统脏渠道行/数组配置守卫与渠道表建表低负载：
   - [notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php)：
     `send()` 对非数组 `opts` 安全归一；`pickChannels()` 拒绝非数组渠道行、标量读取

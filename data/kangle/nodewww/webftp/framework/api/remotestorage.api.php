@@ -369,7 +369,15 @@ abstract class RemoteStorage
 
 	public function __construct($setting)
 	{
-		$this->setting = is_array($setting) ? $setting : array();
+		$clean = is_array($setting) ? $setting : array();
+
+		foreach ($clean as $sk => $sv) {
+			if (!is_scalar($sv)) {
+				$clean[$sk] = '';
+			}
+		}
+
+		$this->setting = $clean;
 	}
 
 	/**
@@ -377,7 +385,7 @@ abstract class RemoteStorage
 	 */
 	protected function resolveTimeout($key)
 	{
-		$timeout = isset($this->setting[$key]) ? intval($this->setting[$key]) : 0;
+		$timeout = (isset($this->setting[$key]) && is_scalar($this->setting[$key])) ? intval($this->setting[$key]) : 0;
 		return ($timeout >= 60 && $timeout <= 86400) ? $timeout : 3600;
 	}
 
@@ -388,7 +396,9 @@ abstract class RemoteStorage
 	public static function create($setting)
 	{
 		self::$create_error = '';
-		$type = isset($setting['backup_remote_type']) ? strtolower(trim($setting['backup_remote_type'])) : 'ftp';
+		$type_raw = (is_array($setting) && isset($setting['backup_remote_type']) && is_scalar($setting['backup_remote_type']))
+			? strval($setting['backup_remote_type']) : '';
+		$type = $type_raw !== '' ? strtolower(trim($type_raw)) : 'ftp';
 
 		if (!in_array($type, array('ftp', 'sftp', 'webdav', 's3'))) {
 			$type = 'ftp';
@@ -551,6 +561,7 @@ class FtpStorage extends RemoteStorage
 	public function __construct($setting)
 	{
 		parent::__construct($setting);
+		$setting = $this->setting;
 		$this->root = isset($setting['ftp_dir']) ? $setting['ftp_dir'] : '';
 		$this->host = isset($setting['ftp_host']) ? trim($setting['ftp_host']) : '';
 		$this->port = isset($setting['ftp_port']) ? intval($setting['ftp_port']) : 21;
@@ -772,6 +783,7 @@ class SftpStorage extends RemoteStorage
 	public function __construct($setting)
 	{
 		parent::__construct($setting);
+		$setting = $this->setting;
 		$this->root = isset($setting['sftp_dir']) ? $setting['sftp_dir'] : '';
 		$this->host = isset($setting['sftp_host']) ? trim($setting['sftp_host']) : '';
 		$this->port = isset($setting['sftp_port']) ? intval($setting['sftp_port']) : 22;
@@ -1283,6 +1295,7 @@ class WebdavStorage extends RemoteStorage
 	public function __construct($setting)
 	{
 		parent::__construct($setting);
+		$setting = $this->setting;
 		$this->timeout = $this->resolveTimeout('webdav_timeout');
 		$this->root = isset($setting['webdav_dir']) ? $setting['webdav_dir'] : '';
 		$this->url = isset($setting['webdav_url']) ? trim($setting['webdav_url']) : '';
@@ -1874,6 +1887,7 @@ class S3Storage extends RemoteStorage
 	public function __construct($setting)
 	{
 		parent::__construct($setting);
+		$setting = $this->setting;
 		$this->timeout = $this->resolveTimeout('s3_timeout');
 		$this->root = isset($setting['s3_dir']) ? $setting['s3_dir'] : '';
 		$this->endpoint = isset($setting['s3_endpoint']) ? trim($setting['s3_endpoint']) : '';

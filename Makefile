@@ -222,6 +222,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/vhost_readonly_msg_domain_test.php && \
 		php tests/php/vhost_cron_setting_guard_test.php && \
 		php tests/php/notify_dirty_guard_test.php && \
+		php tests/php/dns_cred_remote_guard_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
 		else php tests/php/process_test.php; fi; \
 	else echo "php 未安装，已跳过 php-test"; fi

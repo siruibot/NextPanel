@@ -13562,6 +13562,30 @@ grep -Fq 'php tests/php/notify_dirty_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 notify_dirty_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 120 轮：DNS 凭据脏行/数组字段与远程备份设置标量化 ──
+R120_DNS="$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php"
+R120_REM="$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php"
+grep -Fq 'private function credField($row, $key)' "$R120_DNS" \
+  && grep -Fq "json_decode(\$this->credField(\$row, 'credential'), true)" "$R120_DNS" \
+  && grep -Fq "if (!is_scalar(\$d)) {" "$R120_DNS" \
+  && grep -Fq "if (!is_array(\$meta) || !isset(\$meta['cred'])) {" "$R120_DNS" \
+  && grep -Fq "if (!is_scalar(\$fulldomain) || !is_scalar(\$txtvalue)) {" "$R120_DNS" \
+  && ! grep -Fq "trim(\$row['domain'])" "$R120_DNS" \
+  && ! grep -Fq "\$row['domain'] . '" "$R120_DNS" \
+  && ok "DNS 凭据 API 对非数组/数组/空字段行统一标量化，hook 参数边界安全失败" \
+  || bad "DNS 凭据 API 仍直接 trim/切片脏凭据行或 hook 非标量数组"
+grep -Fq '$clean[$sk] = '\'''\''' "$R120_REM" \
+  && grep -Fq '$this->setting = $clean;' "$R120_REM" \
+  && grep -Fq '$type_raw = (is_array($setting) && isset($setting['\''backup_remote_type'\'']) && is_scalar($setting['\''backup_remote_type'\'']))' "$R120_REM" \
+  && [ "$(grep -Fc '$setting = $this->setting;' "$R120_REM")" -ge 4 ] \
+  && grep -Fq "is_scalar(\$this->setting[\$key])" "$R120_REM" \
+  && ok "远程备份设置入口与四类存储构造器统一标量化，数组设置不再触发 trim 类型错误" \
+  || bad "远程备份设置/构造器仍把数组值直接 trim 或传入存储适配器"
+grep -Fq 'php tests/php/dns_cred_remote_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP dns_cred_remote_guard_test: PASS=' "$ROOT/tests/php/dns_cred_remote_guard_test.php" \
+  && ok "本轮新增 dns_cred_remote_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -442,11 +442,18 @@ class DnsapiApi extends API
 		$st->execute();
 		$providers = $this->providers();
 		foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $row) {
-			$p = $row['provider'];
+			if (!is_array($row)) {
+				continue;
+			}
+
+			$p = $this->credField($row, 'provider');
 			if (!isset($providers[$p])) {
 				continue;
 			}
-			$raw = json_decode($row['credential'], true);
+			$raw = json_decode($this->credField($row, 'credential'), true);
+			if (!is_array($raw)) {
+				$raw = array();
+			}
 			$preview = array();
 			foreach ($providers[$p]['fields'] as $f) {
 				$val = isset($raw[$f['key']]) ? $this->decryptSecret($raw[$f['key']]) : '';
@@ -459,9 +466,9 @@ class DnsapiApi extends API
 				'id'         => intval($row['id']),
 				'provider'   => $p,
 				'label'      => $providers[$p]['label'],
-				'name'       => $row['name'],
-				'domain'     => $row['domain'],
-				'remark'     => $row['remark'],
+				'name'       => $this->credField($row, 'name'),
+				'domain'     => $this->credField($row, 'domain'),
+				'remark'     => $this->credField($row, 'remark'),
 				'is_default' => intval($row['is_default']),
 				'cre_time'   => intval($row['cre_time']),
 				'upd_time'   => intval($row['upd_time']),
@@ -492,12 +499,28 @@ class DnsapiApi extends API
 	}
 
 	/**
+	 * 读取凭据行标量字段：NULL/缺失/数组值统一回落空串，避免 trim/null 告警。
+	 */
+	private function credField($row, $key)
+	{
+		if (!is_array($row) || !isset($row[$key]) || !is_scalar($row[$key])) {
+			return '';
+		}
+
+		return strval($row[$key]);
+	}
+
+	/**
 	 * 新增/更新凭据。$data: id?/provider/name?/domain?/remark?/credential(array 明文)
 	 * secret 字段提交为空串时：新增=报错（必填）或留空（选填）；编辑=沿用旧值。
 	 * @return array(code, msg, id?)  code=0 成功
 	 */
 	public function saveCredential($data)
 	{
+		if (!is_array($data)) {
+			return array('code' => 1, 'msg' => '参数错误');
+		}
+
 		if (!$this->ensureTables()) {
 			return array('code' => 1, 'msg' => '数据库不可用');
 		}
@@ -506,7 +529,7 @@ class DnsapiApi extends API
 		if (!isset($providers[$p])) {
 			return array('code' => 1, 'msg' => '不支持的 DNS 平台：' . htmlspecialchars($p));
 		}
-		$id = isset($data['id']) ? intval($data['id']) : 0;
+		$id = (isset($data['id']) && is_scalar($data['id'])) ? intval($data['id']) : 0;
 		$name = isset($data['name']) && is_string($data['name']) ? mb_substr(trim($data['name']), 0, 60) : '';
 		if ($name === '') {
 			$name = $providers[$p]['label'];
@@ -522,13 +545,13 @@ class DnsapiApi extends API
 		$old = array();
 		if ($id > 0) {
 			$row = $this->getCredential($id);
-			if (!$row) {
+			if (!is_array($row) || !$row) {
 				return array('code' => 1, 'msg' => '凭据不存在');
 			}
-			if ($row['provider'] != $p) {
+			if ($this->credField($row, 'provider') != $p) {
 				return array('code' => 1, 'msg' => '不允许更换平台类型，请删除后重建');
 			}
-			$old = json_decode($row['credential'], true);
+			$old = json_decode($this->credField($row, 'credential'), true);
 			if (!is_array($old)) {
 				$old = array();
 			}
@@ -637,7 +660,7 @@ class DnsapiApi extends API
 		}
 		$pdo = $this->pdo();
 		$row = $this->getCredential($id);
-		if (!$row) {
+		if (!is_array($row) || !$row) {
 			return array('code' => 1, 'msg' => '凭据不存在');
 		}
 
@@ -687,7 +710,7 @@ class DnsapiApi extends API
 		if (!$ok) {
 			return array('code' => 1, 'msg' => '删除凭据失败：数据库异常');
 		}
-		audit('acmessl', 'dnsconfigDelete', $row['provider'] . ':' . $row['name'], 'success', array('id' => $id));
+		audit('acmessl', 'dnsconfigDelete', $this->credField($row, 'provider') . ':' . $this->credField($row, 'name'), 'success', array('id' => $id));
 		return array('code' => 0, 'msg' => '已删除');
 	}
 
@@ -701,7 +724,8 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => '参数错误');
 		}
 		$pdo = $this->pdo();
-		if (!$this->getCredential($id)) {
+		$row = $this->getCredential($id);
+		if (!is_array($row) || !$row) {
 			return array('code' => 1, 'msg' => '凭据不存在');
 		}
 
@@ -755,15 +779,15 @@ class DnsapiApi extends API
 	public function credentialEnv($credId)
 	{
 		$row = $this->getCredential($credId);
-		if (!$row) {
+		if (!is_array($row) || !$row) {
 			return false;
 		}
 		$providers = $this->providers();
-		$p = $row['provider'];
+		$p = $this->credField($row, 'provider');
 		if (!isset($providers[$p])) {
 			return false;
 		}
-		$raw = json_decode($row['credential'], true);
+		$raw = json_decode($this->credField($row, 'credential'), true);
 		if (!is_array($raw)) {
 			return false;
 		}
@@ -797,7 +821,8 @@ class DnsapiApi extends API
 		}
 		$credId = intval($credId);
 		if ($credId > 0) {
-			return $this->getCredential($credId);
+			$row = $this->getCredential($credId);
+			return is_array($row) ? $row : false;
 		}
 		$domain = $this->normalizeDomain($domain);
 		$pdo = $this->pdo();
@@ -817,7 +842,11 @@ class DnsapiApi extends API
 
 	public function normalizeDomain($d)
 	{
-		$d = strtolower(trim($d, " \t\n\r\0\x0B."));
+		if (!is_scalar($d)) {
+			return '';
+		}
+
+		$d = strtolower(trim(strval($d), " \t\n\r\0\x0B."));
 		$d = preg_replace('/^\*\./', '', $d);
 		if ($d !== '' && !preg_match('/^([a-z0-9\-\.\x80-\xff]|(xn\-\-[a-z0-9\-]+))+$/iu', $d)) {
 			return '';
@@ -853,8 +882,11 @@ class DnsapiApi extends API
 		$st = $this->pdo()->prepare('SELECT * FROM acme_hook_token WHERE token=?');
 		$st->execute(array($token));
 		$row = $st->fetch(PDO::FETCH_ASSOC);
-		if ($row && time() <= intval($row['exp'])) {
-			return array('cred' => intval($row['cred']), 'domain' => $row['domain']);
+		if (is_array($row) && time() <= intval($this->credField($row, 'exp'))) {
+			return array(
+				'cred'   => intval($this->credField($row, 'cred')),
+				'domain' => $this->credField($row, 'domain'),
+			);
 		}
 		return $this->checkPermToken($token);
 	}
@@ -971,12 +1003,18 @@ class DnsapiApi extends API
 	public function hookHandle($token, $action, $fulldomain, $txtvalue)
 	{
 		$meta = $this->checkHookToken($token);
-		if ($meta === false) {
+		if (!is_array($meta) || !isset($meta['cred'])) {
 			$this->apilog('dnsapi hook: invalid or expired token');
 			return false;
 		}
-		$fulldomain = strtolower(trim($fulldomain));
-		$txtvalue = trim($txtvalue);
+
+		if (!is_scalar($fulldomain) || !is_scalar($txtvalue)) {
+			$this->apilog('dnsapi hook: bad arguments');
+			return false;
+		}
+
+		$fulldomain = strtolower(trim(strval($fulldomain)));
+		$txtvalue = trim(strval($txtvalue));
 		if (!preg_match('/^[a-z0-9\.\*\-_]+$/', $fulldomain) || !preg_match('/^[A-Za-z0-9._\-]+$/', $txtvalue)) {
 			$this->apilog('dnsapi hook: bad arguments');
 			return false;
@@ -1024,15 +1062,16 @@ class DnsapiApi extends API
 	public function testCredential($credId)
 	{
 		$row = $this->getCredential($credId);
-		if (!$row) {
+		if (!is_array($row) || !$row) {
 			return array('code' => 1, 'msg' => '凭据不存在');
 		}
-		$env = $this->credentialEnv($row['id']);
+		$provider = $this->credField($row, 'provider');
+		$env = $this->credentialEnv(intval($this->credField($row, 'id')));
 		if ($env === false) {
 			return array('code' => 1, 'msg' => '凭据不完整或解密失败，请重新保存');
 		}
-		$probe = $this->probe($row['provider'], $env, trim($row['domain']));
-		audit('acmessl', 'dnsTest', $row['provider'] . ':' . $row['name'], $probe['code'] == 0 ? 'success' : 'error', array('msg' => $probe['msg'], 'id' => intval($row['id'])));
+		$probe = $this->probe($provider, $env, trim($this->credField($row, 'domain')));
+		audit('acmessl', 'dnsTest', $provider . ':' . $this->credField($row, 'name'), $probe['code'] == 0 ? 'success' : 'error', array('msg' => $probe['msg'], 'id' => intval($this->credField($row, 'id'))));
 		return $probe;
 	}
 
@@ -1097,8 +1136,11 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => '凭据不可用');
 		}
 		$row = $this->getCredential($credId);
-		$hint = trim($row['domain']);
-		switch ($row['provider']) {
+		if (!is_array($row) || !$row) {
+			return array('code' => 1, 'msg' => '凭据不存在');
+		}
+		$hint = trim($this->credField($row, 'domain'));
+		switch ($this->credField($row, 'provider')) {
 		case 'aliyun':       return $this->ali_add_txt($env, $hint, $fulldomain, $txtvalue);
 		case 'dnspod':       return $this->dp_add_txt($env, $hint, $fulldomain, $txtvalue);
 		case 'baidu':        return $this->baidu_add_txt($env, $hint, $fulldomain, $txtvalue);
@@ -1121,8 +1163,11 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => '凭据不可用');
 		}
 		$row = $this->getCredential($credId);
-		$hint = trim($row['domain']);
-		switch ($row['provider']) {
+		if (!is_array($row) || !$row) {
+			return array('code' => 1, 'msg' => '凭据不存在');
+		}
+		$hint = trim($this->credField($row, 'domain'));
+		switch ($this->credField($row, 'provider')) {
 		case 'aliyun':       return $this->ali_rm_txt($env, $hint, $fulldomain, $txtvalue);
 		case 'dnspod':       return $this->dp_rm_txt($env, $hint, $fulldomain, $txtvalue);
 		case 'baidu':        return $this->baidu_rm_txt($env, $hint, $fulldomain, $txtvalue);
@@ -1149,12 +1194,17 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => '凭据不可用', 'rows' => array());
 		}
 		$row = $this->getCredential($credId);
-		$hint = $domainHint != '' ? $this->normalizeDomain($domainHint) : trim($row['domain']);
+		if (!is_array($row) || !$row) {
+			return array('code' => 1, 'msg' => '凭据不存在', 'rows' => array());
+		}
+		$domainHint = is_scalar($domainHint) ? strval($domainHint) : '';
+		$nameFilter = is_scalar($nameFilter) ? strval($nameFilter) : '';
+		$hint = $domainHint != '' ? $this->normalizeDomain($domainHint) : trim($this->credField($row, 'domain'));
 		$target = $hint != '' ? $hint : ($nameFilter != '' ? $this->rootDomainGuess($nameFilter) : '');
 		if ($target === '') {
 			return array('code' => 1, 'msg' => '请先填写域名', 'rows' => array());
 		}
-		switch ($row['provider']) {
+		switch ($this->credField($row, 'provider')) {
 		case 'aliyun':       return $this->ali_list($env, $target, $nameFilter);
 		case 'dnspod':       return $this->dp_list($env, $target, $nameFilter);
 		case 'baidu':        return $this->baidu_list($env, $target, $nameFilter);
@@ -1178,12 +1228,16 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => '凭据不可用');
 		}
 		$row = $this->getCredential($credId);
+		if (!is_array($row) || !$row) {
+			return array('code' => 1, 'msg' => '凭据不存在');
+		}
 		$zone = $this->normalizeDomain($zone);
-		$recordId = strval($recordId);
+		$recordId = is_scalar($recordId) ? strval($recordId) : '';
 		if ($zone === '' || $recordId === '') {
 			return array('code' => 1, 'msg' => '参数错误');
 		}
-		switch ($row['provider']) {
+		$provider = $this->credField($row, 'provider');
+		switch ($provider) {
 		case 'aliyun':
 			$r = $this->ali_api($env, 'DeleteDomainRecord', array('RecordId' => $recordId));
 			break;
@@ -1235,7 +1289,7 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => '未知平台');
 		}
 		if (isset($r['err'])) {
-			return array('code' => 1, 'msg' => $row['provider'] . '：' . $r['err']);
+			return array('code' => 1, 'msg' => $provider . '：' . $r['err']);
 		}
 		return array('code' => 0, 'msg' => '已删除');
 	}
