@@ -399,8 +399,10 @@ class PhpsetControl extends Control
 
 		$cache_file = $this->fpmExtCacheFile($container);
 		$probe = null;
-		if($cache_file !== '' && file_exists($cache_file) && (time() - filemtime($cache_file)) < 300){
-			$data = @json_decode(@file_get_contents($cache_file), true);
+		$cache_mtime = $cache_file !== '' ? @filemtime($cache_file) : false;
+		if($cache_file !== '' && $cache_mtime !== false && (time() - $cache_mtime) < 300){
+			$cache_raw = @file_get_contents($cache_file);
+			$data = is_string($cache_raw) ? @json_decode($cache_raw, true) : null;
 			if(is_array($data) && !empty($data['ok'])) $probe = $data;
 		}
 		if($probe === null){
@@ -636,9 +638,9 @@ class PhpsetControl extends Control
 			/* 与磁盘现状逐字比较：既补齐缺失的强制项，也在开关变更后收敛；
 			 * 内容一致时不写盘（幂等，不产生无谓 IO 与 mtime 抖动）。 */
 			if($final !== false && $final !== $cur){
-				$tmp = $ini_file.'.tmp.'.getmypid();
+				$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 				if(@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)){
-					@rename($tmp, $ini_file);
+					if(!@rename($tmp, $ini_file)) @unlink($tmp);
 				}else{
 					@unlink($tmp);
 				}
@@ -704,9 +706,9 @@ class PhpsetControl extends Control
 		 * 避免隔离随配置一起被清除。doc_root 异常时跳过（保持原行为）。 */
 		$final = $this->iniWithBasedir($vhost, '');
 		if($final !== false){
-			$tmp = $ini_file.'.tmp.'.getmypid();
+			$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 			if(@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)){
-				@rename($tmp, $ini_file);
+				if(!@rename($tmp, $ini_file)) @unlink($tmp);
 			}else{
 				@unlink($tmp);
 			}
@@ -815,7 +817,7 @@ class PhpsetControl extends Control
 
 		if($save){
 			// 临时文件 + rename 原子替换：避免写入中断留下半截 ini 导致该站点 PHP 启动失败。
-			$tmp = $ini_file.'.tmp.'.getmypid();
+			$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 			/* NP-05：写入前剥离旧 open_basedir 并追加面板强制行（doc_root:/tmp）。
 			 * doc_root 异常时 iniWithBasedir 返回 false，退化为原数据不强制。 */
 			$final = $this->iniWithBasedir($vhost, $ini_data);
@@ -830,7 +832,7 @@ class PhpsetControl extends Control
 			 * 改为写入仅含强制 open_basedir 的默认 ini；doc_root 异常才退化为删除。 */
 			$final = $this->iniWithBasedir($vhost, '');
 			if($final !== false){
-				$tmp = $ini_file.'.tmp.'.getmypid();
+				$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 				if(@file_put_contents($tmp, $final, LOCK_EX) !== strlen($final) || !@rename($tmp, $ini_file)){
 					@unlink($tmp);
 					exit('保存失败，请重试');
@@ -888,9 +890,9 @@ class PhpsetControl extends Control
 		/* NP-05：per-site ini 删除后重建仅含强制 open_basedir 的默认文件。 */
 		$final = $this->iniWithBasedir($vhost, '');
 		if($final !== false){
-			$tmp = $ini_file.'.tmp.'.getmypid();
+			$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 			if(@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)){
-				@rename($tmp, $ini_file);
+				if(!@rename($tmp, $ini_file)) @unlink($tmp);
 			}else{
 				@unlink($tmp);
 			}

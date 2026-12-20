@@ -1727,6 +1727,31 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('代理凭据头与 mTLS 客户端证书/云身份补充伪造头全部被拒绝', $round128Ok);
+	$round129Poison = array(
+		'secpreset_poison_xauthreqtoken_v1' => 'X-Auth-Request-Access-Token',
+		'secpreset_poison_xauthreqidtoken_v1' => 'X-Auth-Request-Id-Token',
+		'secpreset_poison_xfwdtoken_v1' => 'X-Forwarded-Access-Token',
+		'secpreset_poison_xfwdidtoken_v1' => 'X-Forwarded-Id-Token',
+		'secpreset_poison_xsslclientserial_v1' => 'X-SSL-Client-Serial',
+		'secpreset_poison_xsslclientidn_v1' => 'X-SSL-Client-I-DN',
+		'secpreset_poison_xfwdcertchain_v1' => 'X-Forwarded-Client-Cert-Chain',
+		'secpreset_poison_xorigemail_v1' => 'X-Original-Email',
+		'secpreset_poison_xremoteemail_v1' => 'X-Remote-Email',
+	);
+	$round129Ok = true;
+	foreach ($round129Poison as $chainName => $headerName) {
+		if (!isset($chains[$chainName])
+			|| $chains[$chainName]['table'] !== '!sec_preset_deny'
+			|| $chains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($chains[$chainName]['models']['acl_header'])
+			|| $chains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($chains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($chains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $chains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round129Ok = false;
+		}
+	}
+	preset_check('访问令牌与 mTLS 补充/邮箱身份伪造头全部被拒绝', $round129Ok);
 
 	preset_check('漏洞利用规则拦截 PHP-CGI 查询串参数注入且不误伤普通参数',
 		$exploitRe !== ''

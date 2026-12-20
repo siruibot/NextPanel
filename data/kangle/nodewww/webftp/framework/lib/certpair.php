@@ -45,6 +45,11 @@ function ep_replace_cert_pair($crt_target, $key_target, $certificate, $certifica
 	$crt_tmp = $crt_target . '.tmp' . $suffix;
 	$key_tmp = $key_target . '.tmp' . $suffix;
 
+	/* 站点目录对站点用户可写：随机临时名也可能被预置为符号链接，写入前拒绝。 */
+	if (is_link($crt_tmp) || is_link($key_tmp)) {
+		return 'write_crt';
+	}
+
 	// 磁盘满时 file_put_contents 返回已写字节数而非 false，必须比对长度。
 	$written = @file_put_contents($crt_tmp, $certificate);
 

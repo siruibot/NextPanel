@@ -186,6 +186,30 @@
 
 ### Changed
 
+- 安全预设补充访问令牌/mTLS 补充身份头拦截，缓存与 php.ini 原子写可靠性加固：
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    Web/CDN 污染头拦截新增 `X-Auth-Request-Access-Token`、`X-Auth-Request-Id-Token`、
+    `X-Forwarded-Access-Token`、`X-Forwarded-Id-Token`（访问令牌伪造）、
+    `X-SSL-Client-Serial`、`X-SSL-Client-I-DN`、`X-Forwarded-Client-Cert-Chain`
+    （mTLS 补充头）、`X-Original-Email`、`X-Remote-Email`（邮箱身份伪造），CDN 继续聚合到
+    `xorig` 特性；[add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html) 文案同步。
+  - [assetver.php](data/kangle/nodewww/webftp/framework/lib/assetver.php)：静态资源版本缓存改用
+    随机临时名 + `LOCK_EX` + `0600` 权限原子替换，rename 失败清理临时文件；
+    [phpset.ctl.php](data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php)：5 处站点 php.ini
+    临时写入全部随机化并补齐 rename 失败清理，FPM 扩展缓存读取对 `filemtime` 竞态与
+    `file_get_contents` 失败降级；[php.php](data/kangle/nodewww/webftp/modules/php/php.php)：
+    版本探测缓存同样补 mtime/读取守卫与 `LOCK_EX`；
+    [certpair.php](data/kangle/nodewww/webftp/framework/lib/certpair.php)：写入证书/私钥临时文件前
+    拒绝符号链接，防止可写站点目录预置链接替换目标。
+  - 测试：新增 [round129_temp_cache_test.php](tests/php/round129_temp_cache_test.php)（8 PASS）；
+    [security_preset_test.php](tests/php/security_preset_test.php) 293 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 205 PASS；
+    [kangle-test.sh](tests/kangle-test.sh) 扩展第 129 轮断言（1743 PASS）。
+  - 回归：`make php-test` 120 个单测文件全部通过、`kangle-test.sh` 1743 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 152 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 安全预设补充 mTLS/代理凭据伪造头拦截、补丁同步归档校验与 PHP 可靠性守卫：
   - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
     [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：

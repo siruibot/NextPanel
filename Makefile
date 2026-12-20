@@ -231,6 +231,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/preset_phpcgi_proxy_reliability_test.php && \
 		php tests/php/security_auto_patch_test.php && \
 		php tests/php/mtls_reliability_r128_test.php && \
+		php tests/php/round129_temp_cache_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
 		else php tests/php/process_test.php; fi; \
 	else echo "php 未安装，已跳过 php-test"; fi

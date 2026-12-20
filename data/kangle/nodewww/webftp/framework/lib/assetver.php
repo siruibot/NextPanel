@@ -103,13 +103,18 @@ function ep_asset_version_cached($cache_file, array $dirs, array $files = array(
 		$payload = @json_encode(array('ver' => $ver, 'ts' => time(), 'tag' => $tag));
 
 		if ($payload !== false) {
-			$tmp = $cache_file . '.tmp.' . getmypid();
+			$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+			$tmp = $cache_file . '.tmp.' . getmypid() . '.' . $rand;
 
-			if (@file_put_contents($tmp, $payload) === strlen($payload)) {
-				@rename($tmp, $cache_file);
+			if (@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)) {
+				@chmod($tmp, 0600);
+				if (!@rename($tmp, $cache_file)) {
+					@unlink($tmp);
+				}
 			}
-
-			@unlink($tmp);
+			else {
+				@unlink($tmp);
+			}
 		}
 	}
 

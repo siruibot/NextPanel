@@ -563,6 +563,31 @@ ext_check('CDN 边缘额外拒绝 X-Original-URI 重写污染头且聚合到已�
 		}
 	}
 	ext_check('CDN 边缘拦截 Proxy-Authorization 与 mTLS/云身份补充伪造头', $round128CdnOk);
+	$round129Cdn = array(
+		'secpreset_cdn_poison_xauthreqtoken_v1' => 'X-Auth-Request-Access-Token',
+		'secpreset_cdn_poison_xauthreqidtoken_v1' => 'X-Auth-Request-Id-Token',
+		'secpreset_cdn_poison_xfwdtoken_v1' => 'X-Forwarded-Access-Token',
+		'secpreset_cdn_poison_xfwdidtoken_v1' => 'X-Forwarded-Id-Token',
+		'secpreset_cdn_poison_xsslclientserial_v1' => 'X-SSL-Client-Serial',
+		'secpreset_cdn_poison_xsslclientidn_v1' => 'X-SSL-Client-I-DN',
+		'secpreset_cdn_poison_xfwdcertchain_v1' => 'X-Forwarded-Client-Cert-Chain',
+		'secpreset_cdn_poison_xorigemail_v1' => 'X-Original-Email',
+		'secpreset_cdn_poison_xremoteemail_v1' => 'X-Remote-Email',
+	);
+	$round129CdnOk = true;
+	foreach ($round129Cdn as $chainName => $headerName) {
+		if (!isset($edgeChains[$chainName])
+			|| $edgeChains[$chainName]['table'] !== '!sec_cdn_edge'
+			|| $edgeChains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($edgeChains[$chainName]['models']['acl_header'])
+			|| $edgeChains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($edgeChains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($edgeChains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $edgeChains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round129CdnOk = false;
+		}
+	}
+	ext_check('CDN 边缘拦截访问令牌/mTLS 补充/邮箱身份伪造头', $round129CdnOk);
 
 ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有特性',
 	isset($edgeChains['secpreset_cdn_poison_xproto_v1'])

@@ -115,6 +115,15 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XAUTHREQPREF = 'secpreset_cdn_poison_xauthreqpref_v1';
 	const CHAIN_POISON_XREMOTEGROUPS = 'secpreset_cdn_poison_xremotegroups_v1';
 	const CHAIN_POISON_XAUTHREQROLES = 'secpreset_cdn_poison_xauthreqroles_v1';
+	const CHAIN_POISON_XAUTHREQTOKEN = 'secpreset_cdn_poison_xauthreqtoken_v1';
+	const CHAIN_POISON_XAUTHREQIDTOKEN = 'secpreset_cdn_poison_xauthreqidtoken_v1';
+	const CHAIN_POISON_XFWDTOKEN = 'secpreset_cdn_poison_xfwdtoken_v1';
+	const CHAIN_POISON_XFWDIDTOKEN = 'secpreset_cdn_poison_xfwdidtoken_v1';
+	const CHAIN_POISON_XSSLCLIENTSERIAL = 'secpreset_cdn_poison_xsslclientserial_v1';
+	const CHAIN_POISON_XSSLCLIENTIDN = 'secpreset_cdn_poison_xsslclientidn_v1';
+	const CHAIN_POISON_XFWDCERTCHAIN = 'secpreset_cdn_poison_xfwdcertchain_v1';
+	const CHAIN_POISON_XORIGEMAIL = 'secpreset_cdn_poison_xorigemail_v1';
+	const CHAIN_POISON_XREMOTEEMAIL = 'secpreset_cdn_poison_xremoteemail_v1';
 
 	public function rulesFingerprint()
 	{
@@ -663,6 +672,15 @@ class CdnpresetAPI extends API
 			'xauthreqpref' => array('secpreset_cdn_poison_xauthreqpref_v1', 'X-Auth-Request-Preferred-Username', 'xorig'),
 			'xremotegroups' => array('secpreset_cdn_poison_xremotegroups_v1', 'X-Remote-Groups', 'xorig'),
 			'xauthreqroles' => array('secpreset_cdn_poison_xauthreqroles_v1', 'X-Auth-Request-Roles', 'xorig'),
+			'xauthreqtoken' => array('secpreset_cdn_poison_xauthreqtoken_v1', 'X-Auth-Request-Access-Token', 'xorig'),
+			'xauthreqidtoken' => array('secpreset_cdn_poison_xauthreqidtoken_v1', 'X-Auth-Request-Id-Token', 'xorig'),
+			'xfwdtoken' => array('secpreset_cdn_poison_xfwdtoken_v1', 'X-Forwarded-Access-Token', 'xorig'),
+			'xfwdidtoken' => array('secpreset_cdn_poison_xfwdidtoken_v1', 'X-Forwarded-Id-Token', 'xorig'),
+			'xsslclientserial' => array('secpreset_cdn_poison_xsslclientserial_v1', 'X-SSL-Client-Serial', 'xorig'),
+			'xsslclientidn' => array('secpreset_cdn_poison_xsslclientidn_v1', 'X-SSL-Client-I-DN', 'xorig'),
+			'xfwdcertchain' => array('secpreset_cdn_poison_xfwdcertchain_v1', 'X-Forwarded-Client-Cert-Chain', 'xorig'),
+			'xorigemail' => array('secpreset_cdn_poison_xorigemail_v1', 'X-Original-Email', 'xorig'),
+			'xremoteemail' => array('secpreset_cdn_poison_xremoteemail_v1', 'X-Remote-Email', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

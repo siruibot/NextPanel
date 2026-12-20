@@ -149,8 +149,10 @@ function php_get_version()
 		}
 	}
 	$cache_ttl = 300;
-	if ($cache_file !== '' && file_exists($cache_file) && (time() - filemtime($cache_file)) < $cache_ttl) {
-		$data = @json_decode(@file_get_contents($cache_file), true);
+	$cache_mtime = $cache_file !== '' ? @filemtime($cache_file) : false;
+	if ($cache_file !== '' && $cache_mtime !== false && (time() - $cache_mtime) < $cache_ttl) {
+		$cache_raw = @file_get_contents($cache_file);
+		$data = is_string($cache_raw) ? @json_decode($cache_raw, true) : null;
 		if (is_array($data)) {
 			$cached = $data;
 			return $data;
@@ -207,7 +209,7 @@ function php_get_version()
 		if ($payload !== false) {
 			$tmp = $cache_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
 
-			if (@file_put_contents($tmp, $payload) === strlen($payload)) {
+			if (@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)) {
 				@chmod($tmp, 0600);
 				@rename($tmp, $cache_file);
 			}

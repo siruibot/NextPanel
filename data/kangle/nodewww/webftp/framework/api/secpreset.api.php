@@ -121,6 +121,15 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XAUTHREQPREF = 'secpreset_poison_xauthreqpref_v1';
 	const CHAIN_POISON_XREMOTEGROUPS = 'secpreset_poison_xremotegroups_v1';
 	const CHAIN_POISON_XAUTHREQROLES = 'secpreset_poison_xauthreqroles_v1';
+	const CHAIN_POISON_XAUTHREQTOKEN = 'secpreset_poison_xauthreqtoken_v1';
+	const CHAIN_POISON_XAUTHREQIDTOKEN = 'secpreset_poison_xauthreqidtoken_v1';
+	const CHAIN_POISON_XFWDTOKEN = 'secpreset_poison_xfwdtoken_v1';
+	const CHAIN_POISON_XFWDIDTOKEN = 'secpreset_poison_xfwdidtoken_v1';
+	const CHAIN_POISON_XSSLCLIENTSERIAL = 'secpreset_poison_xsslclientserial_v1';
+	const CHAIN_POISON_XSSLCLIENTIDN = 'secpreset_poison_xsslclientidn_v1';
+	const CHAIN_POISON_XFWDCERTCHAIN = 'secpreset_poison_xfwdcertchain_v1';
+	const CHAIN_POISON_XORIGEMAIL = 'secpreset_poison_xorigemail_v1';
+	const CHAIN_POISON_XREMOTEEMAIL = 'secpreset_poison_xremoteemail_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2099,6 +2108,15 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XAUTHREQPREF => 'X-Auth-Request-Preferred-Username',
 			self::CHAIN_POISON_XREMOTEGROUPS => 'X-Remote-Groups',
 			self::CHAIN_POISON_XAUTHREQROLES => 'X-Auth-Request-Roles',
+			self::CHAIN_POISON_XAUTHREQTOKEN => 'X-Auth-Request-Access-Token',
+			self::CHAIN_POISON_XAUTHREQIDTOKEN => 'X-Auth-Request-Id-Token',
+			self::CHAIN_POISON_XFWDTOKEN => 'X-Forwarded-Access-Token',
+			self::CHAIN_POISON_XFWDIDTOKEN => 'X-Forwarded-Id-Token',
+			self::CHAIN_POISON_XSSLCLIENTSERIAL => 'X-SSL-Client-Serial',
+			self::CHAIN_POISON_XSSLCLIENTIDN => 'X-SSL-Client-I-DN',
+			self::CHAIN_POISON_XFWDCERTCHAIN => 'X-Forwarded-Client-Cert-Chain',
+			self::CHAIN_POISON_XORIGEMAIL => 'X-Original-Email',
+			self::CHAIN_POISON_XREMOTEEMAIL => 'X-Remote-Email',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

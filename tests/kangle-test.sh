@@ -13960,6 +13960,44 @@ grep -Fq 'php tests/php/mtls_reliability_r128_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 mtls_reliability_r128_test 与含链接归档拒绝夹具已接线" \
   || bad "本轮新增测试未注册"
 
+# ── 第 129 轮：访问令牌/mTLS 补充头预设与临时缓存原子写可靠性 ──
+R129_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R129_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R129_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq "=> 'X-Auth-Request-Access-Token'" "$R129_SEC" \
+  && grep -Fq "=> 'X-Auth-Request-Id-Token'" "$R129_SEC" \
+  && grep -Fq "=> 'X-Forwarded-Access-Token'" "$R129_SEC" \
+  && grep -Fq "=> 'X-Forwarded-Id-Token'" "$R129_SEC" \
+  && grep -Fq "=> 'X-SSL-Client-Serial'" "$R129_SEC" \
+  && grep -Fq "=> 'X-SSL-Client-I-DN'" "$R129_SEC" \
+  && grep -Fq "=> 'X-Forwarded-Client-Cert-Chain'" "$R129_SEC" \
+  && grep -Fq "=> 'X-Original-Email'" "$R129_SEC" \
+  && grep -Fq "=> 'X-Remote-Email'" "$R129_SEC" \
+  && grep -Fq "'secpreset_cdn_poison_xauthreqtoken_v1', 'X-Auth-Request-Access-Token', 'xorig'" "$R129_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_xfwdtoken_v1', 'X-Forwarded-Access-Token', 'xorig'" "$R129_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_xfwdcertchain_v1', 'X-Forwarded-Client-Cert-Chain', 'xorig'" "$R129_CDNP" \
+  && grep -Fq '访问令牌伪造头拦截' "$R129_TPL" \
+  && grep -Fq 'X-Original-Email/X-Remote-Email 邮箱身份伪造头拦截' "$R129_TPL" \
+  && ok "Web/CDN 预设新增访问令牌/mTLS 补充/邮箱身份伪造头拦截并同步文案" \
+  || bad "安全预设缺少访问令牌/mTLS 补充/邮箱身份伪造头或文案未同步"
+grep -Fq "function_exists('random_int') ? random_int(1000, 999999)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
+  && grep -Fq '@file_put_contents($tmp, $payload, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
+  && grep -Fq '@chmod($tmp, 0600)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
+  && grep -Fq "getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999))" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq 'if(!@rename($tmp, $ini_file)) @unlink($tmp);' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && ok "资源缓存与站点 php.ini 临时写入随机化并补全失败清理" \
+  || bad "资源缓存/站点 php.ini 临时写入仍可并发覆盖或残留"
+grep -Fq "\$cache_mtime = \$cache_file !== '' ? @filemtime(\$cache_file) : false;" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq "\$cache_mtime = \$cache_file !== '' ? @filemtime(\$cache_file) : false;" "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq '@file_put_contents($tmp, $payload, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq 'if (is_link($crt_tmp) || is_link($key_tmp))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && ok "PHP 版本/扩展缓存 mtime 竞态守卫、LOCK_EX 与证书临时路径软链拒绝已接线" \
+  || bad "第129轮 PHP 缓存/证书临时路径守卫缺失"
+grep -Fq 'php tests/php/round129_temp_cache_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP round129_temp_cache_test: PASS=' "$ROOT/tests/php/round129_temp_cache_test.php" \
+  && ok "本轮新增 round129_temp_cache_test 已注册到 Makefile" \
+  || bad "本轮新增测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
