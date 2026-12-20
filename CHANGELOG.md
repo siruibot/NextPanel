@@ -186,6 +186,30 @@
 
 ### Changed
 
+- API nonce/DNS 建库只读预检与异常调试响应头剥离：
+  - [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)：`ep_api_nonce_db_consume()`
+    先用只读 `sqlite_master` 查询确认 `ep_api_nonce` 表存在，存在时零 DDL 直接执行幂等
+    nonce 插入与过期清理，仅在缺表时回退 `CREATE TABLE IF NOT EXISTS`，避免每个 API
+    请求都在 PHP-FPM 每请求静态复位后重复拿 SQLite schema 写锁，降低并发登录/API 争用。
+  - [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php)：`createDnsDb()`
+    先只读查询 `sqlite_master` 确认 `domains`/`records`/`servers`/`slaves`/`views` 与
+    `idx_records_domain_view`/`idx_domains_server` 7 个对象齐全即跳过全部建表建索引 DDL；
+    缺失或异常时回退原有幂等 `foreach ($sqls as $sql)` 创建语句，保留后续 DB 文件权限收紧。
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    Web/CDN 响应加固链新增剥离 `X-Exception`、`X-Exception-Message`、`X-Stacktrace`、
+    `X-Stack-Trace`、`X-Debug`、`X-Debug-Message`，防止后端异常/堆栈/调试信息经边缘泄漏。
+  - [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)：后台安全页
+    文案同步说明异常/调试响应头剥离能力。
+  - 测试：新增 [nonce_dns_lowload_guard_test.php](tests/php/nonce_dns_lowload_guard_test.php)
+    （6 PASS），更新 [security_deep_hardening_test.php](tests/php/security_deep_hardening_test.php)
+    （13 PASS）、[security_preset_test.php](tests/php/security_preset_test.php)（289 PASS）、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php)（201 PASS）；
+    已注册 [Makefile](Makefile) 并扩展 [kangle-test.sh](tests/kangle-test.sh) 第 125 轮断言。
+  - 回归：`make php-test` 116 个单测文件全部通过、`kangle-test.sh` 1726 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
+
 - 健康探测/证书任务建表只读预检、错误页脏行归一与安全预设来源/权限加固：
   - [healthnode.dao.php](data/kangle/nodewww/webftp/framework/dao/healthnode.dao.php)、
     [certtask.dao.php](data/kangle/nodewww/webftp/framework/dao/certtask.dao.php)：

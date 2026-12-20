@@ -130,6 +130,9 @@ t121_check('Web/CDN 响应加固新增 CORP、CSP object-src 与代理指纹剥�
 	&& strpos($sec_src, "'X-Backend'") !== false
 	&& strpos($sec_src, "'X-SourceFiles'") !== false
 	&& strpos($sec_src, "'Server-Timing'") !== false
+	&& strpos($sec_src, "'X-Exception'") !== false
+	&& strpos($sec_src, "'X-Stacktrace'") !== false
+	&& strpos($sec_src, "'X-Debug'") !== false
 	&& strpos($sec_src, 'serial=(), bluetooth=(), nfc=()') !== false
 	&& strpos($cdn_src, "'mark_add_header#corp'") !== false
 	&& strpos($cdn_src, "'Cross-Origin-Resource-Policy'") !== false
@@ -141,6 +144,9 @@ t121_check('Web/CDN 响应加固新增 CORP、CSP object-src 与代理指纹剥�
 	&& strpos($cdn_src, "'X-Backend'") !== false
 	&& strpos($cdn_src, "'X-SourceFiles'") !== false
 	&& strpos($cdn_src, "'Server-Timing'") !== false
+	&& strpos($cdn_src, "'X-Exception'") !== false
+	&& strpos($cdn_src, "'X-Stacktrace'") !== false
+	&& strpos($cdn_src, "'X-Debug'") !== false
 	&& strpos($cdn_src, 'serial=(), bluetooth=(), nfc=()') !== false
 	&& strpos($cdn_src, "'X-Application-Context'") !== false);
 
@@ -194,7 +200,10 @@ t121_check('安全页文案说明认证伪造头/CORP/CSP object-src/私钥暴�
 	&& strpos($tpl, 'X-Original-Forwarded-For') !== false
 	&& strpos($tpl, 'Server-Timing') !== false
 	&& strpos($tpl, 'identity-credentials-get=()') !== false
-	&& strpos($tpl, 'otp-credentials=()') !== false);
+	&& strpos($tpl, 'otp-credentials=()') !== false
+	&& strpos($tpl, 'X-Exception') !== false
+	&& strpos($tpl, 'X-Stacktrace') !== false
+	&& strpos($tpl, 'X-Debug') !== false);
 t121_check('安全页文案说明 BIND auth-nxdomain/dnssec-validation 防投毒',
 	strpos($tpl, 'auth-nxdomain no') !== false
 	&& strpos($tpl, 'dnssec-validation no') !== false);

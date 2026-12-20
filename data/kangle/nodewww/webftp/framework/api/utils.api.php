@@ -29,7 +29,28 @@ class UtilsAPI extends API
 		$sqls[] = 'CREATE INDEX IF NOT EXISTS [idx_records_domain_view] ON [records] ([domain] ASC, [view] ASC)';
 		$sqls[] = 'CREATE INDEX IF NOT EXISTS [idx_domains_server] ON [domains] ([server] ASC)';
 
-		foreach ($sqls as $sql) {
+		/* 低负载/高并发：登录/初始化每次都会调用本函数；先用一条只读 sqlite_master
+		 * 查询确认 5 表 2 索引齐全，齐全直接跳过 7 条 DDL，避免并发登录/初始化时
+		 * 反复拿 SQLite schema 写锁。 */
+		$schema_ready = false;
+
+		try {
+			$st = $pdo->prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND name IN ('domains', 'records', 'servers', 'slaves', 'views', 'idx_records_domain_view', 'idx_domains_server')");
+
+			if ($st !== false && $st->execute() !== false) {
+				$found = $st->fetchAll(PDO::FETCH_COLUMN);
+				$schema_ready = is_array($found) && count(array_unique($found)) === 7;
+			}
+		}
+		catch (Exception $e) {
+			$schema_ready = false;
+		}
+		catch (Throwable $e) {
+			$schema_ready = false;
+		}
+
+		if (!$schema_ready) {
+			foreach ($sqls as $sql) {
 			/* exec() 失败时必须中止并回报：损坏/只读的 dns.db 在 PHP 8 默认
 			 * ERRMODE_EXCEPTION 下会抛 PDOException，未捕获会击穿登录/升级流程；
 			 * 若连接被设为 SILENT，exec() 则返回 false，原实现仍返回 true，
@@ -46,6 +67,7 @@ class UtilsAPI extends API
 				$info = $pdo->errorInfo();
 				setLastError('创建 DNS 数据库失败：' . (isset($info[2]) ? $info[2] : '未知错误'));
 				return false;
+			}
 			}
 		}
 

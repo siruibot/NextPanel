@@ -2947,6 +2947,12 @@ class SecpresetAPI extends API
 			'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
 			'mark_remove_header#sourcefiles' => array('attr' => 'X-SourceFiles', 'val' => '.*'),
 			'mark_remove_header#servertiming' => array('attr' => 'Server-Timing', 'val' => '.*'),
+			'mark_remove_header#xexception' => array('attr' => 'X-Exception', 'val' => '.*'),
+			'mark_remove_header#xexceptionmsg' => array('attr' => 'X-Exception-Message', 'val' => '.*'),
+			'mark_remove_header#xstacktrace' => array('attr' => 'X-Stacktrace', 'val' => '.*'),
+			'mark_remove_header#xstacktrace2' => array('attr' => 'X-Stack-Trace', 'val' => '.*'),
+			'mark_remove_header#xdebug' => array('attr' => 'X-Debug', 'val' => '.*'),
+			'mark_remove_header#xdebugmsg' => array('attr' => 'X-Debug-Message', 'val' => '.*'),
 		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {

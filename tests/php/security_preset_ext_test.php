@@ -2097,6 +2097,12 @@ ext_check('CDN 全局响应链新增 CORP/CSP object-src 与代理指纹剥离',
 	&& $edgeHardChain['models']['mark_remove_header#backend']['attr'] === 'X-Backend'
 	&& $edgeHardChain['models']['mark_remove_header#sourcefiles']['attr'] === 'X-SourceFiles'
 	&& $edgeHardChain['models']['mark_remove_header#servertiming']['attr'] === 'Server-Timing'
+	&& $edgeHardChain['models']['mark_remove_header#xexception']['attr'] === 'X-Exception'
+	&& $edgeHardChain['models']['mark_remove_header#xexceptionmsg']['attr'] === 'X-Exception-Message'
+	&& $edgeHardChain['models']['mark_remove_header#xstacktrace']['attr'] === 'X-Stacktrace'
+	&& $edgeHardChain['models']['mark_remove_header#xstacktrace2']['attr'] === 'X-Stack-Trace'
+	&& $edgeHardChain['models']['mark_remove_header#xdebug']['attr'] === 'X-Debug'
+	&& $edgeHardChain['models']['mark_remove_header#xdebugmsg']['attr'] === 'X-Debug-Message'
 	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'serial=()') !== false
 	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'bluetooth=()') !== false
 	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'identity-credentials-get=()') !== false

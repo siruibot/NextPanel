@@ -1993,17 +1993,35 @@ function ep_api_nonce_db_consume($nonce, $ttl)
 		// 建表失败（只读库 / 无 DDL 权限）时回退到本地缓存，
 		// 不因为「防重放基础设施不可用」而拒绝所有合法 API 请求。
 		if (!$table_ready) {
-			$ok = true;
+			/* 低负载/高并发：PHP-FPM 每请求静态复位，旧实现每个签名 API 请求都会
+			 * 执行一次 CREATE TABLE IF NOT EXISTS（DDL/schema 写锁）。先只读查
+			 * sqlite_master，表已存在直接复用，仅缺失时才建表。 */
+			$exists = false;
 
 			try {
-				$ok = $db->exec('CREATE TABLE IF NOT EXISTS ep_api_nonce (nonce_hash CHAR(64) NOT NULL PRIMARY KEY, created_at BIGINT NOT NULL)');
+				$st = $db->prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ep_api_nonce'");
+
+				if ($st !== false && $st->execute() !== false) {
+					$exists = ($st->fetchColumn() === 'ep_api_nonce');
+				}
 			}
 			catch (PDOException $e) {
-				$ok = false;
+				$exists = false;
 			}
 
-			if ($ok === false) {
-				return null;
+			if (!$exists) {
+				$ok = true;
+
+				try {
+					$ok = $db->exec('CREATE TABLE IF NOT EXISTS ep_api_nonce (nonce_hash CHAR(64) NOT NULL PRIMARY KEY, created_at BIGINT NOT NULL)');
+				}
+				catch (PDOException $e) {
+					$ok = false;
+				}
+
+				if ($ok === false) {
+					return null;
+				}
 			}
 
 			$table_ready = true;

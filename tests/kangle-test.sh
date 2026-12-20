@@ -13774,6 +13774,41 @@ grep -Fq 'php tests/php/health_certtask_lowload_guard_test.php' "$ROOT/Makefile"
   && ok "本轮新增 health_certtask_lowload_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 125 轮：API nonce/DNS 建库只读预检与安全预设异常调试头剥离 ──
+R125_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+R125_UT="$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"
+R125_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R125_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R125_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq "sqlite_master WHERE type = 'table' AND name = 'ep_api_nonce'" "$R125_RT" \
+  && grep -Fq 'if (!$exists)' "$R125_RT" \
+  && grep -Fq 'CREATE TABLE IF NOT EXISTS ep_api_nonce' "$R125_RT" \
+  && grep -Fq "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')" "$R125_UT" \
+  && grep -Fq 'if (!$schema_ready)' "$R125_UT" \
+  && grep -Fq "count(array_unique(\$found)) === 7" "$R125_UT" \
+  && grep -Fq "idx_records_domain_view', 'idx_domains_server'" "$R125_UT" \
+  && ok "API nonce 表与 DNS 建库均先只读 sqlite_master 预检，齐全时跳过 DDL" \
+  || bad "API nonce/DNS 建库仍每请求执行 DDL 或缺少预检"
+grep -Fq "'X-Exception'" "$R125_SEC" \
+  && grep -Fq "'X-Exception-Message'" "$R125_SEC" \
+  && grep -Fq "'X-Stacktrace'" "$R125_SEC" \
+  && grep -Fq "'X-Stack-Trace'" "$R125_SEC" \
+  && grep -Fq "'X-Debug'" "$R125_SEC" \
+  && grep -Fq "'X-Debug-Message'" "$R125_SEC" \
+  && grep -Fq "'X-Exception'" "$R125_CDNP" \
+  && grep -Fq "'X-Exception-Message'" "$R125_CDNP" \
+  && grep -Fq "'X-Stacktrace'" "$R125_CDNP" \
+  && grep -Fq "'X-Stack-Trace'" "$R125_CDNP" \
+  && grep -Fq "'X-Debug'" "$R125_CDNP" \
+  && grep -Fq "'X-Debug-Message'" "$R125_CDNP" \
+  && grep -Fq 'X-Exception/X-Stacktrace/X-Debug' "$R125_TPL" \
+  && ok "Web/CDN 响应加固剥离异常堆栈/调试头并同步安全页文案" \
+  || bad "安全预设缺少异常堆栈/调试头剥离或文案未同步"
+grep -Fq 'php tests/php/nonce_dns_lowload_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP nonce_dns_lowload_guard_test: PASS=' "$ROOT/tests/php/nonce_dns_lowload_guard_test.php" \
+  && ok "本轮新增 nonce_dns_lowload_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

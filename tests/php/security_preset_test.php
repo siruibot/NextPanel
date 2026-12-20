@@ -2799,6 +2799,12 @@ preset_check('响应加固新增 CORP/CSP object-src 与代理指纹剥离',
 	&& $hardChain['models']['mark_remove_header#backend']['attr'] === 'X-Backend'
 	&& $hardChain['models']['mark_remove_header#sourcefiles']['attr'] === 'X-SourceFiles'
 	&& $hardChain['models']['mark_remove_header#servertiming']['attr'] === 'Server-Timing'
+	&& $hardChain['models']['mark_remove_header#xexception']['attr'] === 'X-Exception'
+	&& $hardChain['models']['mark_remove_header#xexceptionmsg']['attr'] === 'X-Exception-Message'
+	&& $hardChain['models']['mark_remove_header#xstacktrace']['attr'] === 'X-Stacktrace'
+	&& $hardChain['models']['mark_remove_header#xstacktrace2']['attr'] === 'X-Stack-Trace'
+	&& $hardChain['models']['mark_remove_header#xdebug']['attr'] === 'X-Debug'
+	&& $hardChain['models']['mark_remove_header#xdebugmsg']['attr'] === 'X-Debug-Message'
 	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'serial=()') !== false
 	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'bluetooth=()') !== false
 	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'identity-credentials-get=()') !== false
