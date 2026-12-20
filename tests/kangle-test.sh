@@ -13537,6 +13537,31 @@ grep -Fq 'php tests/php/vhost_cron_setting_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 vhost_cron_setting_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 119 轮：通知脏渠道/数组配置守卫与 ensureTable 只读预检 ──
+R119_NA="$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php"
+R119_ND="$ROOT/data/kangle/nodewww/webftp/framework/dao/notifychannel.dao.php"
+grep -Fq 'if (!is_scalar($type)) {' "$R119_NA" \
+  && grep -Fq 'if (!is_array($channel)) {' "$R119_NA" \
+  && grep -Fq "渠道数据异常" "$R119_NA" \
+  && grep -Fq 'if (!is_array($one) || !$one) {' "$R119_NA" \
+  && grep -Fq "\$raw = (isset(\$channel['config']) && is_scalar(\$channel['config'])) ? strval(\$channel['config']) : '';" "$R119_NA" \
+  && grep -Fq "if (!is_scalar(\$type)) {" "$R119_NA" \
+  && grep -Fq 'if (!is_array($row)) {' "$R119_NA" \
+  && ok "通知 API 对非标量类型/脏渠道行/数组配置安全降级，保留 headers 数组契约" \
+  || bad "通知 API 仍对脏渠道行或数组配置 strval 告警/致命调用"
+grep -Fq "SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN" "$R119_ND" \
+  && grep -Fq 'count(array_unique($found)) === count($wanted)' "$R119_ND" \
+  && grep -Fq 'if (!is_array($arr)) {' "$R119_ND" \
+  && grep -Fq "is_scalar(\$arr['createtime'])" "$R119_ND" \
+  && grep -Fq 'is_scalar($error) ? strval($error)' "$R119_ND" \
+  && grep -Fq "if (!is_array(\$result) || !isset(\$result['c'])) {" "$R119_ND" \
+  && ok "通知渠道表建表前先只读预检省 DDL，DAO 脏入参与错误文本安全归一" \
+  || bad "通知渠道仍每请求执行 DDL 或 DAO 对脏入参告警"
+grep -Fq 'php tests/php/notify_dirty_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP notify_dirty_guard_test: PASS=' "$ROOT/tests/php/notify_dirty_guard_test.php" \
+  && ok "本轮新增 notify_dirty_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

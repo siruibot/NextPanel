@@ -186,6 +186,28 @@
 
 ### Changed
 
+- 全仓深度审计：通知系统脏渠道行/数组配置守卫与渠道表建表低负载：
+  - [notify.api.php](data/kangle/nodewww/webftp/framework/api/notify.api.php)：
+    `send()` 对非数组 `opts` 安全归一；`pickChannels()` 拒绝非数组渠道行、标量读取
+    `channel_id`/`enabled` 并过滤脏行；`sendChannel()` 对非数组渠道返回「渠道数据异常」，
+    `id`/`name`/`type`/`enabled` 按标量读取，`validate()` 返回结构异常时给出可读错误而非
+    下标告警；`testSend()` 对脏 `name`/`type`/`enabled` 与数组 `msg` 安全格式化；
+    `validate()` 拒绝非标量类型、将配置中的数组字段降级为空串（保留 `headers` 数组契约），
+    `secretKeys()`/`decodeConfig()`/`testHtml()`/`localName()` 同步补齐脏数据守卫。
+  - [notifychannel.dao.php](data/kangle/nodewww/webftp/framework/dao/notifychannel.dao.php)：
+    `ensureTable()` 先用一条 `sqlite_master` 只读查询确认表与 2 个索引齐全，齐全时跳过
+    3 条 `CREATE ... IF NOT EXISTS`，降低发通知高频路径的 DDL/锁开销；`add()`/
+    `updateChannel()` 拒绝非数组入参，`createtime`/`markResult()` 错误文本标量化，
+    `getCount()` 对查询失败/缺 `c` 列返回 0 不告警。
+  - 新增 [notify_dirty_guard_test.php](tests/php/notify_dirty_guard_test.php)（24 PASS）：
+    动态覆盖通知校验类型/数组配置与 headers 幂等保留、渠道选择/发送/测试脏行与数组字段、
+    `sendChannel` 非数组渠道、`ensureTable` 预检零 DDL、DAO 脏入参/错误文本/计数查询。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 119 轮 3 项静态断言。
+  - 回归：`make php-test` 110 个单测文件全部通过（新增 24 PASS）、
+    `kangle-test.sh` 1704 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
+
 - 全仓深度审计：建站/产品数组入参净化、计划任务脏行/路径守卫与后台首页缓存低负载：
   - [vhost.api.php](data/kangle/nodewww/webftp/framework/api/vhost.api.php)：
     `addVhost()` 入口拒绝非数组并将数组型字段（`name[]`/`passwd[]`/`gid[]` 等）统一降级

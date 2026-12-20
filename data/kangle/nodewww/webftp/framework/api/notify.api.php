@@ -56,6 +56,7 @@ class NotifyApi extends API
 
 		$title = is_scalar($title) ? trim(strval($title)) : '';
 		$text = is_scalar($text) ? strval($text) : '';
+		$opts = is_array($opts) ? $opts : array();
 
 		if ($title === '' && $text === '') {
 			$ret['error'] = 'empty message';
@@ -117,13 +118,16 @@ class NotifyApi extends API
 		$id = intval($id);
 		$channel = daocall('notifychannel', 'get', array($id));
 
-		if (!$channel) {
+		if (!is_array($channel) || !$channel) {
 			return $this->failResult($id, '', '', '渠道不存在（id=' . $id . '）');
 		}
 
+		$ch_name = (isset($channel['name']) && is_scalar($channel['name'])) ? strval($channel['name']) : '';
+		$ch_type = (isset($channel['type']) && is_scalar($channel['type'])) ? strval($channel['type']) : '';
+		$ch_enabled = (isset($channel['enabled']) && is_scalar($channel['enabled'])) ? intval($channel['enabled']) : 1;
 		$title = ep_brand() . ' 通知渠道测试';
 		$text = "这是一条来自 " . ep_brand_full() . " 管理后台的测试消息。\n"
-			. '渠道：' . $channel['name'] . '（' . $channel['type'] . "）\n"
+			. '渠道：' . $ch_name . '（' . $ch_type . "）\n"
 			. '时间：' . date('Y-m-d H:i:s') . "\n"
 			. '节点：' . $this->localName();
 
@@ -131,10 +135,11 @@ class NotifyApi extends API
 		// 常见用法是先把渠道存成停用、试通了再启用；若这里拒绝发送，就等于
 		// 强制「启用→测试→再停用」的来回切换。自动广播路径仍然看 enabled。
 		$one = $this->sendChannel($channel, $title, $text, $this->testHtml($channel, $text), true);
-		$one['msg'] = $one['success']
-			? '发送成功：' . $one['type'] . ' 渠道「' . $one['name'] . '」已接收'
-				. (intval($channel['enabled']) === 1 ? '。' : '（该渠道当前为停用状态，自动告警不会走它）')
-			: '发送失败：' . ($one['error'] !== '' ? $one['error'] : '未知原因');
+		$one['msg'] = !empty($one['success'])
+			? '发送成功：' . (isset($one['type']) && is_scalar($one['type']) ? $one['type'] : $ch_type)
+				. ' 渠道「' . (isset($one['name']) && is_scalar($one['name']) ? $one['name'] : $ch_name) . '」已接收'
+				. ($ch_enabled === 1 ? '。' : '（该渠道当前为停用状态，自动告警不会走它）')
+			: '发送失败：' . (isset($one['error']) && is_scalar($one['error']) && $one['error'] !== '' ? $one['error'] : '未知原因');
 
 		return $one;
 	}
@@ -148,11 +153,26 @@ class NotifyApi extends API
 	 */
 	public function validate($type, $cfg)
 	{
+		if (!is_scalar($type)) {
+			return array('ok' => false, 'msg' => '不支持的渠道类型', 'cfg' => array());
+		}
+
+		$type = strval($type);
+
 		if (!in_array($type, self::TYPES, true)) {
 			return array('ok' => false, 'msg' => '不支持的渠道类型：' . $type, 'cfg' => array());
 		}
 
 		$cfg = is_array($cfg) ? $cfg : array();
+
+		/* 配置可能来自历史脏 JSON（数组值）或外部调用：除 headers 由 parseHeaders
+		 * 专门支持数组外，其余非标量统一归为空串，避免 strval(array) 告警。 */
+		foreach ($cfg as $ck => $cv) {
+			if (!is_scalar($cv) && $ck !== 'headers') {
+				$cfg[$ck] = '';
+			}
+		}
+
 		$out = array('ok' => false, 'msg' => '', 'cfg' => array());
 
 		switch ($type) {
@@ -326,6 +346,12 @@ class NotifyApi extends API
 	 */
 	public function secretKeys($type)
 	{
+		if (!is_scalar($type)) {
+			return array();
+		}
+
+		$type = strval($type);
+
 		switch ($type) {
 		case 'smtp':
 			return array('pass');
@@ -347,7 +373,8 @@ class NotifyApi extends API
 	 */
 	private function pickChannels($opts)
 	{
-		$channel_id = isset($opts['channel_id']) ? intval($opts['channel_id']) : 0;
+		$opts = is_array($opts) ? $opts : array();
+		$channel_id = (isset($opts['channel_id']) && is_scalar($opts['channel_id'])) ? intval($opts['channel_id']) : 0;
 		$type = isset($opts['type']) && is_scalar($opts['type']) ? strtolower(trim(strval($opts['type']))) : '';
 
 		// 未知 type 视作「不按类型过滤」，避免调用方拼错类型时静默一条都不发
@@ -361,11 +388,13 @@ class NotifyApi extends API
 		if ($channel_id > 0) {
 			$one = daocall('notifychannel', 'get', array($channel_id));
 
-			if (!$one) {
+			if (!is_array($one) || !$one) {
 				return array();
 			}
 
-			if ($skip_disabled && intval($one['enabled']) !== 1) {
+			$one_enabled = (isset($one['enabled']) && is_scalar($one['enabled'])) ? intval($one['enabled']) : 1;
+
+			if ($skip_disabled && $one_enabled !== 1) {
 				return array();
 			}
 
@@ -384,7 +413,13 @@ class NotifyApi extends API
 				$filtered = array();
 
 				foreach ((array) $list as $row) {
-					if (strval($row['type']) === $type) {
+					if (!is_array($row)) {
+						continue;
+					}
+
+					$row_type = (isset($row['type']) && is_scalar($row['type'])) ? strval($row['type']) : '';
+
+					if ($row_type === $type) {
 						$filtered[] = $row;
 					}
 				}
@@ -393,7 +428,19 @@ class NotifyApi extends API
 			}
 		}
 
-		return is_array($list) ? $list : array();
+		if (!is_array($list)) {
+			return array();
+		}
+
+		$clean = array();
+
+		foreach ($list as $row) {
+			if (is_array($row) && $row) {
+				$clean[] = $row;
+			}
+		}
+
+		return $clean;
 	}
 
 	/**
@@ -404,9 +451,13 @@ class NotifyApi extends API
 	 */
 	private function sendChannel($channel, $title, $text, $html = '', $force = false)
 	{
-		$id = intval($channel['id']);
-		$name = strval($channel['name']);
-		$type = strval($channel['type']);
+		if (!is_array($channel)) {
+			return $this->failResult(0, '', '', '渠道数据异常');
+		}
+
+		$id = (isset($channel['id']) && is_scalar($channel['id'])) ? intval($channel['id']) : 0;
+		$name = (isset($channel['name']) && is_scalar($channel['name'])) ? strval($channel['name']) : '';
+		$type = (isset($channel['type']) && is_scalar($channel['type'])) ? strval($channel['type']) : '';
 		$cfg = $this->decodeConfig($channel);
 
 		/* 标题/正文可能混入 GBK 错误输出、文件名等非法 UTF-8 字节：json_encode 遇到
@@ -435,7 +486,9 @@ class NotifyApi extends API
 			return $result;
 		}
 
-		if (!$force && intval(isset($channel['enabled']) ? $channel['enabled'] : 1) !== 1) {
+		$channel_enabled = (isset($channel['enabled']) && is_scalar($channel['enabled'])) ? intval($channel['enabled']) : 1;
+
+		if (!$force && $channel_enabled !== 1) {
 			// 广播路径跳过停用渠道；不写 last_*（没有真的发送，不能伪装成发送结果）
 			$result['status'] = 'skipped';
 			$result['error'] = '渠道已停用';
@@ -444,8 +497,9 @@ class NotifyApi extends API
 
 		$checked = $this->validate($type, $cfg);
 
-		if (!$checked['ok']) {
-			$result['error'] = $checked['msg'];
+		if (!is_array($checked) || empty($checked['ok']) || !isset($checked['cfg']) || !is_array($checked['cfg'])) {
+			$result['error'] = (is_array($checked) && isset($checked['msg']) && is_scalar($checked['msg']))
+				? strval($checked['msg']) : '渠道配置校验失败';
 			$this->mark($id, $result);
 			return $result;
 		}
@@ -1584,7 +1638,7 @@ class NotifyApi extends API
 			return array();
 		}
 
-		$raw = strval($channel['config']);
+		$raw = (isset($channel['config']) && is_scalar($channel['config'])) ? strval($channel['config']) : '';
 
 		if ($raw === '') {
 			return array();
@@ -1666,7 +1720,9 @@ class NotifyApi extends API
 
 	private function testHtml($channel, $text)
 	{
-		if ($channel['type'] !== 'smtp') {
+		$type = (is_array($channel) && isset($channel['type']) && is_scalar($channel['type'])) ? strval($channel['type']) : '';
+
+		if ($type !== 'smtp') {
 			return '';
 		}
 
@@ -1680,11 +1736,11 @@ class NotifyApi extends API
 	{
 		$name = daocall('setting', 'get', array('local_cdn_name'));
 
-		if ($name) {
+		if (is_scalar($name) && strval($name) !== '') {
 			return strval($name);
 		}
 
-		if (isset($_SERVER['SERVER_NAME'])) {
+		if (isset($_SERVER['SERVER_NAME']) && is_scalar($_SERVER['SERVER_NAME'])) {
 			return strval($_SERVER['SERVER_NAME']);
 		}
 

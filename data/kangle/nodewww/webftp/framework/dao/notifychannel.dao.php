@@ -65,6 +65,36 @@ class NotifychannelDAO extends DAO
 		$done = false;
 		$t = $this->_TABLE;
 
+		/* 低负载：原实现每个请求首次访问通知模块都执行 3 条 CREATE ... IF NOT EXISTS
+		 * （发通知的高频 cron 路径每次都会进入）。先用一条只读查询确认表与 2 个索引
+		 * 齐全，齐全时直接放行；任一缺失再走幂等建表补齐。 */
+		$indexes = array('idx_notify_channel_name', 'idx_notify_channel_enabled');
+		$wanted = array_merge(array($t), $indexes);
+
+		try {
+			$pdo = $this->connect();
+
+			if (is_object($pdo)) {
+				$marks = implode(',', array_fill(0, count($wanted), '?'));
+				$st = $pdo->prepare(
+					"SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN (" . $marks . ')'
+				);
+
+				if ($st !== false && $st->execute($wanted)) {
+					$found = $st->fetchAll(PDO::FETCH_COLUMN, 0);
+
+					if (is_array($found) && count(array_unique($found)) === count($wanted)) {
+						$done = true;
+						return $done;
+					}
+				}
+			}
+		}
+		catch (Exception $e) {
+		}
+		catch (Throwable $e) {
+		}
+
 		$sqls = array(
 			'CREATE TABLE IF NOT EXISTS ' . $t . ' (' .
 				'id INTEGER PRIMARY KEY AUTOINCREMENT,' .
@@ -110,7 +140,11 @@ class NotifychannelDAO extends DAO
 	 */
 	public function add($arr)
 	{
-		if (!isset($arr['createtime']) || intval($arr['createtime']) <= 0) {
+		if (!is_array($arr)) {
+			return false;
+		}
+
+		if (!isset($arr['createtime']) || !is_scalar($arr['createtime']) || intval($arr['createtime']) <= 0) {
 			$arr['createtime'] = time();
 		}
 
@@ -131,6 +165,10 @@ class NotifychannelDAO extends DAO
 	 */
 	public function updateChannel($id, $arr)
 	{
+		if (!is_array($arr)) {
+			return false;
+		}
+
 		return $this->update($arr, $this->getFieldValue2('id', intval($id)));
 	}
 
@@ -187,10 +225,11 @@ class NotifychannelDAO extends DAO
 	 */
 	public function markResult($id, $status, $error = '')
 	{
+		$error = is_scalar($error) ? strval($error) : '';
 		$arr = array(
 			'last_status' => intval($status),
 			'last_time'   => time(),
-			'last_error'  => $this->cutUtf8(strval($error), 480),
+			'last_error'  => $this->cutUtf8($error, 480),
 		);
 
 		return $this->update($arr, $this->getFieldValue2('id', intval($id)));
@@ -295,7 +334,7 @@ class NotifychannelDAO extends DAO
 		$sql = 'SELECT count(*) AS c FROM ' . $this->_TABLE;
 		$result = $this->executex($sql, 'row');
 
-		if (!$result) {
+		if (!is_array($result) || !isset($result['c'])) {
 			return 0;
 		}
 
