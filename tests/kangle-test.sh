@@ -14073,6 +14073,52 @@ grep -Fq 'php tests/php/round132_bind_temp_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 round132_bind_temp_guard_test 已注册到 Makefile" \
   || bad "本轮新增测试未注册"
 
+# ── 第 133 轮：补丁归档 pipefail 误判修复、开关原子写入与 mTLS 指纹/调试头防护 ──
+R133_TOOL="$ROOT/tools/security-patch-sync.sh"
+R133_TPL="$ROOT/data/kangle/nodewww/webftp/framework/tpl.php"
+R133_PHP="$ROOT/data/kangle/nodewww/webftp/modules/php/php.php"
+R133_GUARD="$ROOT/data/kangle/nodewww/webftp/framework/login_guard.php"
+R133_WEBAPP="$ROOT/data/kangle/nodewww/webftp/framework/safe_webapp.php"
+R133_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R133_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R133_ADDH="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq 'entries.verbose.txt' "$R133_TOOL" \
+  && grep -Fq 'tar -tvzf "$archive" >"$verbose_file"' "$R133_TOOL" \
+  && grep -Fq "grep -qE '^[lhcbps]' \"\$verbose_file\"" "$R133_TOOL" \
+  && ! grep -Fq 'tar -tvzf "$archive" 2>/dev/null | grep -qE' "$R133_TOOL" \
+  && grep -Fq 'if [[ "$out" == *EOL* ]]' "$R133_TOOL" \
+  && ok "安全补丁归档清单先落盘再匹配、PHP EOL 判定不用管道，消除 pipefail SIGPIPE 误判" \
+  || bad "安全补丁脚本仍存在 pipefail 下 grep -q 提前退出漏判风险"
+grep -Fq 'write_env_switches() {' "$R133_TOOL" \
+  && grep -Fq 'if ! write_env_switches "$val" "$val" "$val" "$val" "$ENV_FILE"; then' "$R133_TOOL" \
+  && grep -Fq 'write_env_switches "${old_master:-1}"' "$R133_TOOL" \
+  && grep -Fq 'security-patch-config.lock' "$R133_TOOL" \
+  && grep -Fq 'flock -w 15 8' "$R133_TOOL" \
+  && ok "安全补丁一键开关四键原子写入/整体回滚并串行化并发操作" \
+  || bad "安全补丁开关原子写入或并发串行锁缺失"
+grep -Fq '$asset_cache_perms = @fileperms($asset_cache_dir);' "$R133_TPL" \
+  && grep -Fq '$cache_dir_perms = @fileperms($cache_dir);' "$R133_PHP" \
+  && grep -Fq '$base_perms = @fileperms($base);' "$R133_GUARD" \
+  && grep -Fq '$dir_perms = @fileperms($dir);' "$R133_GUARD" \
+  && grep -Fq 'if (($mode & 07777) !== 0700) {' "$R133_WEBAPP" \
+  && ok "资源/PHP 缓存/登录节流/webapp 目录权限命中后不再每请求 chmod（低负载）" \
+  || bad "高频 chmod 权限预检缺失"
+grep -Fq "CHAIN_POISON_XSSLCLIENTFPR => 'X-SSL-Client-Fingerprint'" "$R133_SEC" \
+  && grep -Fq "CHAIN_POISON_XCLIENTCERTDN => 'X-Client-Cert-DN'" "$R133_SEC" \
+  && grep -Fq "'secpreset_cdn_poison_xsslclientfpr_v1', 'X-SSL-Client-Fingerprint', 'xorig'" "$R133_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_xclientcertdn_v1', 'X-Client-Cert-DN', 'xorig'" "$R133_CDNP" \
+  && grep -Fq "'X-Debug-Trace'" "$R133_SEC" \
+  && grep -Fq "'X-Php-Error-Line'" "$R133_CDNP" \
+  && grep -Fq 'X-SSL-Client-Fingerprint' "$R133_ADDH" \
+  && grep -Fq 'X-Php-Error-Line' "$R133_ADDH" \
+  && ok "Web/CDN 预设新增 mTLS 指纹/SAN/DN 伪造头拦截与调试堆栈/PHP 错误头剥离并同步文案" \
+  || bad "mTLS 指纹头或调试响应头防护缺失"
+grep -Fq 'php tests/php/round133_patch_stability_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP round133_patch_stability_test: PASS=' "$ROOT/tests/php/round133_patch_stability_test.php" \
+  && grep -Fq '大归档/首条符号链接' "$ROOT/tests/security-test.sh" \
+  && ok "第 133 轮新增 round133_patch_stability_test 与大归档链接拒绝夹具已接线" \
+  || bad "第 133 轮测试未注册或大归档夹具缺失"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

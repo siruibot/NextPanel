@@ -681,6 +681,12 @@ class CdnpresetAPI extends API
 			'xfwdcertchain' => array('secpreset_cdn_poison_xfwdcertchain_v1', 'X-Forwarded-Client-Cert-Chain', 'xorig'),
 			'xorigemail' => array('secpreset_cdn_poison_xorigemail_v1', 'X-Original-Email', 'xorig'),
 			'xremoteemail' => array('secpreset_cdn_poison_xremoteemail_v1', 'X-Remote-Email', 'xorig'),
+			'xsslclientfpr' => array('secpreset_cdn_poison_xsslclientfpr_v1', 'X-SSL-Client-Fingerprint', 'xorig'),
+			'xsslclientcertfpr' => array('secpreset_cdn_poison_xsslclientcertfpr_v1', 'X-SSL-Client-Cert-Fingerprint', 'xorig'),
+			'xclientcertfpr' => array('secpreset_cdn_poison_xclientcertfpr_v1', 'X-Client-Cert-Fingerprint', 'xorig'),
+			'xfwdcertfpr' => array('secpreset_cdn_poison_xfwdcertfpr_v1', 'X-Forwarded-Client-Cert-Fingerprint', 'xorig'),
+			'xsslclientsan' => array('secpreset_cdn_poison_xsslclientsan_v1', 'X-SSL-Client-San', 'xorig'),
+			'xclientcertdn' => array('secpreset_cdn_poison_xclientcertdn_v1', 'X-Client-Cert-DN', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1362,6 +1368,13 @@ class CdnpresetAPI extends API
 						'mark_remove_header#xexceptionclass' => array('attr' => 'X-Exception-Class', 'val' => '.*'),
 						'mark_remove_header#xerrormessage' => array('attr' => 'X-Error-Message', 'val' => '.*'),
 						'mark_remove_header#xphpoblevel' => array('attr' => 'X-Php-Ob-Level', 'val' => '.*'),
+						'mark_remove_header#xdebugtrace' => array('attr' => 'X-Debug-Trace', 'val' => '.*'),
+						'mark_remove_header#xexceptiontrace' => array('attr' => 'X-Exception-Trace', 'val' => '.*'),
+						'mark_remove_header#xerrorstack' => array('attr' => 'X-Error-Stack', 'val' => '.*'),
+						'mark_remove_header#xphperror' => array('attr' => 'X-Php-Error', 'val' => '.*'),
+						'mark_remove_header#xphperrormsg' => array('attr' => 'X-Php-Error-Message', 'val' => '.*'),
+						'mark_remove_header#xphperrorfile' => array('attr' => 'X-Php-Error-File', 'val' => '.*'),
+						'mark_remove_header#xphperrorline' => array('attr' => 'X-Php-Error-Line', 'val' => '.*'),
 						'mark_add_header#hsts' => array(
 							'attr' => 'Strict-Transport-Security',
 							'val' => 'max-age=31536000',

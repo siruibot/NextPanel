@@ -186,6 +186,38 @@
 
 ### Changed
 
+- 修复安全补丁归档链接校验 pipefail 漏判，安全开关原子写入与 mTLS 指纹/调试详情头防护：
+  - [security-patch-sync.sh](tools/security-patch-sync.sh)：修复 phpMyAdmin 归档校验中
+    `tar -tvzf | grep -qE` 在 `set -o pipefail` 下因 grep 提前退出触发 tar SIGPIPE（141）
+    而被误判为“未发现链接/特殊文件”、进而放行恶意归档的漏判；改为将完整清单落盘后匹配并
+    校验 tar 退出码；PHP EOL 判定同样改用字符串/here-string 避免管道误判。
+  - [security-patch-sync.sh](tools/security-patch-sync.sh)：`--set-enabled` 四键改为一次性
+    临时文件（0600）+ rename 原子写入，调度失败时原子回滚原值；新增
+    `security-patch-config.lock` 文件锁（`flock -w 15`）串行化并发开关请求，避免交错半状态。
+  - 低负载权限预检：[tpl.php](data/kangle/nodewww/webftp/framework/tpl.php)、
+    [php.php](data/kangle/nodewww/webftp/modules/php/php.php)、
+    [login_guard.php](data/kangle/nodewww/webftp/framework/login_guard.php)、
+    [safe_webapp.php](data/kangle/nodewww/webftp/framework/safe_webapp.php)
+    对资源缓存/PHP 版本缓存/登录节流/webapp 目录先 `fileperms` 判断，权限已满足时不再每请求
+    `chmod`（减少高频 inode syscall），权限不符/读取失败仍按原逻辑收紧。
+  - 预设抗污染/抗劫持扩展：
+    [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php) 新增
+    `X-SSL-Client-Fingerprint`、`X-SSL-Client-Cert-Fingerprint`、`X-Client-Cert-Fingerprint`、
+    `X-Forwarded-Client-Cert-Fingerprint`、`X-SSL-Client-San`、`X-Client-Cert-DN` 伪造头拒绝
+    （CDN 聚合到既有 `xorig` 特性）；响应加固新增剥离 `X-Debug-Trace`、`X-Exception-Trace`、
+    `X-Error-Stack`、`X-Php-Error`、`X-Php-Error-Message`、`X-Php-Error-File`、`X-Php-Error-Line`；
+    [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html) 文案同步。
+  - 测试：新增 [round133_patch_stability_test.php](tests/php/round133_patch_stability_test.php)
+    （10 PASS）；[security-test.sh](tests/security-test.sh) 增加 800 文件大归档首条符号链接
+    夹具（验证不会因 SIGPIPE 漏判）与原子开关单键/权限 600/保留配置断言（158 PASS）；
+    [security_preset_test.php](tests/php/security_preset_test.php) 295 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 207 PASS；
+    [kangle-test.sh](tests/kangle-test.sh) 扩展第 133 轮断言（1758 PASS）。
+  - 回归：`make php-test` 129 个单测文件全部通过、`kangle-test.sh` 1758 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 新增 PECL 命令敏感路径拦截，BIND/phpMyAdmin/DNS 配置临时文件并发与软链加固：
   - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
     [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：

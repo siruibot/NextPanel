@@ -448,6 +448,44 @@ fi
   && ok "链接归档拒绝后保留旧版 5.2.4 并记录明确原因" \
   || bad "链接归档拒绝后旧版被破坏或状态消息缺失"
 
+# 大归档/首条符号链接：清单输出远超管道缓冲区，验证 pipefail 下不会因 grep -q
+# 提前退出触发 tar SIGPIPE（返回 141）而把链接归档误判为安全放行。
+mkdir -p "$AP/src/phpMyAdmin-5.2.7-all-languages/libraries/classes" "$AP/src/phpMyAdmin-5.2.7-all-languages/pad"
+printf '<?php // link-527\n' > "$AP/src/phpMyAdmin-5.2.7-all-languages/index.php"
+printf "<?php\nclass Version { public const VERSION = '5.2.7' . VERSION_SUFFIX; }\n" > "$AP/src/phpMyAdmin-5.2.7-all-languages/libraries/classes/Version.php"
+ln -s /etc/passwd "$AP/src/phpMyAdmin-5.2.7-all-languages/evil-link-first"
+longname="$(printf 'a%.0s' {1..130})"
+i=0
+while (( i < 800 )); do
+  printf 'x' > "$AP/src/phpMyAdmin-5.2.7-all-languages/pad/${longname}_${i}.txt"
+  (( i++ ))
+done
+# 先写入符号链接成员再追加其余文件，确保链接位于 tar 清单首行
+tar -cf "$AP/pma-5.2.7.tar" -C "$AP/src" phpMyAdmin-5.2.7-all-languages/evil-link-first
+tar -rf "$AP/pma-5.2.7.tar" -C "$AP/src" \
+  phpMyAdmin-5.2.7-all-languages/index.php \
+  phpMyAdmin-5.2.7-all-languages/libraries \
+  phpMyAdmin-5.2.7-all-languages/pad
+gzip -cf "$AP/pma-5.2.7.tar" > "$AP/pma-5.2.7.tar.gz"
+rm -f "$AP/pma-5.2.7.tar"
+sha256sum "$AP/pma-5.2.7.tar.gz" | awk '{print $1"  phpMyAdmin-5.2.7-all-languages.tar.gz"}' > "$AP/pma-5.2.7.sha256"
+printf '{"version":"5.2.7"}\n' > "$AP/pma-version-527.json"
+if env NP_SECURITY_PATCH_ENV_FILE="$AP/pma.env" NP_PMA_BASE_DIR="$AP/pma" \
+  NP_PMA_VERSION_FILE="$AP/pma-version-527.json" \
+  NP_PMA_ARCHIVE_FILE="$AP/pma-5.2.7.tar.gz" \
+  NP_PMA_CHECKSUM_FILE="$AP/pma-5.2.7.sha256" \
+  NP_SECURITY_PATCH_STATE_DIR="$AP/state" \
+  NP_SECURITY_PATCH_STATUS_CACHE="$AP/cache/status" \
+  "$SPTS" --apply >/dev/null 2>&1; then
+  bad "大归档首条符号链接未被拒绝（pipefail SIGPIPE 漏判）"
+else
+  ok "大归档首条符号链接仍被拒绝（pipefail SIGPIPE 不再漏判）"
+fi
+[[ "$(sed -n "s/.*VERSION = '\([0-9.]*\)'.*/\1/p" "$AP/pma/runtime/libraries/classes/Version.php" | head -n1)" == "5.2.4" ]] \
+  && grep -Fq 'PMA_MESSAGE=phpMyAdmin 归档包含链接或特殊文件，已拒绝' "$AP/cache/status" \
+  && ok "大归档链接拒绝后旧版 5.2.4 与状态消息保持不变" \
+  || bad "大归档链接拒绝后旧版被破坏或状态消息缺失"
+
 # 运行目录损坏（缺失 Version.php）时下次同步应自动回退内置基线并重建修复
 rm -f "$AP/pma/runtime/libraries/classes/Version.php"
 if env NP_SECURITY_PATCH_ENV_FILE="$AP/pma.env" NP_PMA_BASE_DIR="$AP/pma" \
@@ -498,10 +536,15 @@ fi
 if ap_toggle_run --set-enabled 1 >/dev/null 2>&1 \
   && grep -Fxq 'SECURITY_PATCH_SYNC=1' "$AP/toggle.env" \
   && grep -Fxq 'MYSQL_SECURITY_SYNC=1' "$AP/toggle.env" \
+  && [[ "$(grep -c '^SECURITY_PATCH_SYNC=' "$AP/toggle.env")" == "1" ]] \
+  && [[ "$(grep -c '^PHP_SECURITY_SYNC=' "$AP/toggle.env")" == "1" ]] \
+  && [[ "$(stat -c '%a' "$AP/toggle.env" 2>/dev/null)" == "600" ]] \
+  && grep -Fxq 'SECURITY_PATCH_SYNC_TIME=04:45' "$AP/toggle.env" \
+  && grep -Fxq 'KANGLE_MODE=full' "$AP/toggle.env" \
   && grep -Fq '45 04 * * * root' "$AP/cron/nextpanel-security-patch" \
   && grep -Fq -- '--apply --quiet' "$AP/cron/nextpanel-security-patch" \
   && grep -Fq 'SCHEDULE=cron' "$AP/toggle-cache/status"; then
-  ok "一键开启写入 .env=1 并安装每日 04:45 cron 调度"
+  ok "一键开启原子写入 .env=1（单键无重复/权限 600/保留其它配置）并安装每日 04:45 cron 调度"
 else
   bad "一键开启未正确写入 .env / 安装 cron 调度"
 fi

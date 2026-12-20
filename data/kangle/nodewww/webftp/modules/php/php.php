@@ -144,7 +144,11 @@ function php_get_version()
 			$cache_dir = '';
 		}
 		if ($cache_dir !== '') {
-			@chmod($cache_dir, 0700);
+			/* 低负载：权限已收紧时跳过每请求 chmod。 */
+			$cache_dir_perms = @fileperms($cache_dir);
+			if ($cache_dir_perms === false || ($cache_dir_perms & 07777) !== 0700) {
+				@chmod($cache_dir, 0700);
+			}
 			$cache_file = $cache_dir . '/php_versions.cache';
 		}
 	}

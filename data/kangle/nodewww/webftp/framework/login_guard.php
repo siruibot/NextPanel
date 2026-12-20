@@ -31,7 +31,10 @@ if (!defined('EP_LOGIN_GUARD_LOADED')) {
 				return '';
 			}
 
-			@chmod($base, 0700);
+			$base_perms = @fileperms($base);
+			if ($base_perms === false || ($base_perms & 07777) !== 0700) {
+				@chmod($base, 0700);
+			}
 		}
 
 		$dir = $base . '/login_guard';
@@ -47,7 +50,10 @@ if (!defined('EP_LOGIN_GUARD_LOADED')) {
 			return '';
 		}
 
-		@chmod($dir, 0700);
+		$dir_perms = @fileperms($dir);
+		if ($dir_perms === false || ($dir_perms & 07777) !== 0700) {
+			@chmod($dir, 0700);
+		}
 		return $dir;
 	}
 

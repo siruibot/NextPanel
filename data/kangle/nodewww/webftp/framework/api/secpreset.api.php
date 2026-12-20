@@ -130,6 +130,12 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDCERTCHAIN = 'secpreset_poison_xfwdcertchain_v1';
 	const CHAIN_POISON_XORIGEMAIL = 'secpreset_poison_xorigemail_v1';
 	const CHAIN_POISON_XREMOTEEMAIL = 'secpreset_poison_xremoteemail_v1';
+	const CHAIN_POISON_XSSLCLIENTFPR = 'secpreset_poison_xsslclientfpr_v1';
+	const CHAIN_POISON_XSSLCLIENTCERTFPR = 'secpreset_poison_xsslclientcertfpr_v1';
+	const CHAIN_POISON_XCLIENTCERTFPR = 'secpreset_poison_xclientcertfpr_v1';
+	const CHAIN_POISON_XFWDCERTFPR = 'secpreset_poison_xfwdcertfpr_v1';
+	const CHAIN_POISON_XSSLCLIENTSAN = 'secpreset_poison_xsslclientsan_v1';
+	const CHAIN_POISON_XCLIENTCERTDN = 'secpreset_poison_xclientcertdn_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2117,6 +2123,14 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XFWDCERTCHAIN => 'X-Forwarded-Client-Cert-Chain',
 			self::CHAIN_POISON_XORIGEMAIL => 'X-Original-Email',
 			self::CHAIN_POISON_XREMOTEEMAIL => 'X-Remote-Email',
+			/* mTLS 证书指纹/SAN/DN 头同样可被客户端直接伪造，若应用按指纹做
+			 * 白名单或按 SAN 做授权即可绕过，统一拒绝。 */
+			self::CHAIN_POISON_XSSLCLIENTFPR => 'X-SSL-Client-Fingerprint',
+			self::CHAIN_POISON_XSSLCLIENTCERTFPR => 'X-SSL-Client-Cert-Fingerprint',
+			self::CHAIN_POISON_XCLIENTCERTFPR => 'X-Client-Cert-Fingerprint',
+			self::CHAIN_POISON_XFWDCERTFPR => 'X-Forwarded-Client-Cert-Fingerprint',
+			self::CHAIN_POISON_XSSLCLIENTSAN => 'X-SSL-Client-San',
+			self::CHAIN_POISON_XCLIENTCERTDN => 'X-Client-Cert-DN',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -3045,6 +3059,13 @@ class SecpresetAPI extends API
 			'mark_remove_header#xexceptionclass' => array('attr' => 'X-Exception-Class', 'val' => '.*'),
 			'mark_remove_header#xerrormessage' => array('attr' => 'X-Error-Message', 'val' => '.*'),
 			'mark_remove_header#xphpoblevel' => array('attr' => 'X-Php-Ob-Level', 'val' => '.*'),
+			'mark_remove_header#xdebugtrace' => array('attr' => 'X-Debug-Trace', 'val' => '.*'),
+			'mark_remove_header#xexceptiontrace' => array('attr' => 'X-Exception-Trace', 'val' => '.*'),
+			'mark_remove_header#xerrorstack' => array('attr' => 'X-Error-Stack', 'val' => '.*'),
+			'mark_remove_header#xphperror' => array('attr' => 'X-Php-Error', 'val' => '.*'),
+			'mark_remove_header#xphperrormsg' => array('attr' => 'X-Php-Error-Message', 'val' => '.*'),
+			'mark_remove_header#xphperrorfile' => array('attr' => 'X-Php-Error-File', 'val' => '.*'),
+			'mark_remove_header#xphperrorline' => array('attr' => 'X-Php-Error-Line', 'val' => '.*'),
 		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {

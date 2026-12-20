@@ -311,7 +311,9 @@ function ep_safe_webapp_download($appid, $url64, $md5, $home, $curl = null, $sev
 		|| (function_exists('posix_geteuid') && ($owner === false || $owner !== posix_geteuid()))) {
 		return 1;
 	}
-	@chmod($webapp, 0700);
+	if (($mode & 07777) !== 0700) {
+		@chmod($webapp, 0700);
+	}
 
 	if ($curl === null) {
 		$curl = DIRECTORY_SEPARATOR === '\\' ? 'C:\\Windows\\System32\\curl.exe' : '/usr/bin/curl';

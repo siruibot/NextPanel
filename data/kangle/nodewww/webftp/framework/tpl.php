@@ -160,7 +160,11 @@ class TPL
 				}
 
 				if ($asset_cache_dir !== '') {
-					@chmod($asset_cache_dir, 0700);
+					/* 低负载：权限已是 0700 时不再每请求 chmod（修改 inode 的 syscall）。 */
+					$asset_cache_perms = @fileperms($asset_cache_dir);
+					if ($asset_cache_perms === false || ($asset_cache_perms & 07777) !== 0700) {
+						@chmod($asset_cache_dir, 0700);
+					}
 					$asset_cache = $asset_cache_dir . '/assetver_' . $view_dir . '.cache';
 				}
 			}

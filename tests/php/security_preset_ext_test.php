@@ -588,6 +588,28 @@ ext_check('CDN 边缘额外拒绝 X-Original-URI 重写污染头且聚合到已�
 		}
 	}
 	ext_check('CDN 边缘拦截访问令牌/mTLS 补充/邮箱身份伪造头', $round129CdnOk);
+	$round133Cdn = array(
+		'secpreset_cdn_poison_xsslclientfpr_v1' => 'X-SSL-Client-Fingerprint',
+		'secpreset_cdn_poison_xsslclientcertfpr_v1' => 'X-SSL-Client-Cert-Fingerprint',
+		'secpreset_cdn_poison_xclientcertfpr_v1' => 'X-Client-Cert-Fingerprint',
+		'secpreset_cdn_poison_xfwdcertfpr_v1' => 'X-Forwarded-Client-Cert-Fingerprint',
+		'secpreset_cdn_poison_xsslclientsan_v1' => 'X-SSL-Client-San',
+		'secpreset_cdn_poison_xclientcertdn_v1' => 'X-Client-Cert-DN',
+	);
+	$round133CdnOk = true;
+	foreach ($round133Cdn as $chainName => $headerName) {
+		if (!isset($edgeChains[$chainName])
+			|| $edgeChains[$chainName]['table'] !== '!sec_cdn_edge'
+			|| $edgeChains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($edgeChains[$chainName]['models']['acl_header'])
+			|| $edgeChains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($edgeChains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($edgeChains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $edgeChains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round133CdnOk = false;
+		}
+	}
+	ext_check('CDN 边缘拦截 mTLS 指纹/SAN/DN 伪造头并聚合到已有特性', $round133CdnOk);
 
 ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有特性',
 	isset($edgeChains['secpreset_cdn_poison_xproto_v1'])
@@ -2210,6 +2232,25 @@ ext_check('CDN 全局响应链新增 CORP/CSP object-src 与代理指纹剥离',
 ext_check('CDN 边缘路径规则拦截私钥/证书/密钥库暴露',
 	isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 	&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig') !== false);
+$round133CdnHard = array(
+	'mark_remove_header#xdebugtrace' => 'X-Debug-Trace',
+	'mark_remove_header#xexceptiontrace' => 'X-Exception-Trace',
+	'mark_remove_header#xerrorstack' => 'X-Error-Stack',
+	'mark_remove_header#xphperror' => 'X-Php-Error',
+	'mark_remove_header#xphperrormsg' => 'X-Php-Error-Message',
+	'mark_remove_header#xphperrorfile' => 'X-Php-Error-File',
+	'mark_remove_header#xphperrorline' => 'X-Php-Error-Line',
+);
+$round133CdnHardOk = is_array($edgeHardChain);
+foreach ($round133CdnHard as $key => $attr) {
+	if (!$round133CdnHardOk
+		|| !isset($edgeHardChain['models'][$key])
+		|| $edgeHardChain['models'][$key]['attr'] !== $attr
+		|| $edgeHardChain['models'][$key]['val'] !== '.*') {
+		$round133CdnHardOk = false;
+	}
+}
+ext_check('CDN 全局响应链剥离调试堆栈/PHP 错误详情补充头', $round133CdnHardOk);
 
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

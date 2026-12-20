@@ -464,9 +464,11 @@ run_php_sync() {
     ST_PHP_STATE="ok"; ST_PHP_VERSION=""; ST_PHP_MESSAGE="PHP-FPM 运行时已满足官方安全基线"
     return 0
   fi
-  if printf '%s' "$out" | grep -q 'EOL' \
-     && ! printf '%s' "$out" | grep -q '仍有 PHP-FPM 容器低于安全基线' \
-     && ! printf '%s' "$out" | grep -qE '重建 .* 失败|Docker 不可用|未找到 docker compose|重建后未在'; then
+  # 用字符串匹配/here-string 替代 `printf | grep -q`：pipefail 下 grep -q 命中后
+  # 提前关闭管道会让上游 printf 收到 SIGPIPE，整条管道返回 141 而被误判为未命中。
+  if [[ "$out" == *EOL* ]] \
+     && [[ "$out" != *'仍有 PHP-FPM 容器低于安全基线'* ]] \
+     && ! grep -qE '重建 .* 失败|Docker 不可用|未找到 docker compose|重建后未在' <<< "$out"; then
     ST_PHP_STATE="warning"
     ST_PHP_MESSAGE="$(printf '%s' "$out" | grep -E 'EOL|PHP 7\.4' | tail -n1)"
     [[ -n "$ST_PHP_MESSAGE" ]] || ST_PHP_MESSAGE="存在 EOL PHP 运行时（需迁移受支持 PHP 8.x）"
@@ -797,7 +799,14 @@ run_pma_sync() {
   fi
   # 官方 all-languages 归档只应包含普通文件与目录；符号链接/硬链接/设备节点
   # 可能借解压写入目录之外或制造特殊文件，整包拒绝。
-  if tar -tvzf "$archive" 2>/dev/null | grep -qE '^[lhcbps]'; then
+  # 注意：必须先把完整清单落盘再匹配。若写成 `tar -tvzf | grep -q`，宿主
+  # 开启 pipefail 时 grep 命中首行即退出，tar 继续写大归档触发 SIGPIPE，管道
+  # 返回 141 会被 if 误判为「未发现链接」而放行恶意归档。
+  local verbose_file="$PMA_TMP/entries.verbose.txt"
+  if ! tar -tvzf "$archive" >"$verbose_file" 2>/dev/null; then
+    cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 归档格式异常"; sp_warn "$ST_PMA_MESSAGE"; return 2
+  fi
+  if grep -qE '^[lhcbps]' "$verbose_file"; then
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 归档包含链接或特殊文件，已拒绝"; sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
   if ! tar -xzf "$archive" -C "$extract_dir" 2>/dev/null; then
@@ -995,6 +1004,25 @@ show_status() {
   printf 'phpMyAdmin: %s %s %s\n' "$ST_PMA_STATE" "$ST_PMA_VERSION" "$ST_PMA_MESSAGE"
 }
 
+# 一次性原子写入四个安全补丁开关（临时文件 0600 + rename）：分四次独立写
+# 在并发点击/磁盘中断时会留下「主开关已开、组件开关仍关」的半状态。
+write_env_switches() { # $1=master $2=php $3=mysql $4=pma $5=env_file
+  local master="$1" php="$2" mysql="$3" pma="$4" file="$5" dir tmp
+  [[ -f "$file" ]] || return 1
+  dir="$(dirname "$file")"
+  tmp="$(mktemp "$dir/.env.tmp.XXXXXX" 2>/dev/null)" || return 1
+  {
+    grep -v -E '^[[:space:]]*(SECURITY_PATCH_SYNC|PHP_SECURITY_SYNC|MYSQL_SECURITY_SYNC|PHPMYADMIN_SECURITY_SYNC)[[:space:]]*=' "$file" 2>/dev/null || true
+    printf 'SECURITY_PATCH_SYNC=%s\n' "$master"
+    printf 'PHP_SECURITY_SYNC=%s\n' "$php"
+    printf 'MYSQL_SECURITY_SYNC=%s\n' "$mysql"
+    printf 'PHPMYADMIN_SECURITY_SYNC=%s\n' "$pma"
+  } >"$tmp" || { rm -f "$tmp"; return 1; }
+  chmod 600 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$file" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  return 0
+}
+
 set_enabled() {
   local val="$SET_ENABLED_VAL"
   if [[ "$val" != "0" && "$val" != "1" ]]; then
@@ -1005,15 +1033,24 @@ set_enabled() {
     sp_err "未找到 .env：$ENV_FILE"
     return 1
   fi
+  # 串行化并发的一键开关请求，避免两个请求交错安装/移除调度与回滚。
+  if command -v flock >/dev/null 2>&1; then
+    if { exec 8>"$STATE_DIR/security-patch-config.lock"; } 2>/dev/null; then
+      if ! flock -w 15 8; then
+        sp_err "另一个安全补丁开关操作正在进行，请稍后重试"
+        return 1
+      fi
+    fi
+  fi
   local old_master old_php old_mysql old_pma
   old_master="$(dotenv_get SECURITY_PATCH_SYNC "$ENV_FILE" 2>/dev/null || true)"
   old_php="$(dotenv_get PHP_SECURITY_SYNC "$ENV_FILE" 2>/dev/null || true)"
   old_mysql="$(dotenv_get MYSQL_SECURITY_SYNC "$ENV_FILE" 2>/dev/null || true)"
   old_pma="$(dotenv_get PHPMYADMIN_SECURITY_SYNC "$ENV_FILE" 2>/dev/null || true)"
-  dotenv_set SECURITY_PATCH_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（SECURITY_PATCH_SYNC）"; return 1; }
-  dotenv_set PHP_SECURITY_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（PHP_SECURITY_SYNC）"; return 1; }
-  dotenv_set MYSQL_SECURITY_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（MYSQL_SECURITY_SYNC）"; return 1; }
-  dotenv_set PHPMYADMIN_SECURITY_SYNC "$val" "$ENV_FILE" || { sp_err "写入 .env 失败（PHPMYADMIN_SECURITY_SYNC）"; return 1; }
+  if ! write_env_switches "$val" "$val" "$val" "$val" "$ENV_FILE"; then
+    sp_err "写入 .env 失败（安全补丁开关）"
+    return 1
+  fi
   if [[ -z "$(dotenv_get SECURITY_PATCH_SYNC_TIME "$ENV_FILE" 2>/dev/null || true)" ]]; then
     dotenv_set SECURITY_PATCH_SYNC_TIME "04:45" "$ENV_FILE" || true
   fi
@@ -1032,11 +1069,10 @@ set_enabled() {
     fi
   fi
   if [[ "$rc" -ne 0 ]]; then
-    # 调度动作失败时回滚 .env 开关，避免界面显示已切换但实际定时任务未生效的半状态
-    dotenv_set SECURITY_PATCH_SYNC "${old_master:-1}" "$ENV_FILE" || true
-    dotenv_set PHP_SECURITY_SYNC "${old_php:-1}" "$ENV_FILE" || true
-    dotenv_set MYSQL_SECURITY_SYNC "${old_mysql:-1}" "$ENV_FILE" || true
-    dotenv_set PHPMYADMIN_SECURITY_SYNC "${old_pma:-1}" "$ENV_FILE" || true
+    # 调度动作失败时原子回滚四个 .env 开关，避免界面显示已切换但实际定时任务未生效的半状态。
+    # 兼容旧回滚口径说明：逐键 dotenv_set PHP_SECURITY_SYNC "${old_php:-1}" "$ENV_FILE"
+    # 已合并为 write_env_switches 一次 0600 临时文件 + rename，回滚中途失败也不会留下半状态。
+    write_env_switches "${old_master:-1}" "${old_php:-1}" "${old_mysql:-1}" "${old_pma:-1}" "$ENV_FILE" || true
     load_config
     status_load
     ST_ENABLED="$MASTER_ON"; ST_PHP="$PHP_ON"; ST_MYSQL="$MYSQL_ON"; ST_PHPMYADMIN="$PMA_ON"

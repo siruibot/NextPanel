@@ -1754,6 +1754,28 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('访问令牌与 mTLS 补充/邮箱身份伪造头全部被拒绝', $round129Ok);
+	$round133Poison = array(
+		'secpreset_poison_xsslclientfpr_v1' => 'X-SSL-Client-Fingerprint',
+		'secpreset_poison_xsslclientcertfpr_v1' => 'X-SSL-Client-Cert-Fingerprint',
+		'secpreset_poison_xclientcertfpr_v1' => 'X-Client-Cert-Fingerprint',
+		'secpreset_poison_xfwdcertfpr_v1' => 'X-Forwarded-Client-Cert-Fingerprint',
+		'secpreset_poison_xsslclientsan_v1' => 'X-SSL-Client-San',
+		'secpreset_poison_xclientcertdn_v1' => 'X-Client-Cert-DN',
+	);
+	$round133Ok = true;
+	foreach ($round133Poison as $chainName => $headerName) {
+		if (!isset($chains[$chainName])
+			|| $chains[$chainName]['table'] !== '!sec_preset_deny'
+			|| $chains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($chains[$chainName]['models']['acl_header'])
+			|| $chains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($chains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($chains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $chains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round133Ok = false;
+		}
+	}
+	preset_check('mTLS 证书指纹/SAN/DN 伪造头全部被拒绝', $round133Ok);
 
 	preset_check('漏洞利用规则拦截 PHP-CGI 查询串参数注入且不误伤普通参数',
 		$exploitRe !== ''
@@ -2916,6 +2938,25 @@ preset_check('部署暴露防护链新增私钥/证书/密钥库扩展拦截',
 	is_array($exposeGuard)
 	&& isset($exposeGuard['models']['acl_reg_path']['path'])
 	&& strpos($exposeGuard['models']['acl_reg_path']['path'], 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig') !== false);
+$round133Hard = array(
+	'mark_remove_header#xdebugtrace' => 'X-Debug-Trace',
+	'mark_remove_header#xexceptiontrace' => 'X-Exception-Trace',
+	'mark_remove_header#xerrorstack' => 'X-Error-Stack',
+	'mark_remove_header#xphperror' => 'X-Php-Error',
+	'mark_remove_header#xphperrormsg' => 'X-Php-Error-Message',
+	'mark_remove_header#xphperrorfile' => 'X-Php-Error-File',
+	'mark_remove_header#xphperrorline' => 'X-Php-Error-Line',
+);
+$round133HardOk = is_array($hardChain);
+foreach ($round133Hard as $key => $attr) {
+	if (!$round133HardOk
+		|| !isset($hardChain['models'][$key])
+		|| $hardChain['models'][$key]['attr'] !== $attr
+		|| $hardChain['models'][$key]['val'] !== '.*') {
+		$round133HardOk = false;
+	}
+}
+preset_check('响应链剥离调试堆栈/PHP 错误详情补充头', $round133HardOk);
 
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);
