@@ -25,6 +25,8 @@ class RealipControl extends Control
 	 */
 	public function realipForm()
 	{
+		// 只读页面需等待 WHM 读访问链与状态，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$check_result = apicall('access', 'checkAccess', array());
 
 		if ($check_result !== true) {
@@ -33,8 +35,10 @@ class RealipControl extends Control
 
 		$state = apicall('realip', 'getStatus', array());
 
-		if ($state === null || !isset($state['success']) || $state['success'] !== true) {
-			return $this->show_msg(isset($state['msg']) && $state['msg'] !== '' ? $state['msg'] : '读取真实IP设置失败，请重试');
+		if (!is_array($state) || !isset($state['success']) || $state['success'] !== true) {
+			$state_msg = (is_array($state) && isset($state['msg']) && is_scalar($state['msg']) && $state['msg'] !== '')
+				? strval($state['msg']) : '读取真实IP设置失败，请重试';
+			return $this->show_msg($state_msg);
 		}
 
 		$this->assign('realip', $state);
@@ -57,7 +61,8 @@ class RealipControl extends Control
 
 		if ($check_result !== true) {
 			audit('realip', 'save', getRole('vhost'), 'deny', array('reason' => 'access_denied'));
-			exit(strval($check_result));
+			$deny_msg = (is_scalar($check_result) && strval($check_result) !== '') ? strval($check_result) : '无权限操作';
+			exit($deny_msg);
 		}
 
 		$vhost = getRole('vhost');
@@ -77,14 +82,15 @@ class RealipControl extends Control
 		$result = apicall('realip', 'save', array($enabled, $header));
 
 		if (!is_array($result) || !isset($result['success']) || $result['success'] !== true) {
-			$msg = is_array($result) && isset($result['msg']) ? strval($result['msg']) : '保存设置失败，请重试';
+			$msg = (is_array($result) && isset($result['msg']) && is_scalar($result['msg']))
+				? strval($result['msg']) : '保存设置失败，请重试';
 			audit('realip', 'save', $vhost, 'error', array('status' => $status, 'header' => $header, 'msg' => $msg));
 			exit($msg);
 		}
 
 		audit('realip', 'save', $vhost, 'success', array(
 			'status' => $enabled ? 1 : 0,
-			'header' => $enabled ? strval($result['header']) : '',
+			'header' => ($enabled && isset($result['header']) && is_scalar($result['header'])) ? strval($result['header']) : '',
 			'changed' => empty($result['changed']) ? 0 : 1,
 			'order_fixed' => empty($result['order_fixed']) ? 0 : 1,
 		));
@@ -93,6 +99,7 @@ class RealipControl extends Control
 
 	private function show_msg($msg)
 	{
+		$msg = is_scalar($msg) ? strval($msg) : '操作失败，请重试';
 		$this->_tpl->assign('msg', $msg);
 		return $this->_tpl->fetch('msg.html');
 	}

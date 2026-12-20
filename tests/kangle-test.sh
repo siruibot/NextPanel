@@ -13419,6 +13419,24 @@ grep -Fq 'php tests/php/httpauth_restore_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 httpauth_restore_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 116 轮：Realip 数组消息/锁释放与 Host SSH 开关/改密标量解析 ──
+R116_RP="$ROOT/data/kangle/nodewww/webftp/vhost/control/realip.ctl.php"
+R116_HS="$ROOT/data/kangle/nodewww/webftp/admin/control/host.ctl.php"
+grep -Fq "ep_request_str('enabled') === '1'" "$R116_HS" \
+  && grep -Fq "ep_request_str('password', '', null, false)" "$R116_HS" \
+  && grep -Fq "\$ssh_port = (is_array(\$ssh) && isset(\$ssh['port']) && is_scalar(\$ssh['port'])) ? strval(\$ssh['port']) : '';" "$R116_HS" \
+  && ok "Host SSH 开关只认标量 1、改密密码标量解析、状态页对脏返回安全赋值" \
+  || bad "host 控制器仍把 enabled 数组/任意真值当开启或把密码数组传给宿主接口"
+grep -Fq "\$deny_msg = (is_scalar(\$check_result) && strval(\$check_result) !== '') ? strval(\$check_result) : '无权限操作';" "$R116_RP" \
+  && grep -Fq "\$msg = is_scalar(\$msg) ? strval(\$msg) : '操作失败，请重试';" "$R116_RP" \
+  && grep -A4 'public function realipForm()' "$R116_RP" | grep -Fq 'ep_session_release_lock();' \
+  && ok "realip 只读页释放会话锁，数组无权限/失败消息安全回落" \
+  || bad "realip 只读页仍占锁或对数组消息 strval 告警"
+grep -Fq 'php tests/php/realip_host_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP realip_host_guard_test: PASS=' "$ROOT/tests/php/realip_host_guard_test.php" \
+  && ok "本轮新增 realip_host_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -185,6 +185,24 @@
   `{{$x}}` 就是把 PHP 字符串原样拼进 HTML，漏一处就是一处存储型 XSS。
 
 ### Changed
+- 全仓深度审计：Realip 只读锁/数组消息与 Host SSH 开关/改密标量解析：
+  - [realip.ctl.php](data/kangle/nodewww/webftp/vhost/control/realip.ctl.php)：
+    `realipForm()` 在读取访问链/状态前释放文件会话锁；对非数组状态与数组 `msg`
+    安全回落默认提示；`save()` 无权限返回值数组时回落「无权限操作」；失败 `msg` 与
+    成功 `header` 仅标量才输出/入审计；`show_msg()` 对非标量统一回落。
+  - [host.ctl.php](data/kangle/nodewww/webftp/admin/control/host.ctl.php)：
+    `toggleSsh()` 仅接受标量 `enabled === '1'`，数组/未知值按关闭处理，避免被
+    `!empty(array)` 误判为开启 SSH；`changeRootPassword()` 改用 `ep_request_str()`
+    标量解析密码；`index()` 对 `getSshPort`/`getSshStatus` 非数组返回安全赋默认值。
+  - 新增 [realip_host_guard_test.php](tests/php/realip_host_guard_test.php)（12 PASS）：
+    动态覆盖 `realipForm` 锁释放与数组消息、`save` 无权限/成功数组 header/失败数组 msg、
+    Host 状态页 false 返回、`toggleSsh` 数组与 `1` 解析、`changeRootPassword` 数组与
+    正常密码入参，并源级校验接线。
+  - 同步扩展 [kangle-test.sh](tests/kangle-test.sh) 第 116 轮 3 项静态断言。
+  - 回归：`make php-test` 107 个单测文件全部通过（新增 12 PASS）、
+    `kangle-test.sh` 1689 PASS、`platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、
+    `security-test.sh` 131 PASS、`dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、
+    `smoke.sh --static` 35 PASS。
 - 全仓深度审计：HTTP 认证脏行/换行注入/safe_dir、错误文本与恢复页目录列表：
   - [httpauth.api.php](data/kangle/nodewww/webftp/framework/api/httpauth.api.php)：
     `sync()` 跳过非数组/缺键/数组值用户行，并对用户名与口令都拒绝换行，防止历史脏数据
