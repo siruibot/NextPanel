@@ -2771,6 +2771,7 @@ $deepPoison = array(
 	'secpreset_poison_xremoteip_v1' => 'X-Remote-IP',
 	'secpreset_poison_xremoteaddr_v1' => 'X-Remote-Addr',
 	'secpreset_poison_xproxyuserip_v1' => 'X-ProxyUser-Ip',
+	'secpreset_poison_xorigfwd_v1' => 'X-Original-Forwarded-For',
 );
 $deepPoisonOk = true;
 foreach ($deepPoison as $cname => $hname) {
@@ -2797,6 +2798,11 @@ preset_check('响应加固新增 CORP/CSP object-src 与代理指纹剥离',
 	&& $hardChain['models']['mark_remove_header#modpagespeed']['attr'] === 'X-Mod-Pagespeed'
 	&& $hardChain['models']['mark_remove_header#backend']['attr'] === 'X-Backend'
 	&& $hardChain['models']['mark_remove_header#sourcefiles']['attr'] === 'X-SourceFiles'
+	&& $hardChain['models']['mark_remove_header#servertiming']['attr'] === 'Server-Timing'
+	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'serial=()') !== false
+	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'bluetooth=()') !== false
+	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'identity-credentials-get=()') !== false
+	&& strpos($hardChain['models']['mark_add_header#permissions']['val'], 'otp-credentials=()') !== false
 	&& strpos($hardChain['models']['mark_add_header#csp']['val'], "object-src 'none'") !== false
 	&& strpos($hardChain['models']['mark_add_header#csp']['val'], 'upgrade-insecure-requests') !== false
 	&& strpos($hardChain['models']['mark_add_header#csp']['val'], 'block-all-mixed-content') !== false);

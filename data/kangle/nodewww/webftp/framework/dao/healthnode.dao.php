@@ -72,6 +72,70 @@ class HealthnodeDAO extends DAO
 		$t = $this->_TABLE;
 		$e = $this->_EVENT_TABLE;
 
+		/* 低负载：健康探测 cron/页面每次请求都会调用 ensureTable；先用只读
+		 * PRAGMA 检查表列与索引是否齐全，齐全时零 DDL 直接返回，避免每次
+		 * 探测都拿 SQLite schema 写锁。 */
+		$schema_ok = true;
+
+		try {
+			$need_cols = array(
+				$t => array('name', 'type', 'host', 'port', 'url', 'expect', 'node', 'cycle', 'timeout', 'enabled', 'status', 'errcount', 'latency', 'lasterr', 'lastcheck', 'lastswitch'),
+				$e => array('id', 'node', 'action', 'reason', 'detail', 'ejected', 'ts'),
+			);
+
+			foreach ($need_cols as $table => $cols) {
+				$info = $this->executex('PRAGMA table_info(' . $table . ')', 'rows');
+
+				if (!is_array($info) || empty($info)) {
+					$schema_ok = false;
+					break;
+				}
+
+				$have = array();
+
+				foreach ($info as $col) {
+					if (is_array($col) && isset($col['name']) && is_scalar($col['name'])) {
+						$have[strval($col['name'])] = true;
+					}
+				}
+
+				foreach ($cols as $need) {
+					if (!isset($have[$need])) {
+						$schema_ok = false;
+						break 2;
+					}
+				}
+			}
+
+			if ($schema_ok) {
+				$idx_rows = $this->executex('PRAGMA index_list(' . $e . ')', 'rows');
+				$idx_names = array();
+
+				if (is_array($idx_rows)) {
+					foreach ($idx_rows as $row) {
+						if (is_array($row) && isset($row['name']) && is_scalar($row['name'])) {
+							$idx_names[strtolower(strval($row['name']))] = true;
+						}
+					}
+				}
+
+				if (!isset($idx_names['idx_health_event_ts']) || !isset($idx_names['idx_health_event_node'])) {
+					$schema_ok = false;
+				}
+			}
+		}
+		catch (Exception $ex) {
+			$schema_ok = false;
+		}
+		catch (Throwable $ex) {
+			$schema_ok = false;
+		}
+
+		if ($schema_ok) {
+			$done = true;
+			return $done;
+		}
+
 		$sqls = array(
 			'CREATE TABLE IF NOT EXISTS ' . $t . ' (' .
 				'name TEXT NOT NULL PRIMARY KEY,' .

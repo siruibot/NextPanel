@@ -59,6 +59,83 @@ class CerttaskDAO extends DAO
 		$t = $this->_TABLE;
 		$lt = $this->log_table;
 
+		/* 低负载：先用只读 PRAGMA 检查两张表列与三个索引齐全，齐全时零 DDL
+		 * 直接返回，避免证书任务扫描/页面每次请求都拿 SQLite schema 写锁。 */
+		$schema_ok = true;
+
+		try {
+			$need_cols = array(
+				$t => array('id', 'vhost', 'node', 'type', 'status', 'retry', 'next_run', 'error', 'ctime', 'mtime'),
+				$lt => array('id', 'task_id', 'ts', 'level', 'msg'),
+			);
+
+			foreach ($need_cols as $table => $cols) {
+				$info = $this->executex('PRAGMA table_info(' . $table . ')', 'rows');
+
+				if (!is_array($info) || empty($info)) {
+					$schema_ok = false;
+					break;
+				}
+
+				$have = array();
+
+				foreach ($info as $col) {
+					if (is_array($col) && isset($col['name']) && is_scalar($col['name'])) {
+						$have[strval($col['name'])] = true;
+					}
+				}
+
+				foreach ($cols as $need) {
+					if (!isset($have[$need])) {
+						$schema_ok = false;
+						break 2;
+					}
+				}
+			}
+
+			if ($schema_ok) {
+				$need_idx = array(
+					$t => array('idx_certtask_vhost_node', 'idx_certtask_status_run'),
+					$lt => array('idx_certtasklog_task'),
+				);
+
+				foreach ($need_idx as $table => $wanted) {
+					$idx_rows = $this->executex('PRAGMA index_list(' . $table . ')', 'rows');
+
+					if (!is_array($idx_rows)) {
+						$schema_ok = false;
+						break;
+					}
+
+					$idx_names = array();
+
+					foreach ($idx_rows as $row) {
+						if (is_array($row) && isset($row['name']) && is_scalar($row['name'])) {
+							$idx_names[strtolower(strval($row['name']))] = true;
+						}
+					}
+
+					foreach ($wanted as $idx) {
+						if (!isset($idx_names[$idx])) {
+							$schema_ok = false;
+							break 2;
+						}
+					}
+				}
+			}
+		}
+		catch (Exception $e) {
+			$schema_ok = false;
+		}
+		catch (Throwable $e) {
+			$schema_ok = false;
+		}
+
+		if ($schema_ok) {
+			$done = true;
+			return $done;
+		}
+
 		$sqls = array(
 			'CREATE TABLE IF NOT EXISTS ' . $t . ' (' .
 				'id INTEGER PRIMARY KEY AUTOINCREMENT,' .

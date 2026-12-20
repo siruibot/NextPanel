@@ -2074,6 +2074,7 @@ $cdnDeepPoison = array(
 	'secpreset_cdn_poison_xremoteip_v1' => 'X-Remote-IP',
 	'secpreset_cdn_poison_xremoteaddr_v1' => 'X-Remote-Addr',
 	'secpreset_cdn_poison_xproxyuserip_v1' => 'X-ProxyUser-Ip',
+	'secpreset_cdn_poison_xorigfwd_v1' => 'X-Original-Forwarded-For',
 );
 $cdnDeepPoisonOk = true;
 foreach ($cdnDeepPoison as $cname => $hname) {
@@ -2095,6 +2096,11 @@ ext_check('CDN 全局响应链新增 CORP/CSP object-src 与代理指纹剥离',
 	&& $edgeHardChain['models']['mark_remove_header#modpagespeed']['attr'] === 'X-Mod-Pagespeed'
 	&& $edgeHardChain['models']['mark_remove_header#backend']['attr'] === 'X-Backend'
 	&& $edgeHardChain['models']['mark_remove_header#sourcefiles']['attr'] === 'X-SourceFiles'
+	&& $edgeHardChain['models']['mark_remove_header#servertiming']['attr'] === 'Server-Timing'
+	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'serial=()') !== false
+	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'bluetooth=()') !== false
+	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'identity-credentials-get=()') !== false
+	&& strpos($edgeHardChain['models']['mark_add_header#permissions']['val'], 'otp-credentials=()') !== false
 	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "object-src 'none'") !== false
 	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], 'upgrade-insecure-requests') !== false
 	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], 'block-all-mixed-content') !== false);

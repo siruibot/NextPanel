@@ -941,7 +941,8 @@ class WebftpControl extends Control
 		$this->getcwd();
 		ep_session_release_lock();
 		$file = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'param');
-		$is_dir = !empty($_REQUEST['is_dir']) ? 1 : 0;
+		$is_dir_val = ep_request_str('is_dir');
+		$is_dir = ($is_dir_val !== '' && $is_dir_val !== '0') ? 1 : 0;
 		$action = filterParam(isset($_REQUEST['act']) ? $_REQUEST['act'] : '', 'word');
 
 		if ($file === '') {

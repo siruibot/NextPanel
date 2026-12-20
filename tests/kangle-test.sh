@@ -13730,6 +13730,50 @@ grep -Fq 'php tests/php/certledger_index_info_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 certledger_index_info_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 124 轮：健康/证书任务建表预检、错误页脏行与安全预设权限/来源头加固 ──
+R124_HN="$ROOT/data/kangle/nodewww/webftp/framework/dao/healthnode.dao.php"
+R124_CT="$ROOT/data/kangle/nodewww/webftp/framework/dao/certtask.dao.php"
+R124_INFO="$ROOT/data/kangle/nodewww/webftp/vhost/control/info.ctl.php"
+R124_WF="$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php"
+R124_SH="$ROOT/data/kangle/nodewww/webftp/vhost/control/shell.ctl.php"
+R124_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R124_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R124_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq "PRAGMA table_info(" "$R124_HN" \
+  && grep -Fq 'PRAGMA index_list(' "$R124_HN" \
+  && grep -Fq 'if ($schema_ok)' "$R124_HN" \
+  && grep -Fq "PRAGMA table_info(" "$R124_CT" \
+  && grep -Fq 'PRAGMA index_list(' "$R124_CT" \
+  && grep -Fq 'if ($schema_ok)' "$R124_CT" \
+  && grep -Fq '$list[] = array(' "$R124_INFO" \
+  && grep -Fq "'name' => (isset(\$row['name']) && is_scalar(\$row['name']))" "$R124_INFO" \
+  && grep -Fq "ep_request_str('is_dir')" "$R124_WF" \
+  && grep -Fq "ep_request_str('-c')" "$R124_SH" \
+  && ok "健康/证书任务建表只读预检、错误页脏行与 WebFTP/Shell 数组入参守卫已接线" \
+  || bad "健康/证书任务建表或错误页/控制层仍存在重复 DDL/数组入参风险"
+grep -Fq 'CHAIN_POISON_XORIGFWD' "$R124_SEC" \
+  && grep -Fq "CHAIN_POISON_XORIGFWD => 'X-Original-Forwarded-For'" "$R124_SEC" \
+  && grep -Fq 'CHAIN_POISON_XORIGFWD' "$R124_CDNP" \
+  && grep -Fq "'X-Original-Forwarded-For'" "$R124_CDNP" \
+  && grep -Fq "'Server-Timing'" "$R124_SEC" \
+  && grep -Fq "'Server-Timing'" "$R124_CDNP" \
+  && grep -Fq 'serial=(), bluetooth=(), nfc=()' "$R124_SEC" \
+  && grep -Fq 'serial=(), bluetooth=(), nfc=()' "$R124_CDNP" \
+  && grep -Fq 'identity-credentials-get=()' "$R124_SEC" \
+  && grep -Fq 'otp-credentials=()' "$R124_CDNP" \
+  && ok "安全预设新增 X-Original-Forwarded-For/Server-Timing 与 Permissions-Policy 扩展" \
+  || bad "安全预设缺少来源头/Server-Timing/Permissions-Policy 加固"
+grep -Fq 'X-Original-Forwarded-For' "$R124_TPL" \
+  && grep -Fq 'Server-Timing' "$R124_TPL" \
+  && grep -Fq 'identity-credentials-get=()' "$R124_TPL" \
+  && grep -Fq 'otp-credentials=()' "$R124_TPL" \
+  && ok "后台安全页文案同步说明新增来源头/Server-Timing/Permissions-Policy 能力" \
+  || bad "后台安全页文案未同步第124轮安全能力"
+grep -Fq 'php tests/php/health_certtask_lowload_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP health_certtask_lowload_guard_test: PASS=' "$ROOT/tests/php/health_certtask_lowload_guard_test.php" \
+  && ok "本轮新增 health_certtask_lowload_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

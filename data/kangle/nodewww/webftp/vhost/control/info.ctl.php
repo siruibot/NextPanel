@@ -6,7 +6,21 @@ class InfoControl extends Control
 	{
 		$list = daocall('vhostinfo', 'getInfo', array(getRole('vhost'), 1));
 		// DAO 失败返回 false，count(false) 在 PHP 8 抛 TypeError，错误页列表 500。
-		$list = is_array($list) ? $list : array();
+		$raw = is_array($list) ? $list : array();
+		$list = array();
+
+		// 脏行/数组字段会让模板 escape 报 TypeError；统一归一为标量 name/value。
+		foreach ($raw as $row) {
+			if (!is_array($row)) {
+				continue;
+			}
+
+			$list[] = array(
+				'name' => (isset($row['name']) && is_scalar($row['name'])) ? strval($row['name']) : '',
+				'value' => (isset($row['value']) && is_scalar($row['value'])) ? strval($row['value']) : '',
+			);
+		}
+
 		$sum = count($list);
 		$this->_tpl->assign('sum', $sum);
 		$this->_tpl->assign('list', $list);

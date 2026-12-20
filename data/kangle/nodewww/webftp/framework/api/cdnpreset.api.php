@@ -84,6 +84,7 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XREMOTEIP = 'secpreset_cdn_poison_xremoteip_v1';
 	const CHAIN_POISON_XREMOTEADDR = 'secpreset_cdn_poison_xremoteaddr_v1';
 	const CHAIN_POISON_XPROXYUSERIP = 'secpreset_cdn_poison_xproxyuserip_v1';
+	const CHAIN_POISON_XORIGFWD = 'secpreset_cdn_poison_xorigfwd_v1';
 
 	public function rulesFingerprint()
 	{
@@ -597,6 +598,7 @@ class CdnpresetAPI extends API
 			'xremoteip' => array('secpreset_cdn_poison_xremoteip_v1', 'X-Remote-IP', 'xorig'),
 			'xremoteaddr' => array('secpreset_cdn_poison_xremoteaddr_v1', 'X-Remote-Addr', 'xorig'),
 			'xproxyuserip' => array('secpreset_cdn_poison_xproxyuserip_v1', 'X-ProxyUser-Ip', 'xorig'),
+			'xorigfwd' => array('secpreset_cdn_poison_xorigfwd_v1', 'X-Original-Forwarded-For', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1227,7 +1229,7 @@ class CdnpresetAPI extends API
 						),
 						'mark_add_header#permissions' => array(
 							'attr' => 'Permissions-Policy',
-							'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=()',
+							'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=(), serial=(), bluetooth=(), nfc=(), identity-credentials-get=(), otp-credentials=()',
 							'force' => 0,
 						),
 						'mark_add_header#csp' => array(
@@ -1267,6 +1269,7 @@ class CdnpresetAPI extends API
 						'mark_remove_header#modpagespeed' => array('attr' => 'X-Mod-Pagespeed', 'val' => '.*'),
 						'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
 						'mark_remove_header#sourcefiles' => array('attr' => 'X-SourceFiles', 'val' => '.*'),
+						'mark_remove_header#servertiming' => array('attr' => 'Server-Timing', 'val' => '.*'),
 						'mark_add_header#hsts' => array(
 							'attr' => 'Strict-Transport-Security',
 							'val' => 'max-age=31536000',

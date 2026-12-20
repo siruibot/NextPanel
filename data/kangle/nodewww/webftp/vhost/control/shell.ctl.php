@@ -50,7 +50,7 @@ class ShellControl extends Control
 
 		$arr['file'] = $dir . '/' . $filename;
 
-		if (isset($_REQUEST['-c']) && $_REQUEST['-c']) {
+		if (ep_request_str('-c') !== '') {
 			// curl 的断点续传参数；不再沿用 wget 的 -c。
 			$arr['ext_arg'] = '-C -';
 		}

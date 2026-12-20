@@ -186,6 +186,33 @@
 
 ### Changed
 
+- 健康探测/证书任务建表只读预检、错误页脏行归一与安全预设来源/权限加固：
+  - [healthnode.dao.php](data/kangle/nodewww/webftp/framework/dao/healthnode.dao.php)、
+    [certtask.dao.php](data/kangle/nodewww/webftp/framework/dao/certtask.dao.php)：
+    `ensureTable()` 先用只读 `PRAGMA table_info`/`PRAGMA index_list` 检查表列与索引，
+    齐全时零 DDL 直接返回（健康探测/证书任务 cron 高频路径不再每次拿 SQLite schema 写锁），
+    缺失时才回退原有幂等建表语句。
+  - [info.ctl.php](data/kangle/nodewww/webftp/vhost/control/info.ctl.php)：`showErrorPage()`
+    过滤非数组脏行并归一 `name`/`value` 为标量，避免模板 escape 类型错误。
+  - [webftp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php)、
+    [shell.ctl.php](data/kangle/nodewww/webftp/vhost/control/shell.ctl.php)：
+    `is_dir`/`-c` 统一经 `ep_request_str()` 标量读取，数组入参不再按真值处理。
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    Web/CDN 预设新增 `X-Original-Forwarded-For` 来源伪造头拦截链；响应加固新增剥离
+    `Server-Timing` 内部耗时指纹；`Permissions-Policy` 扩展禁用 `serial`/`bluetooth`/`nfc`/
+    `identity-credentials-get`/`otp-credentials`，进一步收敛浏览器敏感能力与隐私令牌面。
+  - [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)：后台安全页
+    文案同步说明 `X-Original-Forwarded-For`、`Server-Timing` 与 Permissions-Policy 新禁用项。
+  - 测试：新增 [health_certtask_lowload_guard_test.php](tests/php/health_certtask_lowload_guard_test.php)
+    （10 PASS），更新 [security_deep_hardening_test.php](tests/php/security_deep_hardening_test.php)
+    （13 PASS）、[security_preset_test.php](tests/php/security_preset_test.php)（289 PASS）、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php)（201 PASS）；
+    已注册 [Makefile](Makefile) 并扩展 [kangle-test.sh](tests/kangle-test.sh) 第 124 轮断言。
+  - 回归：`make php-test` 115 个单测文件全部通过、`kangle-test.sh` 1723 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
+
 - 证书台账/首页/错误页数组入参守卫、建表只读预检与安全预设来源头/混合内容加固：
   - [certledger.ctl.php](data/kangle/nodewww/webftp/vhost/control/certledger.ctl.php)：
     `del()` 的 `id[]` 改为 `ep_request_str('id','0')` 标量读取，修复 `intval(array)=1`

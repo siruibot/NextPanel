@@ -90,6 +90,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XREMOTEIP = 'secpreset_poison_xremoteip_v1';
 	const CHAIN_POISON_XREMOTEADDR = 'secpreset_poison_xremoteaddr_v1';
 	const CHAIN_POISON_XPROXYUSERIP = 'secpreset_poison_xproxyuserip_v1';
+	const CHAIN_POISON_XORIGFWD = 'secpreset_poison_xorigfwd_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2027,6 +2028,7 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XREMOTEIP => 'X-Remote-IP',
 			self::CHAIN_POISON_XREMOTEADDR => 'X-Remote-Addr',
 			self::CHAIN_POISON_XPROXYUSERIP => 'X-ProxyUser-Ip',
+			self::CHAIN_POISON_XORIGFWD => 'X-Original-Forwarded-For',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2904,7 +2906,7 @@ class SecpresetAPI extends API
 			),
 			'mark_add_header#permissions' => array(
 				'attr' => 'Permissions-Policy',
-				'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=()',
+				'val' => 'geolocation=(), microphone=(), camera=(), payment=(), usb=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=(), browsing-topics=(), attribution-reporting=(), join-ad-interest-group=(), run-ad-auction=(), private-state-token-issuance=(), private-state-token-redemption=(), serial=(), bluetooth=(), nfc=(), identity-credentials-get=(), otp-credentials=()',
 				'force' => 0,
 			),
 			'mark_add_header#csp' => array(
@@ -2944,6 +2946,7 @@ class SecpresetAPI extends API
 			'mark_remove_header#modpagespeed' => array('attr' => 'X-Mod-Pagespeed', 'val' => '.*'),
 			'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
 			'mark_remove_header#sourcefiles' => array('attr' => 'X-SourceFiles', 'val' => '.*'),
+			'mark_remove_header#servertiming' => array('attr' => 'Server-Timing', 'val' => '.*'),
 		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {
