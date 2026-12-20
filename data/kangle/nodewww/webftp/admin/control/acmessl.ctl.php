@@ -116,7 +116,7 @@ class AcmesslControl extends control
 			$this->acmeHome . '/' . $domain . '_ecc',
 		);
 		foreach ($candidates as $dir) {
-			if (is_dir($dir) && file_exists($dir . '/fullchain.cer')) {
+			if (!is_link($dir) && is_dir($dir) && file_exists($dir . '/fullchain.cer')) {
 				return $dir;
 			}
 		}
@@ -896,12 +896,17 @@ class AcmesslControl extends control
 		}
 
 		$realDomain = $this->getRealDomainFromCertDir($certDir);
-		$confFile = $certDir . '/' . $realDomain . '.conf';
+		if ($realDomain === '' || strpos($realDomain, '..') !== false) {
+			$this->alertGo('证书目录配置异常', '?c=acmessl&a=index');
+		}
 		$crtFile = $certDir . '/fullchain.cer';
 		$keyFile = $certDir . '/' . $realDomain . '.key';
 
 		$crt = @file_get_contents($crtFile);
 		$key = @file_get_contents($keyFile);
+		if ($crt === false || $key === false || $crt === '' || $key === '') {
+			$this->alertGo('证书或私钥文件不可读', '?c=acmessl&a=index');
+		}
 
 		$this->_tpl->assign('domain', $realDomain);
 		$this->_tpl->assign('certificate', $crt);

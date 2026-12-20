@@ -128,12 +128,26 @@ if (!function_exists('np_ini_write')) {
 	/** 原子写 ini（临时文件 + rename）；成功返回 true。 */
 	function np_ini_write($file, $content)
 	{
-		$tmp = $file.'.tmp.'.getmypid();
+		if (!is_string($file) || $file === '' || !is_scalar($content)) {
+			return false;
+		}
+
+		$content = strval($content);
+
+		/* 目标被替换成软链时拒绝写入，避免 root 面板把 ini 内容写到链接目标。 */
+		if (is_link($file)) {
+			return false;
+		}
+
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 999999);
+		$tmp = $file.'.tmp.'.getmypid().'.'.$rand;
 
 		if (@file_put_contents($tmp, $content, LOCK_EX) !== strlen($content)) {
 			@unlink($tmp);
 			return false;
 		}
+
+		@chmod($tmp, 0644);
 
 		if (!@rename($tmp, $file)) {
 			@unlink($tmp);

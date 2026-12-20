@@ -533,6 +533,37 @@ ext_check('CDN 边缘额外拒绝 X-Original-URI 重写污染头且聚合到已�
 		}
 	}
 	ext_check('CDN 边缘新增 HTTPoxy Proxy 与主机/Cookie/云认证伪造头拦截', $round126CdnOk);
+	$round128Cdn = array(
+		'secpreset_cdn_poison_proxyauth_v1' => 'Proxy-Authorization',
+		'secpreset_cdn_poison_xsslclientcert_v1' => 'X-SSL-Client-Cert',
+		'secpreset_cdn_poison_xsslclientverify_v1' => 'X-SSL-Client-Verify',
+		'secpreset_cdn_poison_xsslclientdn_v1' => 'X-SSL-Client-DN',
+		'secpreset_cdn_poison_xfwdtlsclientcert_v1' => 'X-Forwarded-Tls-Client-Cert',
+		'secpreset_cdn_poison_xclientcerthdr_v1' => 'X-Client-Cert',
+		'secpreset_cdn_poison_sslclientcert_v1' => 'SSL_CLIENT_CERT',
+		'secpreset_cdn_poison_sslclientdn_v1' => 'SSL_CLIENT_S_DN',
+		'secpreset_cdn_poison_xmsprincipalname_v1' => 'X-MS-CLIENT-PRINCIPAL-NAME',
+		'secpreset_cdn_poison_xamznoidcidentity_v1' => 'X-Amzn-Oidc-Identity',
+		'secpreset_cdn_poison_xgoogauthuserid_v1' => 'X-Goog-Authenticated-User-Id',
+		'secpreset_cdn_poison_xauthreqpref_v1' => 'X-Auth-Request-Preferred-Username',
+		'secpreset_cdn_poison_xremotegroups_v1' => 'X-Remote-Groups',
+		'secpreset_cdn_poison_xauthreqroles_v1' => 'X-Auth-Request-Roles',
+	);
+	$round128CdnOk = true;
+	foreach ($round128Cdn as $chainName => $headerName) {
+		if (!isset($edgeChains[$chainName])
+			|| $edgeChains[$chainName]['table'] !== '!sec_cdn_edge'
+			|| $edgeChains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($edgeChains[$chainName]['models']['acl_header'])
+			|| $edgeChains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($edgeChains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($edgeChains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $edgeChains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round128CdnOk = false;
+		}
+	}
+	ext_check('CDN 边缘拦截 Proxy-Authorization 与 mTLS/云身份补充伪造头', $round128CdnOk);
+
 ext_check('CDN 边缘校验 X-Forwarded-Proto 非法协议值并聚合到已有特性',
 	isset($edgeChains['secpreset_cdn_poison_xproto_v1'])
 	&& $edgeChains['secpreset_cdn_poison_xproto_v1']['table'] === '!sec_cdn_edge'

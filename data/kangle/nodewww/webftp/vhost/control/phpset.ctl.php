@@ -411,7 +411,7 @@ class PhpsetControl extends Control
 				$payload = json_encode($probe);
 				if($payload !== false){
 					$tmp = $cache_file.'.tmp.'.getmypid().'.'.mt_rand(1000, 9999);
-					if(@file_put_contents($tmp, $payload) === strlen($payload)){
+					if(@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)){
 						@chmod($tmp, 0600);
 						@rename($tmp, $cache_file);
 					}
@@ -484,7 +484,7 @@ class PhpsetControl extends Control
 			if(!file_exists($file)){
 				// 短写会留下残缺 ini，FPM 加载时该扩展直接失效，原实现只判 false。
 				$line = "extension=".$name.".so\n";
-				if(@file_put_contents($file, $line) !== strlen($line)){
+				if(@file_put_contents($file, $line, LOCK_EX) !== strlen($line)){
 					@unlink($file);
 					exit('修改失败：无法完整写入 '.$file);
 				}

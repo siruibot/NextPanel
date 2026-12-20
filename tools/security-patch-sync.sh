@@ -669,6 +669,10 @@ run_pma_sync() {
   if [[ "$(site_mode)" == "cdn" ]]; then
     ST_PMA_STATE="skipped"; ST_PMA_MESSAGE="CDN 模式未安装 phpMyAdmin"; return 0
   fi
+  if [[ -L "$PMA_BASE" ]]; then
+    ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 基础目录为符号链接，拒绝更新"
+    sp_warn "$ST_PMA_MESSAGE"; return 2
+  fi
   local runtime="$PMA_BASE/runtime"
   local pma_dir=""
   if [[ -f "$runtime/index.php" ]]; then
@@ -783,6 +787,11 @@ run_pma_sync() {
   if grep -qE '(^/|(^|/)\.\.(/|$))' "$list_file"; then
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 归档包含越界路径，已拒绝"; sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
+  # 官方 all-languages 归档只应包含普通文件与目录；符号链接/硬链接/设备节点
+  # 可能借解压写入目录之外或制造特殊文件，整包拒绝。
+  if tar -tvzf "$archive" 2>/dev/null | grep -qE '^[lhcbps]'; then
+    cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 归档包含链接或特殊文件，已拒绝"; sp_warn "$ST_PMA_MESSAGE"; return 2
+  fi
   if ! tar -xzf "$archive" -C "$extract_dir" 2>/dev/null; then
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="phpMyAdmin 归档解压失败"; sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
@@ -795,8 +804,8 @@ run_pma_sync() {
 
   local cfg_src="$pma_dir/config.inc.php"
   [[ -f "$cfg_src" ]] || cfg_src="$PMA_BASE/mysql/config.inc.php"
-  if [[ ! -f "$cfg_src" ]]; then
-    cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="缺少 config.inc.php，无法安全切换"; sp_warn "$ST_PMA_MESSAGE"; return 2
+  if [[ ! -f "$cfg_src" || -L "$cfg_src" ]]; then
+    cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="缺少 config.inc.php 或配置为符号链接，无法安全切换"; sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
   local nonce stage backup had_runtime=0
   nonce="$(date +%s).$$.$RANDOM"
@@ -809,7 +818,7 @@ run_pma_sync() {
     rm -rf "$stage" 2>/dev/null || true
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="复制 config.inc.php 失败，已取消更新"; sp_warn "$ST_PMA_MESSAGE"; return 2
   fi
-  chmod -R a+rX,go-w "$stage" 2>/dev/null || true
+  chmod -R a+rX,go-w,a-s "$stage" 2>/dev/null || true
   chmod 600 "$stage/config.inc.php" 2>/dev/null || {
     rm -rf "$stage" 2>/dev/null || true
     cleanup_pma_tmp; ST_PMA_STATE="failed"; ST_PMA_MESSAGE="收紧 config.inc.php 权限失败，已取消更新"; sp_warn "$ST_PMA_MESSAGE"; return 2
@@ -912,7 +921,9 @@ check_all() {
     fi
   fi
   if [[ "$MYSQL_ON" -eq 1 && "$(site_mode)" != "cdn" ]]; then
-    if command -v "$DOCKER_BIN" >/dev/null 2>&1 && "$DOCKER_BIN" ps -a --format '{{.Names}}' 2>/dev/null | grep -Fxq mysql8; then
+    local mysql_names=""
+    mysql_names="$("$DOCKER_BIN" ps -a --format '{{.Names}}' 2>/dev/null || true)"
+    if command -v "$DOCKER_BIN" >/dev/null 2>&1 && grep -Fxq mysql8 <<< "$mysql_names"; then
       sp_log "[OK] MySQL 当前版本：$(mysql_container_version)（每日 build --pull mysql:8.4 同步官方补丁）"
     else
       sp_log "[SKIP] 未发现 mysql8 容器"

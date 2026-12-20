@@ -61,8 +61,8 @@ class RewritesControl extends Control
 
 			change_to_user($user['uid'], $user['gid']);
 			if (file_exists($file)) {
-				$content = file_get_contents($file);
-				$this->_tpl->assign('content', $content);
+				$content = @file_get_contents($file);
+				$this->_tpl->assign('content', $content === false ? '' : $content);
 			}
 			change_to_super();
 		}
@@ -195,8 +195,8 @@ class RewritesControl extends Control
 		$file = dirname(__FILE__) . '/rewrite/'.$name.'.conf';
 
 		if(file_exists($file)){
-			$content = file_get_contents($file);
-			$result = ['code'=>0, 'content'=>$content];
+			$content = @file_get_contents($file);
+			$result = ['code'=>0, 'content'=>$content === false ? '' : $content];
 			echo json_encode($result);
 			exit;
 		}else{

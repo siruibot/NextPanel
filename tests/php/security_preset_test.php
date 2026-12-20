@@ -1697,6 +1697,37 @@ if (class_exists('SecpresetAPI')) {
 		}
 	}
 	preset_check('HTTPoxy Proxy 与主机/Cookie/云认证身份伪造头全部被拒绝', $round126Ok);
+	$round128Poison = array(
+		'secpreset_poison_proxyauth_v1' => 'Proxy-Authorization',
+		'secpreset_poison_xsslclientcert_v1' => 'X-SSL-Client-Cert',
+		'secpreset_poison_xsslclientverify_v1' => 'X-SSL-Client-Verify',
+		'secpreset_poison_xsslclientdn_v1' => 'X-SSL-Client-DN',
+		'secpreset_poison_xfwdtlsclientcert_v1' => 'X-Forwarded-Tls-Client-Cert',
+		'secpreset_poison_xclientcerthdr_v1' => 'X-Client-Cert',
+		'secpreset_poison_sslclientcert_v1' => 'SSL_CLIENT_CERT',
+		'secpreset_poison_sslclientdn_v1' => 'SSL_CLIENT_S_DN',
+		'secpreset_poison_xmsprincipalname_v1' => 'X-MS-CLIENT-PRINCIPAL-NAME',
+		'secpreset_poison_xamznoidcidentity_v1' => 'X-Amzn-Oidc-Identity',
+		'secpreset_poison_xgoogauthuserid_v1' => 'X-Goog-Authenticated-User-Id',
+		'secpreset_poison_xauthreqpref_v1' => 'X-Auth-Request-Preferred-Username',
+		'secpreset_poison_xremotegroups_v1' => 'X-Remote-Groups',
+		'secpreset_poison_xauthreqroles_v1' => 'X-Auth-Request-Roles',
+	);
+	$round128Ok = true;
+	foreach ($round128Poison as $chainName => $headerName) {
+		if (!isset($chains[$chainName])
+			|| $chains[$chainName]['table'] !== '!sec_preset_deny'
+			|| $chains[$chainName]['arr']['action'] !== 'deny'
+			|| !isset($chains[$chainName]['models']['acl_header'])
+			|| $chains[$chainName]['models']['acl_header']['header'] !== $headerName
+			|| intval($chains[$chainName]['models']['acl_header']['regex']) !== 1
+			|| intval($chains[$chainName]['models']['acl_header']['nc']) !== 1
+			|| $chains[$chainName]['models']['acl_header']['val'] !== '.*') {
+			$round128Ok = false;
+		}
+	}
+	preset_check('代理凭据头与 mTLS 客户端证书/云身份补充伪造头全部被拒绝', $round128Ok);
+
 	preset_check('漏洞利用规则拦截 PHP-CGI 查询串参数注入且不误伤普通参数',
 		$exploitRe !== ''
 		&& preg_match($exploitRe, '?-d+allow_url_include%3d1+-d+auto_prepend_file%3dphp://input') === 1

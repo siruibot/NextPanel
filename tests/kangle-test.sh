@@ -13913,6 +13913,53 @@ grep -Fq 'php tests/php/security_auto_patch_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 security_auto_patch_test 与安全补丁同步夹具测试已接线" \
   || bad "本轮新增测试未注册"
 
+# ── 第 128 轮：mTLS/代理凭据头预设加固、补丁归档校验与 PHP 可靠性 ──
+R128_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R128_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R128_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+R128_TOOL="$ROOT/tools/security-patch-sync.sh"
+grep -Fq "=> 'Proxy-Authorization'" "$R128_SEC" \
+  && grep -Fq "=> 'X-SSL-Client-Cert'" "$R128_SEC" \
+  && grep -Fq "=> 'X-SSL-Client-Verify'" "$R128_SEC" \
+  && grep -Fq "=> 'X-SSL-Client-DN'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Forwarded-Tls-Client-Cert'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Client-Cert'" "$R128_SEC" \
+  && grep -Fq "=> 'SSL_CLIENT_CERT'" "$R128_SEC" \
+  && grep -Fq "=> 'SSL_CLIENT_S_DN'" "$R128_SEC" \
+  && grep -Fq "=> 'X-MS-CLIENT-PRINCIPAL-NAME'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Amzn-Oidc-Identity'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Goog-Authenticated-User-Id'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Auth-Request-Preferred-Username'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Remote-Groups'" "$R128_SEC" \
+  && grep -Fq "=> 'X-Auth-Request-Roles'" "$R128_SEC" \
+  && grep -Fq "'secpreset_cdn_poison_proxyauth_v1', 'Proxy-Authorization', 'xorig'" "$R128_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_xsslclientcert_v1', 'X-SSL-Client-Cert', 'xorig'" "$R128_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_xfwdtlsclientcert_v1', 'X-Forwarded-Tls-Client-Cert', 'xorig'" "$R128_CDNP" \
+  && grep -Fq "'secpreset_cdn_poison_sslclientcert_v1', 'SSL_CLIENT_CERT', 'xorig'" "$R128_CDNP" \
+  && grep -Fq 'Proxy-Authorization 代理凭据头拦截' "$R128_TPL" \
+  && grep -Fq 'mTLS 客户端证书伪造头拦截' "$R128_TPL" \
+  && ok "Web/CDN 预设新增 Proxy-Authorization 与 mTLS 客户端证书/云身份补充伪造头拦截" \
+  || bad "安全预设缺少 mTLS/代理凭据补充伪造头或文案未同步"
+grep -Fq "grep -qE '^[lhcbps]'" "$R128_TOOL" \
+  && grep -Fq 'chmod -R a+rX,go-w,a-s "$stage"' "$R128_TOOL" \
+  && grep -Fq -- '-L "$cfg_src"' "$R128_TOOL" \
+  && grep -Fq 'if [[ -L "$PMA_BASE" ]]' "$R128_TOOL" \
+  && grep -Fq 'grep -Fxq mysql8 <<< "$mysql_names"' "$R128_TOOL" \
+  && ok "安全补丁脚本拒绝链接/特殊归档、剥离 suid/sgid 并修复 --check pipefail" \
+  || bad "安全补丁脚本归档/符号链接/pipefail 加固缺失"
+grep -Fq "!is_link(\$dir) && is_dir(\$dir) && file_exists(\$dir . '/fullchain.cer')" "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+  && grep -Fq "if (\$crt === false || \$key === false || \$crt === '' || \$key === '')" "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
+  && grep -Fq 'is_link($file)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/phpini.lib.php" \
+  && grep -Fq '@file_put_contents($tmp, $payload, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq "\$content === false ? '' : \$content" "$ROOT/data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php" \
+  && ok "ACME/php.ini/phpset/rewrites 可靠性守卫已接线" \
+  || bad "第128轮 PHP 可靠性守卫缺失"
+grep -Fq 'php tests/php/mtls_reliability_r128_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP mtls_reliability_r128_test: PASS=' "$ROOT/tests/php/mtls_reliability_r128_test.php" \
+  && grep -Fq 'phpMyAdmin 归档包含链接或特殊文件' "$ROOT/tests/security-test.sh" \
+  && ok "本轮新增 mtls_reliability_r128_test 与含链接归档拒绝夹具已接线" \
+  || bad "本轮新增测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

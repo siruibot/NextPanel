@@ -101,6 +101,20 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XAMZNTOKEN = 'secpreset_cdn_poison_xamzntoken_v1';
 	const CHAIN_POISON_XGOOGIAP = 'secpreset_cdn_poison_xgoogiap_v1';
 	const CHAIN_POISON_XGOOGAUTHUSER = 'secpreset_cdn_poison_xgoogauthuser_v1';
+	const CHAIN_POISON_PROXYAUTH = 'secpreset_cdn_poison_proxyauth_v1';
+	const CHAIN_POISON_XSSLCLIENTCERT = 'secpreset_cdn_poison_xsslclientcert_v1';
+	const CHAIN_POISON_XSSLCLIENTVERIFY = 'secpreset_cdn_poison_xsslclientverify_v1';
+	const CHAIN_POISON_XSSLCLIENTDN = 'secpreset_cdn_poison_xsslclientdn_v1';
+	const CHAIN_POISON_XFWDTLSCLIENTCERT = 'secpreset_cdn_poison_xfwdtlsclientcert_v1';
+	const CHAIN_POISON_XCLIENTCERTHDR = 'secpreset_cdn_poison_xclientcerthdr_v1';
+	const CHAIN_POISON_SSLCLIENTCERT = 'secpreset_cdn_poison_sslclientcert_v1';
+	const CHAIN_POISON_SSLCLIENTDN = 'secpreset_cdn_poison_sslclientdn_v1';
+	const CHAIN_POISON_XMSPRINCIPALNAME = 'secpreset_cdn_poison_xmsprincipalname_v1';
+	const CHAIN_POISON_XAMZNOIDCIDENTITY = 'secpreset_cdn_poison_xamznoidcidentity_v1';
+	const CHAIN_POISON_XGOOGAUTHUSERID = 'secpreset_cdn_poison_xgoogauthuserid_v1';
+	const CHAIN_POISON_XAUTHREQPREF = 'secpreset_cdn_poison_xauthreqpref_v1';
+	const CHAIN_POISON_XREMOTEGROUPS = 'secpreset_cdn_poison_xremotegroups_v1';
+	const CHAIN_POISON_XAUTHREQROLES = 'secpreset_cdn_poison_xauthreqroles_v1';
 
 	public function rulesFingerprint()
 	{
@@ -635,6 +649,20 @@ class CdnpresetAPI extends API
 			'xamzntoken' => array('secpreset_cdn_poison_xamzntoken_v1', 'X-Amzn-Oidc-Access-Token', 'xorig'),
 			'xgoogiap' => array('secpreset_cdn_poison_xgoogiap_v1', 'X-Goog-IAP-JWT-Assertion', 'xorig'),
 			'xgoogauthuser' => array('secpreset_cdn_poison_xgoogauthuser_v1', 'X-Goog-Authenticated-User-Email', 'xorig'),
+			'proxyauth' => array('secpreset_cdn_poison_proxyauth_v1', 'Proxy-Authorization', 'xorig'),
+			'xsslclientcert' => array('secpreset_cdn_poison_xsslclientcert_v1', 'X-SSL-Client-Cert', 'xorig'),
+			'xsslclientverify' => array('secpreset_cdn_poison_xsslclientverify_v1', 'X-SSL-Client-Verify', 'xorig'),
+			'xsslclientdn' => array('secpreset_cdn_poison_xsslclientdn_v1', 'X-SSL-Client-DN', 'xorig'),
+			'xfwdtlsclientcert' => array('secpreset_cdn_poison_xfwdtlsclientcert_v1', 'X-Forwarded-Tls-Client-Cert', 'xorig'),
+			'xclientcerthdr' => array('secpreset_cdn_poison_xclientcerthdr_v1', 'X-Client-Cert', 'xorig'),
+			'sslclientcert' => array('secpreset_cdn_poison_sslclientcert_v1', 'SSL_CLIENT_CERT', 'xorig'),
+			'sslclientdn' => array('secpreset_cdn_poison_sslclientdn_v1', 'SSL_CLIENT_S_DN', 'xorig'),
+			'xmsprincipalname' => array('secpreset_cdn_poison_xmsprincipalname_v1', 'X-MS-CLIENT-PRINCIPAL-NAME', 'xorig'),
+			'xamznoidcidentity' => array('secpreset_cdn_poison_xamznoidcidentity_v1', 'X-Amzn-Oidc-Identity', 'xorig'),
+			'xgoogauthuserid' => array('secpreset_cdn_poison_xgoogauthuserid_v1', 'X-Goog-Authenticated-User-Id', 'xorig'),
+			'xauthreqpref' => array('secpreset_cdn_poison_xauthreqpref_v1', 'X-Auth-Request-Preferred-Username', 'xorig'),
+			'xremotegroups' => array('secpreset_cdn_poison_xremotegroups_v1', 'X-Remote-Groups', 'xorig'),
+			'xauthreqroles' => array('secpreset_cdn_poison_xauthreqroles_v1', 'X-Auth-Request-Roles', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

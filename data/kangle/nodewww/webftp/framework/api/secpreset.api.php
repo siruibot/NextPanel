@@ -107,6 +107,20 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XAMZNTOKEN = 'secpreset_poison_xamzntoken_v1';
 	const CHAIN_POISON_XGOOGIAP = 'secpreset_poison_xgoogiap_v1';
 	const CHAIN_POISON_XGOOGAUTHUSER = 'secpreset_poison_xgoogauthuser_v1';
+	const CHAIN_POISON_PROXYAUTH = 'secpreset_poison_proxyauth_v1';
+	const CHAIN_POISON_XSSLCLIENTCERT = 'secpreset_poison_xsslclientcert_v1';
+	const CHAIN_POISON_XSSLCLIENTVERIFY = 'secpreset_poison_xsslclientverify_v1';
+	const CHAIN_POISON_XSSLCLIENTDN = 'secpreset_poison_xsslclientdn_v1';
+	const CHAIN_POISON_XFWDTLSCLIENTCERT = 'secpreset_poison_xfwdtlsclientcert_v1';
+	const CHAIN_POISON_XCLIENTCERTHDR = 'secpreset_poison_xclientcerthdr_v1';
+	const CHAIN_POISON_SSLCLIENTCERT = 'secpreset_poison_sslclientcert_v1';
+	const CHAIN_POISON_SSLCLIENTDN = 'secpreset_poison_sslclientdn_v1';
+	const CHAIN_POISON_XMSPRINCIPALNAME = 'secpreset_poison_xmsprincipalname_v1';
+	const CHAIN_POISON_XAMZNOIDCIDENTITY = 'secpreset_poison_xamznoidcidentity_v1';
+	const CHAIN_POISON_XGOOGAUTHUSERID = 'secpreset_poison_xgoogauthuserid_v1';
+	const CHAIN_POISON_XAUTHREQPREF = 'secpreset_poison_xauthreqpref_v1';
+	const CHAIN_POISON_XREMOTEGROUPS = 'secpreset_poison_xremotegroups_v1';
+	const CHAIN_POISON_XAUTHREQROLES = 'secpreset_poison_xauthreqroles_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2069,6 +2083,22 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XAMZNTOKEN => 'X-Amzn-Oidc-Access-Token',
 			self::CHAIN_POISON_XGOOGIAP => 'X-Goog-IAP-JWT-Assertion',
 			self::CHAIN_POISON_XGOOGAUTHUSER => 'X-Goog-Authenticated-User-Email',
+			/* 代理凭据头与 mTLS 客户端证书头：应用信任这些头做认证/授权时可被伪造绕过；
+			 * 云网关身份补充头同理直接拒绝。 */
+			self::CHAIN_POISON_PROXYAUTH => 'Proxy-Authorization',
+			self::CHAIN_POISON_XSSLCLIENTCERT => 'X-SSL-Client-Cert',
+			self::CHAIN_POISON_XSSLCLIENTVERIFY => 'X-SSL-Client-Verify',
+			self::CHAIN_POISON_XSSLCLIENTDN => 'X-SSL-Client-DN',
+			self::CHAIN_POISON_XFWDTLSCLIENTCERT => 'X-Forwarded-Tls-Client-Cert',
+			self::CHAIN_POISON_XCLIENTCERTHDR => 'X-Client-Cert',
+			self::CHAIN_POISON_SSLCLIENTCERT => 'SSL_CLIENT_CERT',
+			self::CHAIN_POISON_SSLCLIENTDN => 'SSL_CLIENT_S_DN',
+			self::CHAIN_POISON_XMSPRINCIPALNAME => 'X-MS-CLIENT-PRINCIPAL-NAME',
+			self::CHAIN_POISON_XAMZNOIDCIDENTITY => 'X-Amzn-Oidc-Identity',
+			self::CHAIN_POISON_XGOOGAUTHUSERID => 'X-Goog-Authenticated-User-Id',
+			self::CHAIN_POISON_XAUTHREQPREF => 'X-Auth-Request-Preferred-Username',
+			self::CHAIN_POISON_XREMOTEGROUPS => 'X-Remote-Groups',
+			self::CHAIN_POISON_XAUTHREQROLES => 'X-Auth-Request-Roles',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

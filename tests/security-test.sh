@@ -424,6 +424,30 @@ fi
   && ok "校验失败保留旧版 5.2.4 并记录 failed 状态" \
   || bad "校验失败后旧版 phpMyAdmin 被破坏或状态未记 failed"
 
+# 归档包含符号链接必须整包拒绝（防借解压越界写入）
+mkdir -p "$AP/src/phpMyAdmin-5.2.6-all-languages/libraries/classes"
+printf '<?php // evil-link-526\n' > "$AP/src/phpMyAdmin-5.2.6-all-languages/index.php"
+printf "<?php\nclass Version { public const VERSION = '5.2.6' . VERSION_SUFFIX; }\n" > "$AP/src/phpMyAdmin-5.2.6-all-languages/libraries/classes/Version.php"
+ln -s /etc/passwd "$AP/src/phpMyAdmin-5.2.6-all-languages/evil-link"
+tar -czf "$AP/pma-5.2.6.tar.gz" -C "$AP/src" phpMyAdmin-5.2.6-all-languages
+sha256sum "$AP/pma-5.2.6.tar.gz" | awk '{print $1"  phpMyAdmin-5.2.6-all-languages.tar.gz"}' > "$AP/pma-5.2.6.sha256"
+printf '{"version":"5.2.6"}\n' > "$AP/pma-version-526.json"
+if env NP_SECURITY_PATCH_ENV_FILE="$AP/pma.env" NP_PMA_BASE_DIR="$AP/pma" \
+  NP_PMA_VERSION_FILE="$AP/pma-version-526.json" \
+  NP_PMA_ARCHIVE_FILE="$AP/pma-5.2.6.tar.gz" \
+  NP_PMA_CHECKSUM_FILE="$AP/pma-5.2.6.sha256" \
+  NP_SECURITY_PATCH_STATE_DIR="$AP/state" \
+  NP_SECURITY_PATCH_STATUS_CACHE="$AP/cache/status" \
+  "$SPTS" --apply >/dev/null 2>&1; then
+  bad "含符号链接的 phpMyAdmin 归档未被拒绝"
+else
+  ok "含符号链接的 phpMyAdmin 归档被拒绝（exit 非 0）"
+fi
+[[ "$(sed -n "s/.*VERSION = '\([0-9.]*\)'.*/\1/p" "$AP/pma/runtime/libraries/classes/Version.php" | head -n1)" == "5.2.4" ]] \
+  && grep -Fq 'PMA_MESSAGE=phpMyAdmin 归档包含链接或特殊文件，已拒绝' "$AP/cache/status" \
+  && ok "链接归档拒绝后保留旧版 5.2.4 并记录明确原因" \
+  || bad "链接归档拒绝后旧版被破坏或状态消息缺失"
+
 # 一键开关：写 .env 四键 + 安装/移除 cron + 状态缓存
 cat > "$AP/toggle.env" <<'EOF'
 KANGLE_MODE=full

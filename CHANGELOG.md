@@ -186,6 +186,36 @@
 
 ### Changed
 
+- 安全预设补充 mTLS/代理凭据伪造头拦截、补丁同步归档校验与 PHP 可靠性守卫：
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    Web/CDN 污染头拦截新增 `Proxy-Authorization`、`X-SSL-Client-Cert`/`X-SSL-Client-Verify`/
+    `X-SSL-Client-DN`、`X-Forwarded-Tls-Client-Cert`、`X-Client-Cert`、`SSL_CLIENT_CERT`/
+    `SSL_CLIENT_S_DN`（mTLS 客户端证书伪造头）及 `X-MS-CLIENT-PRINCIPAL-NAME`、
+    `X-Amzn-Oidc-Identity`、`X-Goog-Authenticated-User-Id`、
+    `X-Auth-Request-Preferred-Username`、`X-Remote-Groups`、`X-Auth-Request-Roles`
+    云网关身份补充头，CDN 规则继续聚合到 `xorig` 特性；[add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)
+    文案同步说明。
+  - [security-patch-sync.sh](tools/security-patch-sync.sh)：phpMyAdmin 官方归档新增
+    符号链接/硬链接/设备节点整包拒绝（`tar -tvzf` 首字符白名单），解压后统一剥离
+    suid/sgid（`chmod -R a+rX,go-w,a-s`）；拒绝 `runtime`/配置/基础目录为符号链接；
+    修复 `--check` 在 `pipefail` 下 `docker ps | grep -q` 可能提前 SIGPIPE 误判。
+  - [acmessl.ctl.php](data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php)：证书目录扫描
+    跳过符号链接；详情页校验真实域名与证书/私钥可读性，损坏时安全提示返回列表；
+    [phpini.lib.php](data/kangle/nodewww/webftp/framework/lib/phpini.lib.php)：`np_ini_write()`
+    拒绝目标软链、拒绝数组内容、使用随机临时名 + `LOCK_EX` + 显式 0644 原子替换；
+    [phpset.ctl.php](data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php)：FPM 扩展探测缓存
+    与 `enable-*.ini` 写入加 `LOCK_EX`；[rewrites.ctl.php](data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php)：
+    `.htaccess`/规则读取失败降级为空串不再向模板传 false。
+  - 测试：新增 [mtls_reliability_r128_test.php](tests/php/mtls_reliability_r128_test.php)（10 PASS）；
+    [security_preset_test.php](tests/php/security_preset_test.php) 292 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 204 PASS；
+    [security-test.sh](tests/security-test.sh) 增加含符号链接 phpMyAdmin 归档拒绝夹具（152 PASS）；
+    [kangle-test.sh](tests/kangle-test.sh) 扩展第 128 轮断言（1739 PASS）。
+  - 回归：`make php-test` 119 个单测文件全部通过、`kangle-test.sh` 1739 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 152 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - PHP / MySQL / phpMyAdmin 官方安全补丁默认自动同步与后台一键开关：
   - 新增 [security-patch-sync.sh](tools/security-patch-sync.sh)：统一同步三组件官方最新安全补丁/漏洞补丁。
     PHP 调用既有 [php-security-sync.sh](tools/php-security-sync.sh) 按官方安全基线与 php.net 最新版本重建
