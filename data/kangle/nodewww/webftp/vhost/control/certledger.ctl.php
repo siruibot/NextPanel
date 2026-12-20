@@ -206,7 +206,8 @@ class CertledgerControl extends Control
 	{
 		$this->require_post();
 		$vhost = getRole('vhost');
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
+		// id[] 数组在 PHP 8 经 intval() 会变成 1，可能误删 id=1 台账行；统一标量读取。
+		$id = intval(ep_request_str('id', '0'));
 
 		if ($id <= 0) {
 			exit('参数错误');
@@ -425,6 +426,34 @@ class CertledgerControl extends Control
 		$pdo = $this->pdo();
 
 		if (!$pdo) {
+			return $ready;
+		}
+
+		/* 低负载：表与索引已齐时用只读 sqlite_master 预检直接返回，跳过
+		 * CREATE TABLE/INDEX 的 DDL 与 SQLite schema 写锁（列表页高频触发）。 */
+		$has_table = false;
+		$has_index = false;
+
+		try {
+			$sth = $pdo->prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = :name");
+
+			if ($sth && $sth->execute(array(':name' => self::TABLE))) {
+				$has_table = ($sth->fetchColumn() === self::TABLE);
+			}
+
+			$sth = $pdo->prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = :name");
+
+			if ($sth && $sth->execute(array(':name' => 'idx_cert_ledger_vhost'))) {
+				$has_index = ($sth->fetchColumn() === 'idx_cert_ledger_vhost');
+			}
+		}
+		catch (Throwable $e) {
+			$has_table = false;
+			$has_index = false;
+		}
+
+		if ($has_table && $has_index) {
+			$ready = true;
 			return $ready;
 		}
 

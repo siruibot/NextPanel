@@ -35,6 +35,35 @@ class AdmincronDAO extends DAO
 	 */
 	public function ensureTable()
 	{
+		/* 低负载：先用只读 PRAGMA 判断表与列是否已齐；已存在时跳过
+		 * CREATE TABLE 的 DDL/schema 写锁（计划任务列表/保存每次请求都会调用）。 */
+		$cols = $this->executex('PRAGMA table_info(admin_cron)', 'rows');
+		$has_id = false;
+		$has_flock = false;
+
+		if (is_array($cols)) {
+			foreach ($cols as $col) {
+				if (!is_array($col) || !isset($col['name']) || !is_scalar($col['name'])) {
+					continue;
+				}
+
+				if ($col['name'] === 'id') {
+					$has_id = true;
+				}
+				else if ($col['name'] === 'flock') {
+					$has_flock = true;
+				}
+			}
+		}
+
+		if ($has_id) {
+			if ($has_flock) {
+				return true;
+			}
+
+			return $this->executex('ALTER TABLE admin_cron ADD COLUMN flock INTEGER NOT NULL DEFAULT 1');
+		}
+
 		$sql = 'CREATE TABLE IF NOT EXISTS admin_cron ('
 			. 'id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,'
 			. 'name TEXT NULL,'
@@ -54,7 +83,7 @@ class AdmincronDAO extends DAO
 
 		if (is_array($cols)) {
 			foreach ($cols as $col) {
-				if (isset($col['name']) && $col['name'] === 'flock') {
+				if (is_array($col) && isset($col['name']) && $col['name'] === 'flock') {
 					return true;
 				}
 			}

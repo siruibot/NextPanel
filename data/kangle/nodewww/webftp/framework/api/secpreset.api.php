@@ -86,6 +86,10 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XAUTHREQUSER = 'secpreset_poison_xauthrequser_v1';
 	const CHAIN_POISON_XFWDEMAIL = 'secpreset_poison_xfwdemail_v1';
 	const CHAIN_POISON_XFWDPREF = 'secpreset_poison_xfwdpref_v1';
+	const CHAIN_POISON_XORIGINIP = 'secpreset_poison_xoriginip_v1';
+	const CHAIN_POISON_XREMOTEIP = 'secpreset_poison_xremoteip_v1';
+	const CHAIN_POISON_XREMOTEADDR = 'secpreset_poison_xremoteaddr_v1';
+	const CHAIN_POISON_XPROXYUSERIP = 'secpreset_poison_xproxyuserip_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2019,6 +2023,10 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XAUTHREQUSER => 'X-Auth-Request-User',
 			self::CHAIN_POISON_XFWDEMAIL => 'X-Forwarded-Email',
 			self::CHAIN_POISON_XFWDPREF => 'X-Forwarded-Preferred-Username',
+			self::CHAIN_POISON_XORIGINIP => 'X-Originating-IP',
+			self::CHAIN_POISON_XREMOTEIP => 'X-Remote-IP',
+			self::CHAIN_POISON_XREMOTEADDR => 'X-Remote-Addr',
+			self::CHAIN_POISON_XPROXYUSERIP => 'X-ProxyUser-Ip',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2901,7 +2909,7 @@ class SecpresetAPI extends API
 			),
 			'mark_add_header#csp' => array(
 				'attr' => 'Content-Security-Policy',
-				'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests",
+				'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests; block-all-mixed-content",
 				'force' => 0,
 			),
 			'mark_add_header#coop' => array(
@@ -2935,6 +2943,7 @@ class SecpresetAPI extends API
 			'mark_remove_header#pagespeed' => array('attr' => 'X-Page-Speed', 'val' => '.*'),
 			'mark_remove_header#modpagespeed' => array('attr' => 'X-Mod-Pagespeed', 'val' => '.*'),
 			'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
+			'mark_remove_header#sourcefiles' => array('attr' => 'X-SourceFiles', 'val' => '.*'),
 		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {

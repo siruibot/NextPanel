@@ -33,7 +33,8 @@ class InfoControl extends Control
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$vhost = getRole('vhost');
-		$name = intval(isset($_REQUEST['name']) ? $_REQUEST['name'] : 0);
+		// name[] 数组经 intval() 会误算为 1；统一标量读取。
+		$name = intval(ep_request_str('name', '0'));
 		// 错误页地址是站点内路径：用 dir 过滤拒绝 '..' 与 shell/XML 元字符，
 		// 错误码限定为合法 HTTP 状态码，避免把 0 或任意文本写进 kangle 配置。
 		$value = filterParam(isset($_REQUEST['value']) ? $_REQUEST['value'] : '', 'dir');

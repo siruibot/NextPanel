@@ -2767,6 +2767,10 @@ $deepPoison = array(
 	'secpreset_poison_xauthrequser_v1' => 'X-Auth-Request-User',
 	'secpreset_poison_xfwdemail_v1' => 'X-Forwarded-Email',
 	'secpreset_poison_xfwdpref_v1' => 'X-Forwarded-Preferred-Username',
+	'secpreset_poison_xoriginip_v1' => 'X-Originating-IP',
+	'secpreset_poison_xremoteip_v1' => 'X-Remote-IP',
+	'secpreset_poison_xremoteaddr_v1' => 'X-Remote-Addr',
+	'secpreset_poison_xproxyuserip_v1' => 'X-ProxyUser-Ip',
 );
 $deepPoisonOk = true;
 foreach ($deepPoison as $cname => $hname) {
@@ -2792,8 +2796,10 @@ preset_check('响应加固新增 CORP/CSP object-src 与代理指纹剥离',
 	&& $hardChain['models']['mark_remove_header#pagespeed']['attr'] === 'X-Page-Speed'
 	&& $hardChain['models']['mark_remove_header#modpagespeed']['attr'] === 'X-Mod-Pagespeed'
 	&& $hardChain['models']['mark_remove_header#backend']['attr'] === 'X-Backend'
+	&& $hardChain['models']['mark_remove_header#sourcefiles']['attr'] === 'X-SourceFiles'
 	&& strpos($hardChain['models']['mark_add_header#csp']['val'], "object-src 'none'") !== false
-	&& strpos($hardChain['models']['mark_add_header#csp']['val'], 'upgrade-insecure-requests') !== false);
+	&& strpos($hardChain['models']['mark_add_header#csp']['val'], 'upgrade-insecure-requests') !== false
+	&& strpos($hardChain['models']['mark_add_header#csp']['val'], 'block-all-mixed-content') !== false);
 preset_check('部署暴露防护链新增私钥/证书/密钥库扩展拦截',
 	is_array($exposeGuard)
 	&& isset($exposeGuard['models']['acl_reg_path']['path'])

@@ -186,6 +186,35 @@
 
 ### Changed
 
+- 证书台账/首页/错误页数组入参守卫、建表只读预检与安全预设来源头/混合内容加固：
+  - [certledger.ctl.php](data/kangle/nodewww/webftp/vhost/control/certledger.ctl.php)：
+    `del()` 的 `id[]` 改为 `ep_request_str('id','0')` 标量读取，修复 `intval(array)=1`
+    可能误删 id=1 台账行；`ensureTable()` 先用 `sqlite_master` 只读预检表与
+    `idx_cert_ledger_vhost` 索引，齐全时跳过 `CREATE TABLE/INDEX` DDL，降低列表页高频
+    打开时的 SQLite schema 写锁竞争。
+  - [indexfile.ctl.php](data/kangle/nodewww/webftp/vhost/control/indexfile.ctl.php)、
+    [info.ctl.php](data/kangle/nodewww/webftp/vhost/control/info.ctl.php)：`id[]`/`name[]`
+    统一标量读取，不再被 `intval(array)` 误算为 1。
+  - [admincron.dao.php](data/kangle/nodewww/webftp/framework/dao/admincron.dao.php)：
+    `ensureTable()` 先 `PRAGMA table_info(admin_cron)` 判断表/列，表已存在且 `flock` 齐时
+    零 DDL 返回，缺列直接 `ALTER`，缺表才 `CREATE`，降低计划任务管理每次请求的
+    schema 写锁与 DDL 开销。
+  - [secpreset.api.php](data/kangle/nodewww/webftp/framework/api/secpreset.api.php)、
+    [cdnpreset.api.php](data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php)：
+    Web/CDN 新增 `X-Originating-IP`/`X-Remote-IP`/`X-Remote-Addr`/`X-ProxyUser-Ip`
+    来源伪造头拦截链（归入既有污染头特性）；CSP 追加 `block-all-mixed-content`
+    抗混合内容降级封锁，并新增剥离 `X-SourceFiles` 指纹。
+  - [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)：安全页
+    文案同步说明来源伪造头、CSP 混合内容加固与 `X-SourceFiles` 剥离。
+  - 测试：新增 [certledger_index_info_guard_test.php](tests/php/certledger_index_info_guard_test.php)
+    （14 PASS），更新 [security_deep_hardening_test.php](tests/php/security_deep_hardening_test.php)
+    （13 PASS）、[security_preset_test.php](tests/php/security_preset_test.php)（289 PASS）、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php)（201 PASS）；
+    已注册 [Makefile](Makefile) 并扩展 [kangle-test.sh](tests/kangle-test.sh) 第 123 轮断言。
+  - 回归：`make php-test` 114 个单测文件全部通过、`kangle-test.sh` 1719 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 507 PASS、`security-test.sh` 131 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 35 PASS。
+
 - 管理端数组入参/脏行守卫与安全预设二次加固（安全 / 可靠性 / 抗污染抗劫持抗投毒 / 低负载）：
   - [admincron.ctl.php](data/kangle/nodewww/webftp/admin/control/admincron.ctl.php)、
     [admincron.api.php](data/kangle/nodewww/webftp/framework/api/admincron.api.php)：

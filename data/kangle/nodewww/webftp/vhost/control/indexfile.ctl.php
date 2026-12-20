@@ -31,7 +31,8 @@ class IndexfileControl extends Control
 		$this->require_post();
 		// 访问控制/站点配置变更会调用 WHM 或远端（慢动作），只读会话：先释放文件会话锁。
 		ep_session_release_lock();
-		$id = intval(isset($_REQUEST['id']) ? $_REQUEST['id'] : 0);
+		// id[] 数组经 intval() 会误算为 1；统一标量读取。
+		$id = intval(ep_request_str('id', '0'));
 		$file = filterParam(isset($_REQUEST['file']) ? $_REQUEST['file'] : '', 'dir');
 
 		// 顺序号写入 vhostinfo.id 并参与首页文件排序：限制到正整数区间。

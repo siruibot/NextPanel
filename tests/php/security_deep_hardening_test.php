@@ -98,6 +98,10 @@ $newHeaders = array(
 	'CHAIN_POISON_XAUTHREQUSER' => array('X-Auth-Request-User', 'secpreset_poison_xauthrequser_v1', 'secpreset_cdn_poison_xauthrequser_v1'),
 	'CHAIN_POISON_XFWDEMAIL' => array('X-Forwarded-Email', 'secpreset_poison_xfwdemail_v1', 'secpreset_cdn_poison_xfwdemail_v1'),
 	'CHAIN_POISON_XFWDPREF' => array('X-Forwarded-Preferred-Username', 'secpreset_poison_xfwdpref_v1', 'secpreset_cdn_poison_xfwdpref_v1'),
+	'CHAIN_POISON_XORIGINIP' => array('X-Originating-IP', 'secpreset_poison_xoriginip_v1', 'secpreset_cdn_poison_xoriginip_v1'),
+	'CHAIN_POISON_XREMOTEIP' => array('X-Remote-IP', 'secpreset_poison_xremoteip_v1', 'secpreset_cdn_poison_xremoteip_v1'),
+	'CHAIN_POISON_XREMOTEADDR' => array('X-Remote-Addr', 'secpreset_poison_xremoteaddr_v1', 'secpreset_cdn_poison_xremoteaddr_v1'),
+	'CHAIN_POISON_XPROXYUSERIP' => array('X-ProxyUser-Ip', 'secpreset_poison_xproxyuserip_v1', 'secpreset_cdn_poison_xproxyuserip_v1'),
 );
 $headerSourceOk = true;
 foreach ($newHeaders as $const => $names) {
@@ -108,7 +112,7 @@ foreach ($newHeaders as $const => $names) {
 		$headerSourceOk = false;
 	}
 }
-t121_check('Web/CDN 预设新增十类认证/代理/客户端证书伪造头拦截链', $headerSourceOk);
+t121_check('Web/CDN 预设新增十四类认证/代理/来源/客户端证书伪造头拦截链', $headerSourceOk);
 
 t121_check('Web/CDN 响应加固新增 CORP、CSP object-src 与代理指纹剥离',
 	strpos($sec_src, "'mark_add_header#corp'") !== false
@@ -119,16 +123,20 @@ t121_check('Web/CDN 响应加固新增 CORP、CSP object-src 与代理指纹剥�
 	&& strpos($sec_src, "'X-Envoy-Upstream-Service-Time'") !== false
 	&& strpos($sec_src, "object-src 'none'") !== false
 	&& strpos($sec_src, 'upgrade-insecure-requests') !== false
+	&& strpos($sec_src, 'block-all-mixed-content') !== false
 	&& strpos($sec_src, "'X-Page-Speed'") !== false
 	&& strpos($sec_src, "'X-Mod-Pagespeed'") !== false
 	&& strpos($sec_src, "'X-Backend'") !== false
+	&& strpos($sec_src, "'X-SourceFiles'") !== false
 	&& strpos($cdn_src, "'mark_add_header#corp'") !== false
 	&& strpos($cdn_src, "'Cross-Origin-Resource-Policy'") !== false
 	&& strpos($cdn_src, "object-src 'none'") !== false
 	&& strpos($cdn_src, 'upgrade-insecure-requests') !== false
+	&& strpos($cdn_src, 'block-all-mixed-content') !== false
 	&& strpos($cdn_src, "'X-Page-Speed'") !== false
 	&& strpos($cdn_src, "'X-Mod-Pagespeed'") !== false
 	&& strpos($cdn_src, "'X-Backend'") !== false
+	&& strpos($cdn_src, "'X-SourceFiles'") !== false
 	&& strpos($cdn_src, "'X-Application-Context'") !== false);
 
 t121_check('Web/CDN 暴露与路径防护新增私钥/证书/密钥库/配置扩展',
@@ -173,7 +181,11 @@ t121_check('安全页文案说明认证伪造头/CORP/CSP object-src/私钥暴�
 	&& strpos($tpl, 'X-Auth-User') !== false
 	&& strpos($tpl, 'X-Forwarded-Preferred-Username') !== false
 	&& strpos($tpl, 'upgrade-insecure-requests') !== false
-	&& strpos($tpl, 'X-Page-Speed') !== false);
+	&& strpos($tpl, 'block-all-mixed-content') !== false
+	&& strpos($tpl, 'X-Originating-IP') !== false
+	&& strpos($tpl, 'X-ProxyUser-Ip') !== false
+	&& strpos($tpl, 'X-Page-Speed') !== false
+	&& strpos($tpl, 'X-SourceFiles') !== false);
 t121_check('安全页文案说明 BIND auth-nxdomain/dnssec-validation 防投毒',
 	strpos($tpl, 'auth-nxdomain no') !== false
 	&& strpos($tpl, 'dnssec-validation no') !== false);

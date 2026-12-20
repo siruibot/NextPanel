@@ -2070,6 +2070,10 @@ $cdnDeepPoison = array(
 	'secpreset_cdn_poison_xauthrequser_v1' => 'X-Auth-Request-User',
 	'secpreset_cdn_poison_xfwdemail_v1' => 'X-Forwarded-Email',
 	'secpreset_cdn_poison_xfwdpref_v1' => 'X-Forwarded-Preferred-Username',
+	'secpreset_cdn_poison_xoriginip_v1' => 'X-Originating-IP',
+	'secpreset_cdn_poison_xremoteip_v1' => 'X-Remote-IP',
+	'secpreset_cdn_poison_xremoteaddr_v1' => 'X-Remote-Addr',
+	'secpreset_cdn_poison_xproxyuserip_v1' => 'X-ProxyUser-Ip',
 );
 $cdnDeepPoisonOk = true;
 foreach ($cdnDeepPoison as $cname => $hname) {
@@ -2090,8 +2094,10 @@ ext_check('CDN 全局响应链新增 CORP/CSP object-src 与代理指纹剥离',
 	&& $edgeHardChain['models']['mark_remove_header#pagespeed']['attr'] === 'X-Page-Speed'
 	&& $edgeHardChain['models']['mark_remove_header#modpagespeed']['attr'] === 'X-Mod-Pagespeed'
 	&& $edgeHardChain['models']['mark_remove_header#backend']['attr'] === 'X-Backend'
+	&& $edgeHardChain['models']['mark_remove_header#sourcefiles']['attr'] === 'X-SourceFiles'
 	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], "object-src 'none'") !== false
-	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], 'upgrade-insecure-requests') !== false);
+	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], 'upgrade-insecure-requests') !== false
+	&& strpos($edgeHardChain['models']['mark_add_header#csp']['val'], 'block-all-mixed-content') !== false);
 ext_check('CDN 边缘路径规则拦截私钥/证书/密钥库暴露',
 	isset($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'])
 	&& strpos($edgeChains['secpreset_cdn_paths_v1']['models']['acl_reg_path']['path'], 'key|pem|p12|pfx|jks|keystore|kdbx|ovpn|ppk|mobileconfig') !== false);

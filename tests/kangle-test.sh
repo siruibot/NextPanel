@@ -13685,6 +13685,51 @@ grep -Fq 'php tests/php/admin_cron_backup_cdn_guard_test.php' "$ROOT/Makefile" \
   && ok "本轮新增 admin_cron_backup_cdn_guard_test 已注册到 Makefile" \
   || bad "本轮新增 PHP 测试未注册到 Makefile"
 
+# ── 第 123 轮：证书台账/首页/错误页数组入参与建表预检 + 安全预设来源头加固 ──
+R123_CERT="$ROOT/data/kangle/nodewww/webftp/vhost/control/certledger.ctl.php"
+R123_IDX="$ROOT/data/kangle/nodewww/webftp/vhost/control/indexfile.ctl.php"
+R123_INFO="$ROOT/data/kangle/nodewww/webftp/vhost/control/info.ctl.php"
+R123_DAO="$ROOT/data/kangle/nodewww/webftp/framework/dao/admincron.dao.php"
+R123_SEC="$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php"
+R123_CDNP="$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php"
+R123_TPL="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+grep -Fq "intval(ep_request_str('id', '0'))" "$R123_CERT" \
+  && grep -Fq "sqlite_master WHERE type = 'table'" "$R123_CERT" \
+  && grep -Fq 'idx_cert_ledger_vhost' "$R123_CERT" \
+  && grep -Fq 'if ($has_table && $has_index)' "$R123_CERT" \
+  && grep -Fq "intval(ep_request_str('id', '0'))" "$R123_IDX" \
+  && grep -Fq "intval(ep_request_str('name', '0'))" "$R123_INFO" \
+  && grep -Fq "PRAGMA table_info(admin_cron)" "$R123_DAO" \
+  && [ "$(grep -Fc "PRAGMA table_info(admin_cron)" "$R123_DAO")" -ge 2 ] \
+  && ok "证书台账/首页文件/错误页数组入参标量化与建表只读预检已接线" \
+  || bad "证书台账/首页文件/错误页仍存在数组入参或建表重复 DDL 风险"
+grep -Fq 'CHAIN_POISON_XORIGINIP' "$R123_SEC" \
+  && grep -Fq "CHAIN_POISON_XORIGINIP => 'X-Originating-IP'" "$R123_SEC" \
+  && grep -Fq "CHAIN_POISON_XREMOTEIP => 'X-Remote-IP'" "$R123_SEC" \
+  && grep -Fq "CHAIN_POISON_XREMOTEADDR => 'X-Remote-Addr'" "$R123_SEC" \
+  && grep -Fq "CHAIN_POISON_XPROXYUSERIP => 'X-ProxyUser-Ip'" "$R123_SEC" \
+  && grep -Fq 'CHAIN_POISON_XORIGINIP' "$R123_CDNP" \
+  && grep -Fq "'X-Originating-IP'" "$R123_CDNP" \
+  && grep -Fq "'X-Remote-IP'" "$R123_CDNP" \
+  && grep -Fq "'X-Remote-Addr'" "$R123_CDNP" \
+  && grep -Fq "'X-ProxyUser-Ip'" "$R123_CDNP" \
+  && grep -Fq 'block-all-mixed-content' "$R123_SEC" \
+  && grep -Fq 'block-all-mixed-content' "$R123_CDNP" \
+  && grep -Fq "'X-SourceFiles'" "$R123_SEC" \
+  && grep -Fq "'X-SourceFiles'" "$R123_CDNP" \
+  && ok "安全预设新增来源伪造 IP 头拦截/CSP 混合内容加固/X-SourceFiles 剥离" \
+  || bad "安全预设缺少来源伪造 IP 头/CSP 混合内容加固/X-SourceFiles 剥离"
+grep -Fq 'X-Originating-IP' "$R123_TPL" \
+  && grep -Fq 'X-ProxyUser-Ip' "$R123_TPL" \
+  && grep -Fq 'block-all-mixed-content' "$R123_TPL" \
+  && grep -Fq 'X-SourceFiles' "$R123_TPL" \
+  && ok "后台安全页文案同步说明来源伪造头/混合内容加固/指纹剥离" \
+  || bad "后台安全页文案未同步第123轮安全能力"
+grep -Fq 'php tests/php/certledger_index_info_guard_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP certledger_index_info_guard_test: PASS=' "$ROOT/tests/php/certledger_index_info_guard_test.php" \
+  && ok "本轮新增 certledger_index_info_guard_test 已注册到 Makefile" \
+  || bad "本轮新增 PHP 测试未注册到 Makefile"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

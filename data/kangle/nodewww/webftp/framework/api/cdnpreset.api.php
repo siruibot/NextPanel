@@ -80,6 +80,10 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XAUTHREQUSER = 'secpreset_cdn_poison_xauthrequser_v1';
 	const CHAIN_POISON_XFWDEMAIL = 'secpreset_cdn_poison_xfwdemail_v1';
 	const CHAIN_POISON_XFWDPREF = 'secpreset_cdn_poison_xfwdpref_v1';
+	const CHAIN_POISON_XORIGINIP = 'secpreset_cdn_poison_xoriginip_v1';
+	const CHAIN_POISON_XREMOTEIP = 'secpreset_cdn_poison_xremoteip_v1';
+	const CHAIN_POISON_XREMOTEADDR = 'secpreset_cdn_poison_xremoteaddr_v1';
+	const CHAIN_POISON_XPROXYUSERIP = 'secpreset_cdn_poison_xproxyuserip_v1';
 
 	public function rulesFingerprint()
 	{
@@ -589,6 +593,10 @@ class CdnpresetAPI extends API
 			'xauthrequser' => array('secpreset_cdn_poison_xauthrequser_v1', 'X-Auth-Request-User', 'xorig'),
 			'xfwdemail' => array('secpreset_cdn_poison_xfwdemail_v1', 'X-Forwarded-Email', 'xorig'),
 			'xfwdpref' => array('secpreset_cdn_poison_xfwdpref_v1', 'X-Forwarded-Preferred-Username', 'xorig'),
+			'xoriginip' => array('secpreset_cdn_poison_xoriginip_v1', 'X-Originating-IP', 'xorig'),
+			'xremoteip' => array('secpreset_cdn_poison_xremoteip_v1', 'X-Remote-IP', 'xorig'),
+			'xremoteaddr' => array('secpreset_cdn_poison_xremoteaddr_v1', 'X-Remote-Addr', 'xorig'),
+			'xproxyuserip' => array('secpreset_cdn_poison_xproxyuserip_v1', 'X-ProxyUser-Ip', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1224,7 +1232,7 @@ class CdnpresetAPI extends API
 						),
 						'mark_add_header#csp' => array(
 							'attr' => 'Content-Security-Policy',
-							'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests",
+							'val' => "frame-ancestors 'self'; base-uri 'self'; object-src 'none'; upgrade-insecure-requests; block-all-mixed-content",
 							'force' => 0,
 						),
 						'mark_add_header#coop' => array(
@@ -1258,6 +1266,7 @@ class CdnpresetAPI extends API
 						'mark_remove_header#pagespeed' => array('attr' => 'X-Page-Speed', 'val' => '.*'),
 						'mark_remove_header#modpagespeed' => array('attr' => 'X-Mod-Pagespeed', 'val' => '.*'),
 						'mark_remove_header#backend' => array('attr' => 'X-Backend', 'val' => '.*'),
+						'mark_remove_header#sourcefiles' => array('attr' => 'X-SourceFiles', 'val' => '.*'),
 						'mark_add_header#hsts' => array(
 							'attr' => 'Strict-Transport-Security',
 							'val' => 'max-age=31536000',
