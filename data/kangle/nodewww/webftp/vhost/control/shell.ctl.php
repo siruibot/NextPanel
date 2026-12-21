@@ -17,6 +17,8 @@ class ShellControl extends Control
 	public function wget()
 	{
 		$this->require_post();
+		// 公网解析与节点下载会话可能等待网络，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
 		$arr['url'] = filterParam(ep_request_str('url', '', null, false), 'url');
 
 		/* 公网校验与节点连接共用同一次 DNS 结果；--resolve 钉住已校验 IP，

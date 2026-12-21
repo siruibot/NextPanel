@@ -25,14 +25,25 @@ class SsoControl extends Control
 
 		/* T05-M3：开放重定向防护。$_REQUEST['url'] 直接进 Location 头，必须白名单校验。 */
 		$safe = $this->_safeSsoRedirect(ep_request_str('url', '', null, false));
+		/* 一次性密钥必须插在 #fragment 之前，否则片段会吞掉 r 参数；同时显式禁止
+		 * 缓存与 Referer，避免带密钥的跳转地址被缓存或随同源请求留痕。 */
+		$frag = '';
+		$hash = strpos($safe, '#');
+
+		if ($hash !== false) {
+			$frag = substr($safe, $hash);
+			$safe = substr($safe, 0, $hash);
+		}
+
 		$sep = (strpos($safe, '?') !== false) ? '&' : '?';
-		$url = $safe . $sep . 'r=' . $sess_key;
+		$url = $safe . $sep . 'r=' . rawurlencode($sess_key) . $frag;
 		/* NP-01：sess_key 分端存储（vhost 端专用键）。与 admin 端共用同一 PHP 会话
 		 * （同 PHPSESSID / save_path），若沿用通用 'sess_key' 键，vhost 签发的签名
 		 * 可在 admin 端复用提权；分键后 admin login 读不到 vhost 的 sess_key，
 		 * 跨端重放直接以 'sess_key is empty' 拒绝。签名公式不变，外部系统零改动。 */
 		$_SESSION['sess_key_vhost'] = $sess_key;
-		header('Cache-Control: no-cache,no-store');
+		header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+		header('Referrer-Policy: no-referrer');
 		header('Location: ' . $url);
 		exit();
 	}

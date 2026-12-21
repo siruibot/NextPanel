@@ -4592,6 +4592,7 @@ $capture = $argv[2];
 $filename = isset($argv[4]) ? $argv[4] : 'download.bin';
 $_REQUEST = array('url' => $url, 'filename' => $filename, 'dir' => '/downloads');
 function needRole($role) {}
+function ep_session_release_lock() { return true; }
 function getRole($role) { return 'probe-vhost'; }
 function ep_request_str($key, $default = '', $source = null, $filter = true)
 {
@@ -6559,7 +6560,7 @@ grep -Fq '$ok = (@fwrite($fp, $head) === strlen($head));' "$ROOT/data/kangle/nod
   || bad "writeConfig 短写仍返回 true，关键配置可能被截断"
 
 grep -Fq 'persistDomains' "$ROOT/data/kangle/nodewww/webftp/admin/control/domain.ctl.php" \
-  && grep -Fq "fopen(\$tmp, 'wb')" "$ROOT/data/kangle/nodewww/webftp/admin/control/domain.ctl.php" \
+  && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/admin/control/domain.ctl.php" \
   && ok "保留域名配置改为临时文件原子写回" \
   || bad "保留域名仍直接截断正式配置，写入失败即丢失"
 
@@ -14246,6 +14247,60 @@ grep -Fq 'autocomplete="new-password"' "$R134_WEB/admin/view/default/backup/inde
 grep -Fq 'php tests/php/round136_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 136 轮测试已注册到 Makefile" \
   || bad "第 136 轮测试未注册"
+
+# ── 第 137 轮：登录节流/验证码失败计数、配置文件原子写入、SSO 片段保留、Kong 身份头与模板转义 ──
+R137_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+R137_UTILS="$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"
+R137_DOMAIN="$ROOT/data/kangle/nodewww/webftp/admin/control/domain.ctl.php"
+R137_GUARD="$ROOT/data/kangle/nodewww/webftp/framework/login_guard.php"
+grep -Fq "\$old_umask = umask(0077);" "$R137_RT" \
+  && grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R137_RT" \
+  && grep -Fq 'if (@is_link($tmp)) {' "$R137_RT" \
+  && grep -Fq 'umask($old_umask);' "$R137_RT" \
+  && ok "ep_write_file_atomic 拒绝软链并在创建窗口以 umask(0077) 收紧临时文件" \
+  || bad "ep_write_file_atomic 仍存在临时文件权限暴露窗口"
+grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R137_UTILS" \
+  && grep -Fq '$old_umask = umask(0077);' "$R137_UTILS" \
+  && grep -Fq 'if (@is_link($tmp)) {' "$R137_UTILS" \
+  && ok "writeConfig 临时文件随机名独占创建、umask 收紧并拒绝预置软链" \
+  || bad "writeConfig 仍可能跟随软链或以宽权限落盘"
+grep -Fq "fopen(\$tmp, 'xb')" "$R137_DOMAIN" \
+  && grep -Fq 'random_int(1000, 999999)' "$R137_DOMAIN" \
+  && ok "保留域名配置随机临时名独占创建" \
+  || bad "保留域名配置临时文件仍可预测或被并发覆盖"
+grep -Fq "ep_login_guard_fail('admin');" "$ROOT/data/kangle/nodewww/webftp/admin/control/session.ctl.php" \
+  && grep -Fq "ep_login_guard_fail('vhost');" "$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php" \
+  && grep -Fq 'session_write_close();' "$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php" \
+  && ok "管理端/站点端验证码错误计入登录节流，站点登录成功后落盘释放会话锁并结束请求" \
+  || bad "验证码错误仍未计入节流或登录响应未及时释放会话锁"
+grep -Fq "\$hash = strpos(\$safe, '#');" "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php" \
+  && grep -Fq "\$hash = strpos(\$safe, '#');" "$ROOT/data/kangle/nodewww/webftp/vhost/control/sso.ctl.php" \
+  && grep -Fq "\$hash = strpos(\$url, '#');" "$ROOT/data/kangle/nodewww/webftp/vhost/control/session.ctl.php" \
+  && grep -Fq "Referrer-Policy: no-referrer" "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.ctl.php" \
+  && ok "SSO 交接参数插在 #fragment 之前并禁止 Referer 泄露一次性密钥" \
+  || bad "SSO 带片段跳转仍会丢失交接参数或泄露密钥"
+grep -Fq "\$fp = @fopen(\$file, 'c+');" "$R137_GUARD" \
+  && grep -Fq 'if (@is_link($file)) {' "$R137_GUARD" \
+  && grep -Fq 'while ($written < $plen) {' "$R137_GUARD" \
+  && ok "登录节流计数文件拒绝软链、umask 收紧并分块写入" \
+  || bad "登录节流计数文件仍可能被软链利用或短写"
+R137_PRESET_BAD=0
+for h in X-Consumer-Username X-Consumer-ID X-Consumer-Custom-ID X-Credential-Username X-Credential-Identifier X-Anonymous-Consumer; do
+  grep -Fq "'$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php" || { bad "安全预设缺少 Kong 头: $h"; R137_PRESET_BAD=1; }
+  grep -Fq "'$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php" || { bad "CDN 预设缺少 Kong 头: $h"; R137_PRESET_BAD=1; }
+done
+[ "$R137_PRESET_BAD" -eq 0 ] \
+  && ok "Web/CDN 预设镜像新增 Kong 网关消费者身份头拦截" \
+  || true
+grep -Fq '{{$order|escape}}' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/record/pagelist.html" \
+  && grep -Fq '{{$status|escape}}' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/certdeploy/list.html" \
+  && grep -Fq '{{$subtemplete|escape}}' "$ROOT/data/kangle/nodewww/webftp/vhost/view/default/kfinfo.html" \
+  && grep -Fq 'X-Consumer-Username/X-Consumer-ID/X-Consumer-Custom-ID' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html" \
+  && ok "模板分页排序/状态/版本输出补齐 escape，安全页文案同步 Kong 身份头" \
+  || bad "模板仍存在未转义输出或安全页文案未同步"
+grep -Fq 'php tests/php/round137_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 137 轮测试已注册到 Makefile" \
+  || bad "第 137 轮测试未注册"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

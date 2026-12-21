@@ -124,6 +124,12 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XFWDCERTCHAIN = 'secpreset_cdn_poison_xfwdcertchain_v1';
 	const CHAIN_POISON_XORIGEMAIL = 'secpreset_cdn_poison_xorigemail_v1';
 	const CHAIN_POISON_XREMOTEEMAIL = 'secpreset_cdn_poison_xremoteemail_v1';
+	const CHAIN_POISON_XCONSUMERUSERNAME = 'secpreset_cdn_poison_xconsumerusername_v1';
+	const CHAIN_POISON_XCONSUMERID = 'secpreset_cdn_poison_xconsumerid_v1';
+	const CHAIN_POISON_XCONSUMERCUSTOMID = 'secpreset_cdn_poison_xconsumercustomid_v1';
+	const CHAIN_POISON_XCREDENTIALUSERNAME = 'secpreset_cdn_poison_xcredentialusername_v1';
+	const CHAIN_POISON_XCREDENTIALIDENTIFIER = 'secpreset_cdn_poison_xcredentialidentifier_v1';
+	const CHAIN_POISON_XANONYMOUSCONSUMER = 'secpreset_cdn_poison_xanonymousconsumer_v1';
 
 	public function rulesFingerprint()
 	{
@@ -705,6 +711,12 @@ class CdnpresetAPI extends API
 			'xmsprincipalauthtyp' => array('secpreset_cdn_poison_xmsprincipalauthtyp_v1', 'X-MS-CLIENT-PRINCIPAL-AUTH-TYP', 'xorig'),
 			'xmsprincipalauthclass' => array('secpreset_cdn_poison_xmsprincipalauthclass_v1', 'X-MS-CLIENT-PRINCIPAL-AUTH-CLASS', 'xorig'),
 			'xmsprincipalclaims' => array('secpreset_cdn_poison_xmsprincipalclaims_v1', 'X-MS-CLIENT-PRINCIPAL-CLAIMS', 'xorig'),
+			'xconsumerusername' => array('secpreset_cdn_poison_xconsumerusername_v1', 'X-Consumer-Username', 'xorig'),
+			'xconsumerid' => array('secpreset_cdn_poison_xconsumerid_v1', 'X-Consumer-ID', 'xorig'),
+			'xconsumercustomid' => array('secpreset_cdn_poison_xconsumercustomid_v1', 'X-Consumer-Custom-ID', 'xorig'),
+			'xcredentialusername' => array('secpreset_cdn_poison_xcredentialusername_v1', 'X-Credential-Username', 'xorig'),
+			'xcredentialidentifier' => array('secpreset_cdn_poison_xcredentialidentifier_v1', 'X-Credential-Identifier', 'xorig'),
+			'xanonymousconsumer' => array('secpreset_cdn_poison_xanonymousconsumer_v1', 'X-Anonymous-Consumer', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

@@ -125,13 +125,20 @@ if (!defined('EP_LOGIN_GUARD_LOADED')) {
 			return;
 		}
 
+		/* 计数文件在 /tmp 等共享可写场景可能被预置软链：拒绝跟随；创建时
+		 * umask(0077) 让文件从诞生起即 0600，消除先 0644 再 chmod 的窗口。 */
+		if (@is_link($file)) {
+			return;
+		}
+
+		$old_umask = umask(0077);
 		$fp = @fopen($file, 'c+');
+		umask($old_umask);
 
 		if (!$fp) {
 			return;
 		}
 
-		/* 创建后立即收紧权限（fopen 受 umask 影响可能先落成 0644）。 */
 		@chmod($file, 0600);
 		@flock($fp, LOCK_EX);
 		$raw = stream_get_contents($fp);
@@ -147,7 +154,20 @@ if (!defined('EP_LOGIN_GUARD_LOADED')) {
 		$count++;
 		ftruncate($fp, 0);
 		rewind($fp);
-		fwrite($fp, json_encode(array('n' => $count, 't' => time())));
+		$payload = json_encode(array('n' => $count, 't' => time()));
+		$written = 0;
+		$plen = strlen($payload);
+
+		while ($written < $plen) {
+			$n = @fwrite($fp, substr($payload, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$written += $n;
+		}
+
 		fflush($fp);
 		@flock($fp, LOCK_UN);
 		fclose($fp);

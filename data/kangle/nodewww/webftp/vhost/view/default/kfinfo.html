@@ -347,7 +347,7 @@ document.addEventListener('DOMContentLoaded', function () {
                       <select name='subtemplete' data-ep-change="ep_submit_form">
                         <option value=''>--请选择版本--</option>
                         {{foreach from=$subtempletes item=subtemplete}}
-                        <option value='{{$subtemplete}}'{{if $subtemplete==$user.subtemplete}}selected{{/if}}>{{$subtemplete}}</option>
+                        <option value='{{$subtemplete|escape}}'{{if $subtemplete==$user.subtemplete}}selected{{/if}}>{{$subtemplete|escape}}</option>
                         {{/foreach}}
                       </select>
                     </div>

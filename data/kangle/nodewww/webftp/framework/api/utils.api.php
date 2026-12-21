@@ -502,7 +502,16 @@ class UtilsAPI extends API
 		 * 写入中途退出/磁盘写满时，下一次 include 得到半截 PHP，整站 500。
 		 * 先写同目录临时文件，完整写完后 rename 原子替换。 */
 		$tmp = $file . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
-		$fp = fopen($tmp, 'wb');
+		/* 配置文件含节点/数据库凭据：拒绝预置软链，创建时 umask(0077) 收紧到 0600
+		 * 并用独占模式打开，消除默认权限暴露窗口与并发覆盖风险。 */
+		if (@is_link($tmp)) {
+			$GLOBALS['last_error'] = 'cann\'t write ' . $file . ': temp file is a symlink';
+			return false;
+		}
+
+		$old_umask = umask(0077);
+		$fp = @fopen($tmp, 'xb');
+		umask($old_umask);
 
 		if (!$fp) {
 			// trigger_error 返回 true，原实现 `return trigger_error(...)` 在打开失败

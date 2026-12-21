@@ -4158,7 +4158,16 @@ function ep_write_file_atomic($file, $content, $mode = null)
 	}
 
 	$tmp = $file . '.tmp.' . getmypid() . '.' . $suffix;
+
+	/* 随机临时名也要先挡预置软链；创建时 umask(0077) 让临时文件从诞生起最多 0600，
+	 * 避免默认 umask 下先落成 0644 再 chmod 的短暂暴露窗口。 */
+	if (@is_link($tmp)) {
+		return false;
+	}
+
+	$old_umask = umask(0077);
 	$fp = @fopen($tmp, 'xb');
+	umask($old_umask);
 
 	if ($fp === false) {
 		return false;

@@ -161,6 +161,12 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XMSPRINCIPALCLAIMS = 'secpreset_poison_xmsprincipalclaims_v1';
 	const CHAIN_POISON_XENVOYEXTERNALADDR = 'secpreset_poison_xenvoyexternaladdr_v1';
 	const CHAIN_POISON_CFCONNECTINGIPV6 = 'secpreset_poison_cfconnectingipv6_v1';
+	const CHAIN_POISON_XCONSUMERUSERNAME = 'secpreset_poison_xconsumerusername_v1';
+	const CHAIN_POISON_XCONSUMERID = 'secpreset_poison_xconsumerid_v1';
+	const CHAIN_POISON_XCONSUMERCUSTOMID = 'secpreset_poison_xconsumercustomid_v1';
+	const CHAIN_POISON_XCREDENTIALUSERNAME = 'secpreset_poison_xcredentialusername_v1';
+	const CHAIN_POISON_XCREDENTIALIDENTIFIER = 'secpreset_poison_xcredentialidentifier_v1';
+	const CHAIN_POISON_XANONYMOUSCONSUMER = 'secpreset_poison_xanonymousconsumer_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2180,6 +2186,14 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XMSPRINCIPALAUTHTYP => 'X-MS-CLIENT-PRINCIPAL-AUTH-TYP',
 			self::CHAIN_POISON_XMSPRINCIPALAUTHCLASS => 'X-MS-CLIENT-PRINCIPAL-AUTH-CLASS',
 			self::CHAIN_POISON_XMSPRINCIPALCLAIMS => 'X-MS-CLIENT-PRINCIPAL-CLAIMS',
+			/* Kong / API 网关消费者身份头：网关会按消费者写入这些头，后端应用若
+			 * 信任它们做认证或限流，直连站点的客户端伪造即可越权，统一拒绝。 */
+			self::CHAIN_POISON_XCONSUMERUSERNAME => 'X-Consumer-Username',
+			self::CHAIN_POISON_XCONSUMERID => 'X-Consumer-ID',
+			self::CHAIN_POISON_XCONSUMERCUSTOMID => 'X-Consumer-Custom-ID',
+			self::CHAIN_POISON_XCREDENTIALUSERNAME => 'X-Credential-Username',
+			self::CHAIN_POISON_XCREDENTIALIDENTIFIER => 'X-Credential-Identifier',
+			self::CHAIN_POISON_XANONYMOUSCONSUMER => 'X-Anonymous-Consumer',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

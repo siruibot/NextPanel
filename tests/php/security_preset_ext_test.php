@@ -2387,5 +2387,27 @@ ext_check('安全页文案同步 Azure EasyAuth 与 Envoy/CF IPv6 来源头',
 	strpos($tpl, 'X-MS-CLIENT-PRINCIPAL-IDP/X-MS-CLIENT-PRINCIPAL-AUTH-TYP/X-MS-CLIENT-PRINCIPAL-AUTH-CLASS/X-MS-CLIENT-PRINCIPAL-CLAIMS') !== false
 	&& strpos($tpl, 'X-Azure-ClientIP/X-Envoy-External-Address/CF-Connecting-IPv6') !== false);
 
+$round137CdnPoison = array(
+	'secpreset_cdn_poison_xconsumerusername_v1' => 'X-Consumer-Username',
+	'secpreset_cdn_poison_xconsumerid_v1' => 'X-Consumer-ID',
+	'secpreset_cdn_poison_xconsumercustomid_v1' => 'X-Consumer-Custom-ID',
+	'secpreset_cdn_poison_xcredentialusername_v1' => 'X-Credential-Username',
+	'secpreset_cdn_poison_xcredentialidentifier_v1' => 'X-Credential-Identifier',
+	'secpreset_cdn_poison_xanonymousconsumer_v1' => 'X-Anonymous-Consumer',
+);
+$round137CdnPoisonOk = true;
+foreach ($round137CdnPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname) {
+		$round137CdnPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增 Kong 网关消费者身份头拦截链', $round137CdnPoisonOk);
+ext_check('安全页文案同步 Kong 网关消费者身份头',
+	strpos($tpl, 'X-Consumer-Username/X-Consumer-ID/X-Consumer-Custom-ID') !== false
+	&& strpos($tpl, 'X-Credential-Username/X-Credential-Identifier/X-Anonymous-Consumer') !== false);
+
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

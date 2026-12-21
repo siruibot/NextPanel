@@ -249,6 +249,10 @@ class SessionControl extends Control
 			/* 一次性使用：无论校验成败都作废，避免解出一次验证码后被反复重放。 */
 			unset($_SESSION['admin_img_number']);
 			if ($img_expected === '' || $img_input === '' || $img_input !== $img_expected) {
+				/* 验证码错误也计入失败节流：否则可无限刷新验证码刷登录接口，且
+				 * 单字符验证码可被穷举而不消耗 IP/会话失败次数。 */
+				$this->_noteLoginFail();
+				ep_login_guard_fail('admin');
 				$this->_tpl->assign('msg', '验证码错误');
 				return $this->_tpl->display('login_error.html');
 			}
@@ -392,6 +396,7 @@ class SessionControl extends Control
 		unset($_SESSION['login_fail'], $_SESSION['login_force_captcha'], $_SESSION['login_fail_time']);
 		session_write_close();
 		header('Location: index.php');
+		exit();
 	}
 
 	public function logout()

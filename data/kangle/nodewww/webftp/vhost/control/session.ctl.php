@@ -66,6 +66,16 @@ class SessionControl extends Control
 			 * admin 登录校验接受。外部消费方需按 ep_sso_sign() 同步升级。 */
 			$sign = ep_sso_sign('vhost-out', $name, $r, '', strval($sign_key));
 
+			/* 目标 URL 可能带 #fragment：登录参数必须插在片段之前，否则会被片段
+			 * 吞掉导致目标页收不到 action/name/s。 */
+			$frag = '';
+			$hash = strpos($url, '#');
+
+			if ($hash !== false) {
+				$frag = substr($url, $hash);
+				$url = substr($url, 0, $hash);
+			}
+
 			if (strchr($url, '?')) {
 				$url .= '&';
 			}
@@ -73,7 +83,7 @@ class SessionControl extends Control
 				$url .= '?';
 			}
 
-			$url .= 'action=login&name=' . rawurlencode($name) . '&s=' . $sign;
+			$url .= 'action=login&name=' . rawurlencode($name) . '&s=' . $sign . $frag;
 			header('Location: ' . $url);
 			exit();
 		}
@@ -158,6 +168,8 @@ class SessionControl extends Control
 			/* 一次性使用：无论校验成败都作废，避免解出一次验证码后被反复重放。 */
 			unset($_SESSION['vhost_img_number']);
 			if ($img_expected === '' || $img_input === '' || $img_input !== $img_expected) {
+				/* 与密码错误共用 IP 节流：验证码错误不再是不计数的免费尝试。 */
+				ep_login_guard_fail('vhost');
 				$tpl = tpl::singleton();
 				$tpl->assign('errormsg', '验证码错误');
 				$html = $tpl->fetch('loginerror.html');
@@ -181,7 +193,10 @@ class SessionControl extends Control
 		ep_login_guard_clear('vhost');
 		registerRole('vhost', $user['name']);
 		$_SESSION['login_from'] = 'vhost';
+		/* 登录完成立即落盘并释放会话文件锁，响应头发出后不再继续执行。 */
+		session_write_close();
 		header('Location: index.php');
+		exit();
 	}
 
 	public function foot2()

@@ -3090,5 +3090,25 @@ foreach ($round136Ip as $cname => $hname) {
 }
 preset_check('新增 Envoy/Cloudflare IPv6 来源 IP 头合法性校验（Web）', $round136IpOk);
 
+$round137Poison = array(
+	'secpreset_poison_xconsumerusername_v1' => 'X-Consumer-Username',
+	'secpreset_poison_xconsumerid_v1' => 'X-Consumer-ID',
+	'secpreset_poison_xconsumercustomid_v1' => 'X-Consumer-Custom-ID',
+	'secpreset_poison_xcredentialusername_v1' => 'X-Credential-Username',
+	'secpreset_poison_xcredentialidentifier_v1' => 'X-Credential-Identifier',
+	'secpreset_poison_xanonymousconsumer_v1' => 'X-Anonymous-Consumer',
+);
+$round137PoisonOk = true;
+foreach ($round137Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round137PoisonOk = false;
+	}
+}
+preset_check('新增 Kong 网关消费者身份头拦截链（Web 请求侧）', $round137PoisonOk);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

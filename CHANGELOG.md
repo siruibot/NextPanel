@@ -186,6 +186,43 @@
 
 ### Changed
 
+- 配置/凭据临时文件写入窗口收紧、验证码失败纳入登录节流、SSO 片段跳转修复与 Kong 网关身份头防护：
+  - 安全/可靠性：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) `ep_write_file_atomic()` 与
+    [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php) `writeConfig()`（node/setting/product
+    配置含节点与数据库凭据）在创建临时文件前用 `is_link()` 拒绝预置软链，`umask(0077)` 下以
+    `fopen(..., 'xb')` 独占创建并立即恢复原 umask；`writeConfig` 软链失败同步写入 `last_error`；
+    [login_guard.php](data/kangle/nodewww/webftp/framework/login_guard.php) 计数文件同样拒绝软链、收紧 umask
+    并改为分块循环写满 JSON，避免 /tmp 场景短写或权限暴露。
+  - 安全/可用性：[admin/control/session.ctl.php](data/kangle/nodewww/webftp/admin/control/session.ctl.php) 与
+    [vhost/control/session.ctl.php](data/kangle/nodewww/webftp/vhost/control/session.ctl.php) 验证码错误现在
+    同样计入 `_noteLoginFail()`/`ep_login_guard_fail()`，防止无限刷新验证码刷登录接口或穷举单字符验证码；
+    站点端登录成功后 `session_write_close()` 释放会话文件锁并 `exit()`，管理端登录成功后补 `exit()`，
+    避免重定向后继续执行。
+  - 安全/可靠性：双端 [sso.ctl.php](data/kangle/nodewww/webftp/admin/control/sso.ctl.php) /
+    [sso.ctl.php](data/kangle/nodewww/webftp/vhost/control/sso.ctl.php) 与站点
+    [session.ctl.php](data/kangle/nodewww/webftp/vhost/control/session.ctl.php) 的 SSO 交接参数改为先拆分
+    `#fragment` 再追加到查询串（`rawurlencode` 一次性密钥与用户名），修复目标带片段时 r/name/s 被吞导致
+    免密登录失败；SSO 初始化响应显式 `Cache-Control: no-store` 与 `Referrer-Policy: no-referrer`，
+    防止一次性密钥被缓存或随 Referer 留痕。
+  - 高并发：[vhost/control/shell.ctl.php](data/kangle/nodewww/webftp/vhost/control/shell.ctl.php) `wget()` 在
+    公网 DNS 解析与远程 whmshell 调用前释放文件会话锁，大文件下载期间同浏览器其它页面/轮询不再串行阻塞。
+  - 抗污染/抗投毒：Web/CDN 预设新增 6 类 Kong / API 网关消费者身份头硬拒绝
+    （`X-Consumer-Username`、`X-Consumer-ID`、`X-Consumer-Custom-ID`、`X-Credential-Username`、
+    `X-Credential-Identifier`、`X-Anonymous-Consumer`），CDN 侧统一聚合到 `xorig` 特性并随旧规则再次应用
+    自动补齐；[add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html) 安全页文案同步。
+  - UI/渲染：[record/pagelist.html](data/kangle/nodewww/webftp/admin/view/default/record/pagelist.html)、
+    [certdeploy/list.html](data/kangle/nodewww/webftp/admin/view/default/certdeploy/list.html) 与
+    [kfinfo.html](data/kangle/nodewww/webftp/vhost/view/default/kfinfo.html) 的排序参数、状态筛选与模板版本
+    输出补齐 `|escape`，消除最后一类模板未转义输出。
+  - 测试：新增 [round137_audit_hardening_test.php](tests/php/round137_audit_hardening_test.php)（13 PASS，含
+    原子写入 umask 恢复/0600 落盘与 login_guard 真实计数行为）；[security_preset_test.php](tests/php/security_preset_test.php)
+    303 PASS、[security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 219 PASS、
+    [polling_session_lock_test.php](tests/php/polling_session_lock_test.php) 462 PASS；
+    [ui-test.sh](tests/ui-test.sh) 522 PASS、[kangle-test.sh](tests/kangle-test.sh) 1787 PASS。
+  - 回归：`make php-test` 133 个单测文件全部通过、`kangle-test.sh` 1787 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 522 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - HTTP 认证文件写入权限与原子性加固、面板 Permissions-Policy 补齐、Azure EasyAuth/Envoy/Cloudflare IPv6 头防护与密码输入框 autocomplete 收口：
   - 安全/可靠性：[httpauth.api.php](data/kangle/nodewww/webftp/framework/api/httpauth.api.php)
     `sync()` 写 `.htpasswd` 的临时文件由可预测 `vhost.txt.tmp.<pid>` 改为随机后缀 +

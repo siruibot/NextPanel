@@ -28,8 +28,16 @@ class DomainControl extends Control
 	private function persistDomains($domains, $delDomain = null)
 	{
 		$file = SYS_ROOT . '/configs/reserv_domain.cfg.php';
-		$tmp = $file . '.tmp.' . getmypid();
-		$fp = @fopen($tmp, 'wb');
+		/* 随机临时名 + 独占创建 + 拒绝软链：并发保存不会共用同一临时文件，
+		 * 预置软链也无法把配置写到其它路径。 */
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$tmp = $file . '.tmp.' . getmypid() . '.' . $rand;
+
+		if (@is_link($tmp)) {
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
 
 		if (!$fp) {
 			return false;

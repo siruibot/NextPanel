@@ -76,6 +76,7 @@ function polling_extract_body($src, $method)
 $cases = array(
 	array('vhost/control/capability.ctl.php', 'capabilityGet', '$this->whm->call'),
 	array('vhost/control/shell.ctl.php', 'query', "apicall('shell'"),
+	array('vhost/control/shell.ctl.php', 'wget', '$this->whmshell('),
 	array('vhost/control/webapp.ctl.php', 'ajaxCheckAppinstall', '$whm->call'),
 	array('admin/control/migrate.ctl.php', 'whmQuery', '$this->callWhm'),
 	array('admin/control/health.ctl.php', 'testOne', "apicall('healthprobe', 'checkTarget'"),

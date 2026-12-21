@@ -51,14 +51,14 @@
               <td colspan="9">
                 <nav class="ep-pagination" aria-label="分页">
                   {{if $page>1}}
-                  <a href='?c=record&a=recordPageList&page=0&order={{$order}}'>首页</a>
-                  <a href='?c=record&a=recordPageList&page={{$page-1}}&order={{$order}}'>上一页</a>
+                  <a href='?c=record&a=recordPageList&page=0&order={{$order|escape}}'>首页</a>
+                  <a href='?c=record&a=recordPageList&page={{$page-1}}&order={{$order|escape}}'>上一页</a>
                   {{else}}<span>首页</span><span>上一页</span>{{/if}}
                   <span aria-current="page">{{$page}}/{{$total_page}}</span>
                   <span>共计{{$count}}记录</span>
                   {{if $page!=$total_page}}
-                  <a href='?c=record&a=recordPageList&page={{$page+1}}&order={{$order}}'>下一页</a>
-                  <a href='?c=record&a=recordPageList&page={{$total_page}}&order={{$order}}'>尾页</a>
+                  <a href='?c=record&a=recordPageList&page={{$page+1}}&order={{$order|escape}}'>下一页</a>
+                  <a href='?c=record&a=recordPageList&page={{$total_page}}&order={{$order|escape}}'>尾页</a>
                   {{else}}<span>下一页</span><span>尾页</span>{{/if}}
                 </nav>
               </td>
