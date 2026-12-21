@@ -139,6 +139,22 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XVOUCHGROUPS = 'secpreset_cdn_poison_xvouchgroups_v1';
 	const CHAIN_POISON_XVOUCHACCESS = 'secpreset_cdn_poison_xvouchaccess_v1';
 	const CHAIN_POISON_XVOUCHID = 'secpreset_cdn_poison_xvouchid_v1';
+	const CHAIN_POISON_XMSTOKENFACEBOOKACCESS = 'secpreset_cdn_poison_xmstokenfacebookaccess_v1';
+	const CHAIN_POISON_XMSTOKENGOOGLEACCESS = 'secpreset_cdn_poison_xmstokengoogleaccess_v1';
+	const CHAIN_POISON_XMSTOKENTWITTERACCESS = 'secpreset_cdn_poison_xmstokentwitteraccess_v1';
+	const CHAIN_POISON_XMSTOKENTWITTERSECRET = 'secpreset_cdn_poison_xmstokentwittersecret_v1';
+	const CHAIN_POISON_XMSTOKENMSAACCESS = 'secpreset_cdn_poison_xmstokenmsaaccess_v1';
+	const CHAIN_POISON_XMSTOKENMSAREFRESH = 'secpreset_cdn_poison_xmstokenmsarefresh_v1';
+	const CHAIN_POISON_XAUTHENTIKUSERNAME = 'secpreset_cdn_poison_xauthentikusername_v1';
+	const CHAIN_POISON_XAUTHENTIKEMAIL = 'secpreset_cdn_poison_xauthentikemail_v1';
+	const CHAIN_POISON_XAUTHENTIKGROUPS = 'secpreset_cdn_poison_xauthentikgroups_v1';
+	const CHAIN_POISON_XAUTHENTIKUID = 'secpreset_cdn_poison_xauthentikuid_v1';
+	const CHAIN_POISON_XAUTHENTIKJWT = 'secpreset_cdn_poison_xauthentikjwt_v1';
+	const CHAIN_POISON_XAUTHENTIKNAME = 'secpreset_cdn_poison_xauthentikname_v1';
+	const CHAIN_POISON_XPOMERIUMEMAIL = 'secpreset_cdn_poison_xpomeriumemail_v1';
+	const CHAIN_POISON_XPOMERIUMGROUPS = 'secpreset_cdn_poison_xpomeriumgroups_v1';
+	const CHAIN_POISON_XPOMERIUMID = 'secpreset_cdn_poison_xpomeriumid_v1';
+	const CHAIN_POISON_XPOMERIUMJWT = 'secpreset_cdn_poison_xpomeriumjwt_v1';
 
 	public function rulesFingerprint()
 	{
@@ -735,6 +751,22 @@ class CdnpresetAPI extends API
 			'xvouchgroups' => array('secpreset_cdn_poison_xvouchgroups_v1', 'X-Vouch-IdP-Groups', 'xorig'),
 			'xvouchaccess' => array('secpreset_cdn_poison_xvouchaccess_v1', 'X-Vouch-IdP-AccessToken', 'xorig'),
 			'xvouchid' => array('secpreset_cdn_poison_xvouchid_v1', 'X-Vouch-IdP-IdToken', 'xorig'),
+			'xmstokenfacebookaccess' => array('secpreset_cdn_poison_xmstokenfacebookaccess_v1', 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN', 'xorig'),
+			'xmstokengoogleaccess' => array('secpreset_cdn_poison_xmstokengoogleaccess_v1', 'X-MS-TOKEN-GOOGLE-ACCESS-TOKEN', 'xorig'),
+			'xmstokentwitteraccess' => array('secpreset_cdn_poison_xmstokentwitteraccess_v1', 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN', 'xorig'),
+			'xmstokentwittersecret' => array('secpreset_cdn_poison_xmstokentwittersecret_v1', 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN-SECRET', 'xorig'),
+			'xmstokenmsaaccess' => array('secpreset_cdn_poison_xmstokenmsaaccess_v1', 'X-MS-TOKEN-MICROSOFTACCOUNT-ACCESS-TOKEN', 'xorig'),
+			'xmstokenmsarefresh' => array('secpreset_cdn_poison_xmstokenmsarefresh_v1', 'X-MS-TOKEN-MICROSOFTACCOUNT-REFRESH-TOKEN', 'xorig'),
+			'xauthentikusername' => array('secpreset_cdn_poison_xauthentikusername_v1', 'X-Authentik-Username', 'xorig'),
+			'xauthentikemail' => array('secpreset_cdn_poison_xauthentikemail_v1', 'X-Authentik-Email', 'xorig'),
+			'xauthentikgroups' => array('secpreset_cdn_poison_xauthentikgroups_v1', 'X-Authentik-Groups', 'xorig'),
+			'xauthentikuid' => array('secpreset_cdn_poison_xauthentikuid_v1', 'X-Authentik-Uid', 'xorig'),
+			'xauthentikjwt' => array('secpreset_cdn_poison_xauthentikjwt_v1', 'X-Authentik-Jwt', 'xorig'),
+			'xauthentikname' => array('secpreset_cdn_poison_xauthentikname_v1', 'X-Authentik-Name', 'xorig'),
+			'xpomeriumemail' => array('secpreset_cdn_poison_xpomeriumemail_v1', 'X-Pomerium-Authenticated-User-Email', 'xorig'),
+			'xpomeriumgroups' => array('secpreset_cdn_poison_xpomeriumgroups_v1', 'X-Pomerium-Authenticated-User-Groups', 'xorig'),
+			'xpomeriumid' => array('secpreset_cdn_poison_xpomeriumid_v1', 'X-Pomerium-Authenticated-User-Id', 'xorig'),
+			'xpomeriumjwt' => array('secpreset_cdn_poison_xpomeriumjwt_v1', 'X-Pomerium-Jwt-Assertion', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

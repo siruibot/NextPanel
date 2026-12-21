@@ -126,11 +126,37 @@ class RewritesControl extends Control
 			}
 		}else{
 			// 直接写 .htaccess 在短写或中途失败时会留下半截规则，导致重写规则生效不完整。
-			// 先写同目录临时文件，校验长度后原子 rename 覆盖；失败时旧规则保持可用。
-			$tmp = $file . '.tmp.' . getmypid();
-			$ret = @file_put_contents($tmp, $content);
+			// 先写同目录随机临时文件（独占创建，拒绝预置软链），分块写满并校验后原子 rename 覆盖；失败时旧规则保持可用。
+			$tmp = $file . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 
-			if($ret === false || $ret !== strlen($content) || !@rename($tmp, $file)){
+			if(@is_link($tmp)){
+				change_to_super();
+				exit('伪静态规则保存失败（磁盘空间或目录权限）');
+			}
+
+			$write_ok = false;
+			$fp = @fopen($tmp, 'xb');
+
+			if($fp){
+				$len = strlen($content);
+				$written = 0;
+
+				while($written < $len){
+					$n = @fwrite($fp, substr($content, $written));
+
+					if($n === false || $n === 0){
+						break;
+					}
+
+					$written += $n;
+				}
+
+				$flushed = @fflush($fp);
+				$closed = @fclose($fp);
+				$write_ok = ($written === $len && $flushed && $closed);
+			}
+
+			if(!$write_ok || !@rename($tmp, $file)){
 				@unlink($tmp);
 				change_to_super();
 				exit('伪静态规则保存失败（磁盘空间或目录权限）');

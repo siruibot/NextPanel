@@ -141,11 +141,38 @@ class HealthprobeApi extends API
 			return false;
 		}
 
-		$tmp = self::CRON_FILE . '.tmp.' . getmypid();
+		$tmp = self::CRON_FILE . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 
-		// 磁盘满时 file_put_contents 返回已写入字节数而非 false，残缺 cron 行
-		// 会被 cron 静默忽略；原实现只判 false，随后 rename 仍把残片发布出去。
-		if (@file_put_contents($tmp, $msg) !== strlen($msg)) {
+		if (@is_link($tmp)) {
+			setLastError('无法写入 ' . self::CRON_FILE);
+			return false;
+		}
+
+		/* 独占创建（xb）+ 分块写满并校验 flush/close：既封住 is_link 检查与写入
+		 * 之间的软链替换窗口，也避免磁盘满时残缺 cron 行在 rename 后发布。 */
+		$written = 0;
+		$fp = @fopen($tmp, 'xb');
+		$ok = false;
+
+		if ($fp) {
+			$len = strlen($msg);
+
+			while ($written < $len) {
+				$n = @fwrite($fp, substr($msg, $written));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$written += $n;
+			}
+
+			$flushed = @fflush($fp);
+			$closed = @fclose($fp);
+			$ok = ($flushed && $closed);
+		}
+
+		if (!$ok || $written !== strlen($msg)) {
 			@unlink($tmp);
 			setLastError('无法写入 ' . self::CRON_FILE);
 			return false;
@@ -186,9 +213,41 @@ class HealthprobeApi extends API
 			return false;
 		}
 
+		/* 锁目录属性校验：日志目录不能是符号链接、不能被其它用户写入，
+		 * 且必须属于当前运行用户（cron 下为 root）。此前注释承诺了该校验
+		 * 但代码未落地——本地用户可预置同名软链/长期持有 flock 让探测永久跳过。 */
+		clearstatcache(true, $dir);
+		$dst = @stat($dir);
+
+		if (!is_array($dst) || @is_link($dir)) {
+			return false;
+		}
+
+		if (($dst['mode'] & 0002) !== 0) {
+			return false;
+		}
+
+		if (function_exists('posix_geteuid') && intval($dst['uid']) !== intval(posix_geteuid())) {
+			return false;
+		}
+
+		clearstatcache(true, self::LOCK_FILE);
+
+		if (@is_link(self::LOCK_FILE)) {
+			return false;
+		}
+
 		$fp = @fopen(self::LOCK_FILE, 'c');
 
 		if ($fp === false) {
+			return false;
+		}
+
+		/* 硬链接/多重链接的锁文件可能指向别处，拒绝复用。 */
+		$fst = @fstat($fp);
+
+		if (!is_array($fst) || intval($fst['nlink']) !== 1) {
+			fclose($fp);
 			return false;
 		}
 

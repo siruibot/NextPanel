@@ -186,6 +186,39 @@
 
 ### Changed
 
+- 证书/配置/伪静态临时文件独占创建分块写满、健康探测锁目录属性校验与 Azure/authentik/Pomerium 身份头防护：
+  - 安全/可靠性：[certpair.php](data/kangle/nodewww/webftp/framework/lib/certpair.php) `ep_replace_cert_pair()`、
+    [security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php) 面板证书保存、
+    [nodes.ctl.php](data/kangle/nodewww/webftp/admin/control/nodes.ctl.php) phpMyAdmin 配置、
+    [bind.api.php](data/kangle/nodewww/webftp/framework/api/bind.api.php) zone/record/rndc 配置与
+    [rewrites.ctl.php](data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php) 站点 `.htaccess` 统一改用
+    独占创建（`fopen(..., 'xb')`）+ 分块循环写满 + 校验 `fflush`/`fclose`，封住 `is_link()` 检查与写入之间的
+    软链替换窗口并避免磁盘满短写发布残缺配置；含凭据的 phpMyAdmin 配置、rndc TSIG 密钥、面板私钥在创建瞬间
+    以 `umask(0077)` 收紧为仅属主可读，`.htaccess` 临时名随机化避免并发保存互相覆盖。
+  - 安全/稳定性：[healthprobe.api.php](data/kangle/nodewww/webftp/framework/api/healthprobe.api.php) `acquireRunLock()`
+    补上注释已承诺的锁目录属性校验：拒绝目录软链、世界可写目录与非当前运行用户属主，锁文件拒绝预置软链与
+    `nlink > 1` 硬链接后才能持有 `flock`，防止本地用户让健康探测永久跳过；`install_cron()` 同步改为随机临时名、
+    独占创建与分块写满校验。
+  - 抗污染/抗投毒：Web/CDN 预设新增 16 类身份头硬拒绝——Azure App Service EasyAuth 其它身份提供方令牌存储头
+    `X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN`、`X-MS-TOKEN-GOOGLE-ACCESS-TOKEN`、`X-MS-TOKEN-TWITTER-ACCESS-TOKEN`、
+    `X-MS-TOKEN-TWITTER-ACCESS-TOKEN-SECRET`、`X-MS-TOKEN-MICROSOFTACCOUNT-ACCESS-TOKEN`、
+    `X-MS-TOKEN-MICROSOFTACCOUNT-REFRESH-TOKEN`，authentik 代理身份头 `X-Authentik-Username`、`X-Authentik-Email`、
+    `X-Authentik-Groups`、`X-Authentik-Uid`、`X-Authentik-Jwt`、`X-Authentik-Name`，以及 Pomerium 代理身份断言头
+    `X-Pomerium-Authenticated-User-Email`、`X-Pomerium-Authenticated-User-Groups`、`X-Pomerium-Authenticated-User-Id`、
+    `X-Pomerium-Jwt-Assertion`；CDN 侧统一聚合到 `xorig` 特性并随旧规则再次应用自动补齐，
+    [add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html) 三处文案同步。
+  - UI/渲染：[dialog.js](data/kangle/nodewww/webftp/style/dialog.js) 为弹层标题建立唯一 id 并用 `aria-labelledby`
+    关联（空标题回退 `aria-label`），模态弹层打开时给根元素加 `ep-dialog-open` 锁住底层页面滚动、全部关闭后恢复，
+    [ep-theme.css](data/kangle/nodewww/webftp/style/ep-theme.css) 增加 `html.ep-dialog-open { overflow: hidden }` 与
+    `.epdlg-body { overscroll-behavior: contain }`，减少滚动穿透与读屏歧义。
+  - 测试：新增 [round139_audit_hardening_test.php](tests/php/round139_audit_hardening_test.php)（19 PASS，含
+    `acquireRunLock` 软链/世界可写/硬链接真实行为与证书成对写入落盘校验）；[security_preset_test.php](tests/php/security_preset_test.php)
+    305 PASS、[security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 223 PASS；
+    [ui-test.sh](tests/ui-test.sh) 525 PASS、[kangle-test.sh](tests/kangle-test.sh) 1803 PASS。
+  - 回归：`make php-test` 135 个单测文件全部通过、`kangle-test.sh` 1803 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 525 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-test` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 权限提升轮换 CSRF 令牌、php.ini/DNS 主密钥写入加固、Azure/Vouch 身份头防护与主题/弹层渲染优化：
   - 安全：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) `registerRole()` 在轮换会话 ID
     后同步作废旧 CSRF token 并生成新 token，登录 / SSO / 模拟登录等权限提升后预认证 token 立即失效，

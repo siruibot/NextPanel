@@ -445,12 +445,29 @@ class NodesControl extends Control
 			exit();
 		}
 		$write_ok = false;
-		$fp = @fopen($phpmyadmin_tmp, 'wb');
+		/* 含 MySQL 账号与 blowfish secret：创建瞬间就收紧为属主可读（umask 0077），
+		 * 并以独占创建（xb）封住 is_link 检查与写入之间的软链替换窗口。 */
+		$old_umask = @umask(0077);
+		$fp = @fopen($phpmyadmin_tmp, 'xb');
+		@umask($old_umask);
 
 		if ($fp) {
-			$written = @fwrite($fp, $phpmyadmin_config);
+			$len = strlen($phpmyadmin_config);
+			$written = 0;
+
+			while ($written < $len) {
+				$n = @fwrite($fp, substr($phpmyadmin_config, $written));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$written += $n;
+			}
+
+			$flushed = @fflush($fp);
 			$closed = @fclose($fp);
-			$write_ok = ($written === strlen($phpmyadmin_config) && $closed);
+			$write_ok = ($written === $len && $flushed && $closed);
 
 			if ($write_ok) {
 				/* 含 MySQL 账号与 blowfish secret，仅属主可读。 */

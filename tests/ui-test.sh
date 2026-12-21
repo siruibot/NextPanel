@@ -2425,6 +2425,21 @@ else
   bad "存在未声明 autocomplete 的密码输入框"
 fi
 
+# ═══════════════════════════════════════════════════════════════════
+# 16) 第 139 轮：弹层标题语义关联与模态滚动锁
+# ═══════════════════════════════════════════════════════════════════
+grep -Fq "this.titleId = this.id + '-title';" "$WEB/style/dialog.js" \
+  && grep -Fq "this.el.setAttribute('aria-labelledby', this.titleId);" "$WEB/style/dialog.js" \
+  && grep -Fq "this.el.setAttribute('aria-label', '消息');" "$WEB/style/dialog.js" \
+  && ok "弹层标题与 aria-labelledby 关联，空标题回退 aria-label" \
+  || bad "弹层标题未与读屏语义关联"
+grep -Fq "doc.documentElement.classList.add('ep-dialog-open');" "$WEB/style/dialog.js" \
+  && grep -Fq "doc.querySelector('dialog.epdlg.epdlg-modal[open]')" "$WEB/style/dialog.js" \
+  && grep -q '^html\.ep-dialog-open {' "$WEB/style/ep-theme.css" \
+  && grep -Fq 'overscroll-behavior: contain;' "$WEB/style/ep-theme.css" \
+  && ok "模态弹层打开锁住底层滚动且内容滚动不穿透" \
+  || bad "模态弹层缺少滚动锁或滚动穿透未收敛"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

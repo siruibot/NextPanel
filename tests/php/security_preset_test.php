@@ -3133,5 +3133,35 @@ foreach ($round138Poison as $cname => $hname) {
 }
 preset_check('新增 Azure EasyAuth 令牌存储头与 Vouch Proxy 身份头拦截链（Web 请求侧）', $round138PoisonOk);
 
+$round139Poison = array(
+	'secpreset_poison_xmstokenfacebookaccess_v1' => 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN',
+	'secpreset_poison_xmstokengoogleaccess_v1' => 'X-MS-TOKEN-GOOGLE-ACCESS-TOKEN',
+	'secpreset_poison_xmstokentwitteraccess_v1' => 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN',
+	'secpreset_poison_xmstokentwittersecret_v1' => 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN-SECRET',
+	'secpreset_poison_xmstokenmsaaccess_v1' => 'X-MS-TOKEN-MICROSOFTACCOUNT-ACCESS-TOKEN',
+	'secpreset_poison_xmstokenmsarefresh_v1' => 'X-MS-TOKEN-MICROSOFTACCOUNT-REFRESH-TOKEN',
+	'secpreset_poison_xauthentikusername_v1' => 'X-Authentik-Username',
+	'secpreset_poison_xauthentikemail_v1' => 'X-Authentik-Email',
+	'secpreset_poison_xauthentikgroups_v1' => 'X-Authentik-Groups',
+	'secpreset_poison_xauthentikuid_v1' => 'X-Authentik-Uid',
+	'secpreset_poison_xauthentikjwt_v1' => 'X-Authentik-Jwt',
+	'secpreset_poison_xauthentikname_v1' => 'X-Authentik-Name',
+	'secpreset_poison_xpomeriumemail_v1' => 'X-Pomerium-Authenticated-User-Email',
+	'secpreset_poison_xpomeriumgroups_v1' => 'X-Pomerium-Authenticated-User-Groups',
+	'secpreset_poison_xpomeriumid_v1' => 'X-Pomerium-Authenticated-User-Id',
+	'secpreset_poison_xpomeriumjwt_v1' => 'X-Pomerium-Jwt-Assertion',
+);
+$round139PoisonOk = true;
+foreach ($round139Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round139PoisonOk = false;
+	}
+}
+preset_check('新增 Azure 其它 IdP 令牌与 authentik/Pomerium 代理身份头拦截链（Web 请求侧）', $round139PoisonOk);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

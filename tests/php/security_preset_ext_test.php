@@ -2435,5 +2435,38 @@ ext_check('安全页文案同步 Azure 令牌存储头与 Vouch Proxy 身份头'
 	&& strpos($tpl, 'X-Vouch-User/X-Vouch-IdP-Email/X-Vouch-IdP-Groups') !== false
 	&& strpos($tpl, 'X-Vouch-IdP-AccessToken/X-Vouch-IdP-IdToken') !== false);
 
+$round139CdnPoison = array(
+	'secpreset_cdn_poison_xmstokenfacebookaccess_v1' => 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN',
+	'secpreset_cdn_poison_xmstokengoogleaccess_v1' => 'X-MS-TOKEN-GOOGLE-ACCESS-TOKEN',
+	'secpreset_cdn_poison_xmstokentwitteraccess_v1' => 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN',
+	'secpreset_cdn_poison_xmstokentwittersecret_v1' => 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN-SECRET',
+	'secpreset_cdn_poison_xmstokenmsaaccess_v1' => 'X-MS-TOKEN-MICROSOFTACCOUNT-ACCESS-TOKEN',
+	'secpreset_cdn_poison_xmstokenmsarefresh_v1' => 'X-MS-TOKEN-MICROSOFTACCOUNT-REFRESH-TOKEN',
+	'secpreset_cdn_poison_xauthentikusername_v1' => 'X-Authentik-Username',
+	'secpreset_cdn_poison_xauthentikemail_v1' => 'X-Authentik-Email',
+	'secpreset_cdn_poison_xauthentikgroups_v1' => 'X-Authentik-Groups',
+	'secpreset_cdn_poison_xauthentikuid_v1' => 'X-Authentik-Uid',
+	'secpreset_cdn_poison_xauthentikjwt_v1' => 'X-Authentik-Jwt',
+	'secpreset_cdn_poison_xauthentikname_v1' => 'X-Authentik-Name',
+	'secpreset_cdn_poison_xpomeriumemail_v1' => 'X-Pomerium-Authenticated-User-Email',
+	'secpreset_cdn_poison_xpomeriumgroups_v1' => 'X-Pomerium-Authenticated-User-Groups',
+	'secpreset_cdn_poison_xpomeriumid_v1' => 'X-Pomerium-Authenticated-User-Id',
+	'secpreset_cdn_poison_xpomeriumjwt_v1' => 'X-Pomerium-Jwt-Assertion',
+);
+$round139CdnPoisonOk = true;
+foreach ($round139CdnPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname) {
+		$round139CdnPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增 Azure 其它 IdP 令牌与 authentik/Pomerium 代理身份头拦截链', $round139CdnPoisonOk);
+ext_check('安全页文案同步 Azure 其它 IdP 令牌与 authentik/Pomerium 身份头',
+	strpos($tpl, 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN') !== false
+	&& strpos($tpl, 'X-Authentik-Username/X-Authentik-Email/X-Authentik-Groups') !== false
+	&& strpos($tpl, 'X-Pomerium-Authenticated-User-Email') !== false);
+
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

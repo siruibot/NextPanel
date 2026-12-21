@@ -667,13 +667,54 @@ class SecurityControl extends Control
 			exit("<script language='javascript'>alert('证书临时文件异常，已取消保存');history.go(-1);</script>");
 		}
 
-		// 磁盘满时 file_put_contents 返回已写字节数而非 false，必须比对长度。
-		$crt_ok = (file_put_contents($crt_tmp, $crt) === strlen($crt));
-		/* 私钥临时文件创建瞬间即收紧为属主可读：先 umask(0077) 再写，避免
+		/* 独占创建（xb）封住 is_link 检查与写入之间的软链替换窗口，按块循环写满并
+		 * 校验 flush/close，避免磁盘满短写把残缺证书发布上线。
+		 * 私钥临时文件创建瞬间即收紧为属主可读：先 umask(0077) 再创建，避免
 		 * 默认 0644 到 chmod 之间的窗口被同机其它站点用户读取。 */
 		$old_umask = umask(0077);
-		$key_ok = (file_put_contents($key_tmp, $key) === strlen($key));
+		$crt_fp = @fopen($crt_tmp, 'xb');
+		$key_fp = @fopen($key_tmp, 'xb');
 		umask($old_umask);
+		$crt_ok = false;
+		$key_ok = false;
+
+		if ($crt_fp) {
+			$len = strlen($crt);
+			$written = 0;
+
+			while ($written < $len) {
+				$n = @fwrite($crt_fp, substr($crt, $written));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$written += $n;
+			}
+
+			$flushed = @fflush($crt_fp);
+			$closed = @fclose($crt_fp);
+			$crt_ok = ($written === $len && $flushed && $closed);
+		}
+
+		if ($key_fp) {
+			$len = strlen($key);
+			$written = 0;
+
+			while ($written < $len) {
+				$n = @fwrite($key_fp, substr($key, $written));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$written += $n;
+			}
+
+			$flushed = @fflush($key_fp);
+			$closed = @fclose($key_fp);
+			$key_ok = ($written === $len && $flushed && $closed);
+		}
 
 		if (!$crt_ok || !$key_ok) {
 			@unlink($crt_tmp);

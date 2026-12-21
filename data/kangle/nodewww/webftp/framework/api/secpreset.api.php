@@ -176,6 +176,22 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XVOUCHGROUPS = 'secpreset_poison_xvouchgroups_v1';
 	const CHAIN_POISON_XVOUCHACCESS = 'secpreset_poison_xvouchaccess_v1';
 	const CHAIN_POISON_XVOUCHID = 'secpreset_poison_xvouchid_v1';
+	const CHAIN_POISON_XMSTOKENFACEBOOKACCESS = 'secpreset_poison_xmstokenfacebookaccess_v1';
+	const CHAIN_POISON_XMSTOKENGOOGLEACCESS = 'secpreset_poison_xmstokengoogleaccess_v1';
+	const CHAIN_POISON_XMSTOKENTWITTERACCESS = 'secpreset_poison_xmstokentwitteraccess_v1';
+	const CHAIN_POISON_XMSTOKENTWITTERSECRET = 'secpreset_poison_xmstokentwittersecret_v1';
+	const CHAIN_POISON_XMSTOKENMSAACCESS = 'secpreset_poison_xmstokenmsaaccess_v1';
+	const CHAIN_POISON_XMSTOKENMSAREFRESH = 'secpreset_poison_xmstokenmsarefresh_v1';
+	const CHAIN_POISON_XAUTHENTIKUSERNAME = 'secpreset_poison_xauthentikusername_v1';
+	const CHAIN_POISON_XAUTHENTIKEMAIL = 'secpreset_poison_xauthentikemail_v1';
+	const CHAIN_POISON_XAUTHENTIKGROUPS = 'secpreset_poison_xauthentikgroups_v1';
+	const CHAIN_POISON_XAUTHENTIKUID = 'secpreset_poison_xauthentikuid_v1';
+	const CHAIN_POISON_XAUTHENTIKJWT = 'secpreset_poison_xauthentikjwt_v1';
+	const CHAIN_POISON_XAUTHENTIKNAME = 'secpreset_poison_xauthentikname_v1';
+	const CHAIN_POISON_XPOMERIUMEMAIL = 'secpreset_poison_xpomeriumemail_v1';
+	const CHAIN_POISON_XPOMERIUMGROUPS = 'secpreset_poison_xpomeriumgroups_v1';
+	const CHAIN_POISON_XPOMERIUMID = 'secpreset_poison_xpomeriumid_v1';
+	const CHAIN_POISON_XPOMERIUMJWT = 'secpreset_poison_xpomeriumjwt_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2217,6 +2233,26 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XVOUCHGROUPS => 'X-Vouch-IdP-Groups',
 			self::CHAIN_POISON_XVOUCHACCESS => 'X-Vouch-IdP-AccessToken',
 			self::CHAIN_POISON_XVOUCHID => 'X-Vouch-IdP-IdToken',
+			/* Azure EasyAuth 其它身份提供方令牌存储头：与 AAD 令牌头同源，直连伪造
+			 * 即可把伪造的第三方访问/刷新令牌交给后端。 */
+			self::CHAIN_POISON_XMSTOKENFACEBOOKACCESS => 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN',
+			self::CHAIN_POISON_XMSTOKENGOOGLEACCESS => 'X-MS-TOKEN-GOOGLE-ACCESS-TOKEN',
+			self::CHAIN_POISON_XMSTOKENTWITTERACCESS => 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN',
+			self::CHAIN_POISON_XMSTOKENTWITTERSECRET => 'X-MS-TOKEN-TWITTER-ACCESS-TOKEN-SECRET',
+			self::CHAIN_POISON_XMSTOKENMSAACCESS => 'X-MS-TOKEN-MICROSOFTACCOUNT-ACCESS-TOKEN',
+			self::CHAIN_POISON_XMSTOKENMSAREFRESH => 'X-MS-TOKEN-MICROSOFTACCOUNT-REFRESH-TOKEN',
+			/* authentik 代理提供方身份头：应用信任这些头做 SSO 时直连伪造即可越权。 */
+			self::CHAIN_POISON_XAUTHENTIKUSERNAME => 'X-Authentik-Username',
+			self::CHAIN_POISON_XAUTHENTIKEMAIL => 'X-Authentik-Email',
+			self::CHAIN_POISON_XAUTHENTIKGROUPS => 'X-Authentik-Groups',
+			self::CHAIN_POISON_XAUTHENTIKUID => 'X-Authentik-Uid',
+			self::CHAIN_POISON_XAUTHENTIKJWT => 'X-Authentik-Jwt',
+			self::CHAIN_POISON_XAUTHENTIKNAME => 'X-Authentik-Name',
+			/* Pomerium 代理身份与 JWT 断言头：同理拒绝直连伪造。 */
+			self::CHAIN_POISON_XPOMERIUMEMAIL => 'X-Pomerium-Authenticated-User-Email',
+			self::CHAIN_POISON_XPOMERIUMGROUPS => 'X-Pomerium-Authenticated-User-Groups',
+			self::CHAIN_POISON_XPOMERIUMID => 'X-Pomerium-Authenticated-User-Id',
+			self::CHAIN_POISON_XPOMERIUMJWT => 'X-Pomerium-Jwt-Assertion',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

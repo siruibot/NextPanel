@@ -50,10 +50,31 @@ function ep_replace_cert_pair($crt_target, $key_target, $certificate, $certifica
 		return 'write_crt';
 	}
 
-	// 磁盘满时 file_put_contents 返回已写字节数而非 false，必须比对长度。
-	$written = @file_put_contents($crt_tmp, $certificate);
+	/* 独占创建（xb）封住 is_link 检查与写入之间的软链替换窗口；按块循环写满并
+	 * 校验 flush/close，磁盘满短写时不发布残缺证书。 */
+	$fp = @fopen($crt_tmp, 'xb');
 
-	if ($written === false || $written !== strlen($certificate)) {
+	if (!$fp) {
+		return 'write_crt';
+	}
+
+	$len = strlen($certificate);
+	$written = 0;
+
+	while ($written < $len) {
+		$n = @fwrite($fp, substr($certificate, $written));
+
+		if ($n === false || $n === 0) {
+			break;
+		}
+
+		$written += $n;
+	}
+
+	$flushed = @fflush($fp);
+	$closed = @fclose($fp);
+
+	if ($written !== $len || !$flushed || !$closed) {
 		@unlink($crt_tmp);
 		return 'write_crt';
 	}
@@ -62,10 +83,31 @@ function ep_replace_cert_pair($crt_target, $key_target, $certificate, $certifica
 	 * 站点用户可写，默认 umask 下先以 0644 落下再 chmod 存在被同机其他
 	 * 用户/并发进程读到的窗口。umask(0077) 让文件创建即 0600。 */
 	$old_umask = umask(0077);
-	$written = @file_put_contents($key_tmp, $certificate_key);
+	$fp = @fopen($key_tmp, 'xb');
 	umask($old_umask);
 
-	if ($written === false || $written !== strlen($certificate_key)) {
+	if (!$fp) {
+		@unlink($crt_tmp);
+		return 'write_key';
+	}
+
+	$len = strlen($certificate_key);
+	$written = 0;
+
+	while ($written < $len) {
+		$n = @fwrite($fp, substr($certificate_key, $written));
+
+		if ($n === false || $n === 0) {
+			break;
+		}
+
+		$written += $n;
+	}
+
+	$flushed = @fflush($fp);
+	$closed = @fclose($fp);
+
+	if ($written !== $len || !$flushed || !$closed) {
 		@unlink($crt_tmp);
 		@unlink($key_tmp);
 		return 'write_key';

@@ -6680,8 +6680,8 @@ grep -Fq 'restore error: 无法清理旧分卷' "$ROOT/data/kangle/nodewww/webft
   && ok "恢复前旧分卷清理失败即中止" \
   || bad "旧分卷删不掉仍下载，新旧分卷混用会恢复出损坏数据"
 
-grep -Fq '=== strlen($crt)' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
-  && ok "面板证书/私钥写入校验完整长度" \
+grep -Fq '($written === $len && $flushed && $closed)' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
+  && ok "面板证书/私钥分块写满并校验 flush/close 长度" \
   || bad "证书短写仍提示保存成功，面板 TLS 失效"
 
 grep -Fq '面板重启失败' "$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php" \
@@ -6733,7 +6733,7 @@ grep -Fq '写入证书文件不完整' "$ROOT/data/kangle/nodewww/webftp/admin/c
   || bad "acmessl 证书短写仍按成功下发"
 
 grep -Fq '证书写入失败（目录权限或磁盘空间不足）' "$ROOT/data/kangle/nodewww/webftp/vhost/control/ssl.ctl.php" \
-  && grep -Fq '$written !== strlen($certificate_key)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
+  && grep -Fq '$written !== $len' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
   && ok "站点证书/私钥 fopen 或短写失败会清理残片" \
   || bad "站点证书 fopen 失败/短写仍提示保存成功"
 
@@ -6751,7 +6751,7 @@ grep -Fq "assign('msg', '重命名成功')" "$ROOT/data/kangle/nodewww/webftp/vh
   && ok "在线文件重命名结果写入 msg 变量" \
   || bad "rename 文案被当作变量名，页面无提示"
 
-grep -Fq '$written === strlen($phpmyadmin_config) && $closed' "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
+grep -Fq '$write_ok = ($written === $len && $flushed && $closed);' "$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php" \
   && ok "phpMyAdmin 配置短写会中止并报错" \
   || bad "phpMyAdmin 配置写入失败仍跳转更新成功"
 
@@ -14343,6 +14343,69 @@ grep -Fq 'lucide.createIcons(btn ? { root: btn } : undefined);' "$ROOT/data/kang
 grep -Fq 'php tests/php/round138_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 138 轮测试已注册到 Makefile" \
   || bad "第 138 轮测试未注册"
+
+# ── 第 139 轮：健康探测锁目录校验、证书/phpMyAdmin/BIND/伪静态独占写入与 Azure/authentik/Pomerium 身份头、弹层无障碍 ──
+R139_HP="$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php"
+R139_CP="$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php"
+R139_SEC="$ROOT/data/kangle/nodewww/webftp/admin/control/security.ctl.php"
+R139_NODES="$ROOT/data/kangle/nodewww/webftp/admin/control/nodes.ctl.php"
+R139_BIND="$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php"
+R139_REW="$ROOT/data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php"
+R139_DLG="$ROOT/data/kangle/nodewww/webftp/style/dialog.js"
+R139_CSS="$ROOT/data/kangle/nodewww/webftp/style/ep-theme.css"
+grep -Fq 'if (!is_array($dst) || @is_link($dir))' "$R139_HP" \
+  && grep -Fq "(\$dst['mode'] & 0002) !== 0" "$R139_HP" \
+  && grep -Fq 'posix_geteuid()' "$R139_HP" \
+  && grep -Fq 'if (@is_link(self::LOCK_FILE))' "$R139_HP" \
+  && grep -Fq "fst['nlink']) !== 1" "$R139_HP" \
+  && ok "健康探测锁目录校验软链/世界可写/属主，锁文件拒绝软链与硬链接" \
+  || bad "健康探测锁目录属性校验缺失，锁文件仍可被软链或硬链接劫持"
+grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R139_HP" \
+  && grep -Fq 'while ($written < $len)' "$R139_HP" \
+  && grep -Fq '!== strlen($msg)' "$R139_HP" \
+  && ok "健康探测 cron 临时文件独占创建并分块写满校验后发布" \
+  || bad "健康探测 cron 仍可被预置软链或短写截断"
+grep -Fq "\$fp = @fopen(\$crt_tmp, 'xb');" "$R139_CP" \
+  && grep -Fq "\$fp = @fopen(\$key_tmp, 'xb');" "$R139_CP" \
+  && grep -Fq "\$crt_fp = @fopen(\$crt_tmp, 'xb');" "$R139_SEC" \
+  && grep -Fq "\$key_fp = @fopen(\$key_tmp, 'xb');" "$R139_SEC" \
+  && grep -Fq '$old_umask = umask(0077);' "$R139_SEC" \
+  && ok "证书/私钥临时文件独占创建并分块校验，保留私钥 umask 与 chmod 门禁" \
+  || bad "证书/私钥临时文件仍存在软链替换窗口或短写风险"
+grep -Fq "\$fp = @fopen(\$phpmyadmin_tmp, 'xb');" "$R139_NODES" \
+  && grep -Fq '$old_umask = @umask(0077);' "$R139_NODES" \
+  && grep -Fq "\$fp = @fopen(\$view_tmp_file, 'xb');" "$R139_BIND" \
+  && grep -Fq "\$fp = @fopen(\$tmp_file, 'xb');" "$R139_BIND" \
+  && grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R139_BIND" \
+  && ok "phpMyAdmin 配置与 BIND zone/record/rndc 配置创建即收紧权限并独占分块写入" \
+  || bad "phpMyAdmin/BIND 配置仍存在权限窗口、软链替换或短写风险"
+grep -Fq "'.tmp.' . getmypid() . '.' . (function_exists('random_int')" "$R139_REW" \
+  && grep -Fq 'if(@is_link($tmp)){' "$R139_REW" \
+  && grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R139_REW" \
+  && ok "伪静态 .htaccess 临时文件随机化、拒绝预置软链并独占分块写入" \
+  || bad "伪静态 .htaccess 临时文件仍可被并发覆盖或软链劫持"
+R139_PRESET_BAD=0
+for h in X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN X-MS-TOKEN-GOOGLE-ACCESS-TOKEN X-MS-TOKEN-TWITTER-ACCESS-TOKEN X-MS-TOKEN-TWITTER-ACCESS-TOKEN-SECRET X-MS-TOKEN-MICROSOFTACCOUNT-ACCESS-TOKEN X-MS-TOKEN-MICROSOFTACCOUNT-REFRESH-TOKEN X-Authentik-Username X-Authentik-Email X-Authentik-Groups X-Authentik-Uid X-Authentik-Jwt X-Authentik-Name X-Pomerium-Authenticated-User-Email X-Pomerium-Authenticated-User-Groups X-Pomerium-Authenticated-User-Id X-Pomerium-Jwt-Assertion; do
+  grep -Fq "'$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php" || { bad "安全预设缺少新头: $h"; R139_PRESET_BAD=1; }
+  grep -Fq "'$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php" || { bad "CDN 预设缺少新头: $h"; R139_PRESET_BAD=1; }
+done
+[ "$R139_PRESET_BAD" -eq 0 ] \
+  && ok "Web/CDN 预设新增 Azure 其它 IdP 令牌与 authentik/Pomerium 身份头拦截" \
+  || true
+grep -Fq 'X-Authentik-Username/X-Authentik-Email/X-Authentik-Groups' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html" \
+  && grep -Fq 'X-Pomerium-Authenticated-User-Email' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html" \
+  && grep -Fq 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html" \
+  && ok "安全页文案同步 Azure 其它 IdP 令牌与 authentik/Pomerium 身份头" \
+  || bad "安全页文案缺少 Azure 其它 IdP 令牌或 authentik/Pomerium 身份头说明"
+grep -Fq "this.titleId = this.id + '-title';" "$R139_DLG" \
+  && grep -Fq "this.el.setAttribute('aria-labelledby', this.titleId);" "$R139_DLG" \
+  && grep -Fq "doc.documentElement.classList.add('ep-dialog-open');" "$R139_DLG" \
+  && grep -Fq 'html.ep-dialog-open {' "$R139_CSS" \
+  && ok "弹层标题与 aria-labelledby 关联，模态打开锁住底层滚动" \
+  || bad "弹层缺少标题语义或模态滚动锁"
+grep -Fq 'php tests/php/round139_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 139 轮测试已注册到 Makefile" \
+  || bad "第 139 轮测试未注册"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

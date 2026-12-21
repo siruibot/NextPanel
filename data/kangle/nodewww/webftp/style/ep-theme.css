@@ -1950,6 +1950,10 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   flex-direction: column;
 }
+/* 模态弹层打开期间锁住页面滚动（dialog.js 开关 html.ep-dialog-open） */
+html.ep-dialog-open {
+  overflow: hidden;
+}
 .epdlg::backdrop { background: oklch(20% 0.02 58 / 55%); }
 .epdlg-bar {
   display: flex;
@@ -2005,6 +2009,7 @@ input:focus, select:focus, textarea:focus {
 .epdlg-body {
   padding: 10px 16px 16px;
   overflow: auto;
+  overscroll-behavior: contain;
 }
 .epdlg-content {
   min-width: 0;

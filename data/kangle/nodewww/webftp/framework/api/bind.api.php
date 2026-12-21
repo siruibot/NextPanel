@@ -431,16 +431,26 @@ class BindAPI extends API
 			$this->setErrorMsg('临时 zone 文件为符号链接，已拒绝写入');
 			return false;
 		}
-		$fp = @fopen($view_tmp_file, "wt");
+		/* 独占创建（xb）封住 is_link 检查与写入之间的软链替换窗口。 */
+		$fp = @fopen($view_tmp_file, 'xb');
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败:" . $view_tmp_file . " line " . 301);
 			return false;
 		}
 		// 磁盘满时 fwrite 会短写，截断的 zone 若恰好停在记录边界，
-		// checkZone 仍会通过并发布出去；先校验写入长度。
-		$written = fwrite($fp, $str);
+		// checkZone 仍会通过并发布出去；分块写满并校验 flush/close。
+		$len = strlen($str);
+		$written = 0;
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($str, $written));
+			if ($n === false || $n === 0) {
+				break;
+			}
+			$written += $n;
+		}
+		$flushed = @fflush($fp);
 		$closed = fclose($fp);
-		if ($written !== strlen($str) || !$closed) {
+		if ($written !== $len || !$flushed || !$closed) {
 			@unlink($view_tmp_file);
 			$this->setErrorMsg("写入 zone 文件不完整:" . $view_tmp_file . " line " . 301);
 			return false;
@@ -637,19 +647,29 @@ class BindAPI extends API
 			$this->setErrorMsg('临时 zone 配置为符号链接，已拒绝写入');
 			return false;
 		}
-		$fp = fopen($tmp_file, "wt");
+		/* 独占创建（xb）封住 is_link 检查与写入之间的软链替换窗口。 */
+		$fp = @fopen($tmp_file, 'xb');
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败" . $tmp_file . " line " . 429);
 			return false;
 		}
 		// 短写的 include 文件会让 named 拒绝加载整份配置，原实现直接提示成功。
-		if (fwrite($fp, $string) !== strlen($string) || !fflush($fp)) {
-			fclose($fp);
+		$len = strlen($string);
+		$written = 0;
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($string, $written));
+			if ($n === false || $n === 0) {
+				break;
+			}
+			$written += $n;
+		}
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+		if ($written !== $len || !$flushed || !$closed) {
 			@unlink($tmp_file);
 			$this->setErrorMsg("写入 zone 配置不完整" . $tmp_file . " line " . 429);
 			return false;
 		}
-		fclose($fp);
 
 		if (!$this->checkConf($tmp_file)) {
 			@unlink($tmp_file);
@@ -1109,14 +1129,26 @@ class BindAPI extends API
 			$this->setErrorMsg('临时 rndc 配置为符号链接，已拒绝写入');
 			return false;
 		}
-		$fp = @fopen($tmp, "wb");
+		/* 独占创建（xb）+ 创建即 0600（umask 0077）：TSIG 密钥不出现可读窗口。 */
+		$old_umask = @umask(0077);
+		$fp = @fopen($tmp, 'xb');
+		@umask($old_umask);
 		if (!$fp) {
 			$this->setErrorMsg("打开文件失败:" . $file . " line " . 626);
 			return false;
 		}
-		$written = fwrite($fp, $str);
-		$closed = fclose($fp);
-		if ($written !== strlen($str) || !$closed) {
+		$len = strlen($str);
+		$written = 0;
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($str, $written));
+			if ($n === false || $n === 0) {
+				break;
+			}
+			$written += $n;
+		}
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+		if ($written !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			$this->setErrorMsg("写入 rndc 配置不完整:" . $file . " line " . 626);
 			return false;

@@ -40,7 +40,7 @@
 		this.timer = null;
 
 		this.el = doc.createElement('dialog');
-		this.el.className = 'epdlg';
+		this.el.className = 'epdlg' + (this.modal ? ' epdlg-modal' : '');
 		this.anchor = null;
 		this.anchorHandler = null;
 		this._returnFocus = null;
@@ -59,6 +59,10 @@
 		this.titleEl = this.el.querySelector('.epdlg-title');
 		this.bodyEl = this.el.querySelector('.epdlg-body');
 		this.contentEl = this.el.querySelector('.epdlg-content');
+		/* 标题与弹层关联，读屏器进入弹层即可播报标题；标题为空时回退 aria-label。 */
+		this.titleId = this.id + '-title';
+		this.titleEl.id = this.titleId;
+		this.el.setAttribute('aria-labelledby', this.titleId);
 
 		this.el.querySelector('.epdlg-close').addEventListener('click', function () {
 			self.close();
@@ -101,6 +105,13 @@
 		this.titleEl.textContent = text === null || text === '' ? '' : String(text);
 		/* 标题留空时只收起文字，关闭按钮仍需可见 */
 		this.titleEl.hidden = this.titleEl.textContent === '';
+		if (this.titleEl.hidden) {
+			this.el.removeAttribute('aria-labelledby');
+			this.el.setAttribute('aria-label', '消息');
+		} else {
+			this.el.removeAttribute('aria-label');
+			this.el.setAttribute('aria-labelledby', this.titleId);
+		}
 
 		return this;
 	};
@@ -283,6 +294,8 @@
 			}
 
 			if (this.modal && typeof this.el.showModal === 'function') {
+				/* 模态弹层打开时锁住底层页面滚动，避免滚轮/触摸穿透到背景。 */
+				doc.documentElement.classList.add('ep-dialog-open');
 				this.el.showModal();
 			} else {
 				this.el.show();
@@ -346,6 +359,12 @@
 		}
 		if (this.el.parentNode) {
 			this.el.parentNode.removeChild(this.el);
+		}
+		if (this.modal) {
+			/* 其它模态弹层仍在时保留滚动锁，全部关闭后恢复页面滚动。 */
+			if (!doc.querySelector('dialog.epdlg.epdlg-modal[open]')) {
+				doc.documentElement.classList.remove('ep-dialog-open');
+			}
 		}
 		if (dialogs[this.id] === this) {
 			delete dialogs[this.id];
