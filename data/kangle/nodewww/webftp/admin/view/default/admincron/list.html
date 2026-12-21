@@ -36,8 +36,8 @@
           <tbody>
             {{if $count > 0}}
             {{foreach item=task from=$tasks}}
-            <tr data-id="{{$task.id}}">
-              <td>{{$task.id}}</td>
+            <tr data-id="{{$task.id|escape}}">
+              <td>{{$task.id|escape}}</td>
               <td>{{$task.name|escape}}</td>
               <td>{{if $task.type == 'url'}}URL{{else}}Shell{{/if}}</td>
               <td class="ep-ellipsis ep-max-w-280" title="{{$task.cmd|escape}}"><code class="ep-text-xs">{{$task.cmd|truncate:80:'…':true|escape}}</code></td>
@@ -46,15 +46,15 @@
               <td class="ep-text-xs">{{$task.last_run_text|escape}}<br><span class="{{if $task.last_status == 1}}text-success{{elseif $task.last_status == 2}}text-danger{{else}}ep-text-secondary{{/if}}">{{$task.status_text|escape}}</span></td>
               <td>
                 <div class="btn-group">
-                  <a href="?c=admincron&amp;a=editForm&amp;id={{$task.id}}" class="btn btn-sm"><i data-lucide="pencil"></i> 编辑</a>
-                  <button type="button" class="btn btn-sm act-run" data-id="{{$task.id}}" data-name="{{$task.name|escape}}"><i data-lucide="play"></i> 执行</button>
-                  <button type="button" class="btn btn-sm act-log" data-id="{{$task.id}}" data-name="{{$task.name|escape}}"><i data-lucide="file-text"></i> 日志</button>
+                  <a href="?c=admincron&amp;a=editForm&amp;id={{$task.id|escape:'url'}}" class="btn btn-sm"><i data-lucide="pencil"></i> 编辑</a>
+                  <button type="button" class="btn btn-sm act-run" data-id="{{$task.id|escape}}" data-name="{{$task.name|escape}}"><i data-lucide="play"></i> 执行</button>
+                  <button type="button" class="btn btn-sm act-log" data-id="{{$task.id|escape}}" data-name="{{$task.name|escape}}"><i data-lucide="file-text"></i> 日志</button>
                   {{if $task.enabled == 1}}
-                  <button type="button" class="btn btn-sm btn-warning act-toggle" data-id="{{$task.id}}" data-enabled="0" data-name="{{$task.name|escape}}">停用</button>
+                  <button type="button" class="btn btn-sm btn-warning act-toggle" data-id="{{$task.id|escape}}" data-enabled="0" data-name="{{$task.name|escape}}">停用</button>
                   {{else}}
-                  <button type="button" class="btn btn-sm btn-success act-toggle" data-id="{{$task.id}}" data-enabled="1" data-name="{{$task.name|escape}}">启用</button>
+                  <button type="button" class="btn btn-sm btn-success act-toggle" data-id="{{$task.id|escape}}" data-enabled="1" data-name="{{$task.name|escape}}">启用</button>
                   {{/if}}
-                  <button type="button" class="btn btn-sm btn-danger act-del" data-id="{{$task.id}}" data-name="{{$task.name|escape}}" aria-label="删除计划任务" title="删除"><i data-lucide="trash-2"></i></button>
+                  <button type="button" class="btn btn-sm btn-danger act-del" data-id="{{$task.id|escape}}" data-name="{{$task.name|escape}}" aria-label="删除计划任务" title="删除"><i data-lucide="trash-2"></i></button>
                 </div>
               </td>
             </tr>
@@ -83,8 +83,8 @@
 </div>
 
 {{* 日志查看弹层（自实现，便于精确控制轮询与滚动） *}}
-<div class="modal-overlay" id="logModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="logTitle">
-  <div class="modal-content ep-modal-lg">
+<div class="modal-overlay" id="logModal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="logTitle" aria-hidden="true" tabindex="-1">
+  <div class="modal-content ep-modal-lg" tabindex="-1">
     <div class="modal-header">
       <b id="logTitle">任务日志</b>
       <span class="ep-ml-auto"></span>
@@ -172,29 +172,59 @@ $(function(){
 
   // —— 日志弹层 ——
   var logId = 0;
+  var logTimer = null;
+  var logLastFocus = null;
+  var logReq = null;
   function loadLog(){
     if(!logId) return;
     $('#logBody').text('加载中…');
-    $.get('?c=admincron&a=logdata&id='+logId+'&_ts='+new Date().getTime(), function(txt){
-      $('#logBody').text(typeof txt === 'string' ? txt : JSON.stringify(txt));
-    }).fail(function(){ $('#logBody').text('日志读取失败'); });
+    if (logReq && logReq.abort) { logReq.abort(); }
+    logReq = $.ajax({
+      type: 'get',
+      url: '?c=admincron&a=logdata&id='+encodeURIComponent(logId)+'&_ts='+new Date().getTime(),
+      timeout: 15000,
+      success: function(txt){
+        $('#logBody').text(typeof txt === 'string' ? txt : JSON.stringify(txt));
+      },
+      error: function(xhr, status){
+        $('#logBody').text(status === 'abort' ? '已取消' : (status === 'timeout' ? '日志读取超时' : '日志读取失败'));
+      }
+    });
+  }
+  function openLogModal(id, name, trigger){
+    logId = id;
+    logLastFocus = trigger || document.activeElement;
+    $('#logTitle').text('任务日志 #'+logId+' · '+name);
+    $('#logModal').css('display', 'flex').attr('aria-hidden', 'false');
+    $(document).trigger('ep:modal-open', [$('#logModal')]);
+    $('#logModal .modal-content').focus();
+    loadLog();
+  }
+  function closeLogModal(){
+    if ($('#logModal').is(':hidden')) { return; }
+    $('#logModal').hide().attr('aria-hidden', 'true');
+    if (logReq && logReq.abort) { logReq.abort(); logReq = null; }
+    if (logLastFocus && logLastFocus.focus) { try { logLastFocus.focus(); } catch (e) {} }
+    logLastFocus = null;
   }
   $(document).on('click', '.act-log', function(){
-    logId=$(this).data('id');
-    $('#logTitle').text('任务日志 #'+logId+' · '+$(this).data('name'));
-    $('#logModal').css('display', 'flex');
-    loadLog();
+    openLogModal($(this).data('id'), $(this).data('name'), this);
   });
-  $('#logCloseBtn').on('click', function(){ $('#logModal').hide(); });
-  $('#logModal').on('click', function(e){ if (e.target === this) { $(this).hide(); } });
-  $(document).on('keydown', function(e){ if (e.key === 'Escape') { $('#logModal').hide(); } });
+  $('#logCloseBtn').on('click', closeLogModal);
+  $('#logModal').on('click', function(e){ if (e.target === this) { closeLogModal(); } });
+  $(document).on('keydown', function(e){
+    if ((e.key === 'Escape' || e.key === 'Esc') && $('#logModal').is(':visible')) {
+      e.preventDefault();
+      closeLogModal();
+    }
+  });
   $('#logReloadBtn').on('click', loadLog);
   $('#logRunBtn').on('click', function(){
     if(!logId) return;
     var url='?c=admincron&a=run', data={id:logId};
     var done=function(r){
       showMsg((r&&r.msg)||'触发失败', r&&r.success);
-      setTimeout(loadLog, 1500);
+      logTimer = setTimeout(loadLog, 1500);
     };
     if(typeof window.epReauthPost === 'function'){
       window.epReauthPost({
@@ -210,8 +240,10 @@ $(function(){
     if(!confirm('清空该任务日志？')) return;
     $.post('?c=admincron&a=clearLog', {id:logId}, function(r){
       if(r && r.success){ loadLog(); } else { alert((r&&r.msg)||'清空失败'); }
-    }, 'json');
+    }, 'json').fail(function(){ alert('清空失败，请稍后重试'); });
   });
+  // 弹层关闭时清理延迟刷新定时器，避免关窗后仍触发请求。
+  $(document).on('ep:modal-close', function(){ if (logTimer) { clearTimeout(logTimer); logTimer = null; } });
 });
 </script>
 {{include file='common/foot.html'}}

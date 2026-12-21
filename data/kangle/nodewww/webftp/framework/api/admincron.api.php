@@ -726,7 +726,35 @@ class AdmincronAPI extends API
 		}
 
 		$scheme = isset($parts['scheme']) ? strtolower($parts['scheme']) : '';
-		return $scheme === 'http' || $scheme === 'https';
+
+		if ($scheme !== 'http' && $scheme !== 'https') {
+			return false;
+		}
+
+		/* SSRF 静态兜底：面板以 root 发起请求，管理员误填或历史脏数据指向
+		 * localhost / 内网 / 链路本地 / 云元数据地址时，会把面板网络边界当成
+		 * 内网跳板。这里只做字面量判定（不解析 DNS，避免离线/CI 环境误杀）。 */
+		$host = strtolower(trim(strval($parts['host']), '[]'));
+
+		if ($host === 'localhost' || substr($host, -10) === '.localhost'
+			|| substr($host, -8) === '.local' || substr($host, -9) === '.internal'
+			|| $host === 'metadata.google.internal') {
+			return false;
+		}
+
+		if (filter_var($host, FILTER_VALIDATE_IP)) {
+			$public = filter_var(
+				$host,
+				FILTER_VALIDATE_IP,
+				FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+			);
+
+			if ($public === false) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -1058,51 +1086,118 @@ class AdmincronAPI extends API
 			return false;
 		}
 
-		/* 跳转最多 3 次并显式校验证书：被请求 URL 可能被重定向/劫持，避免无限
-		 * 跳转或对非预期协议发起请求（与 notify/healthprobe 同口径）。 */
-		$context = stream_context_create(array(
-			'http' => array(
-				'timeout' => 30,
-				'ignore_errors' => true,
-				'user_agent' => 'NextPanel-Cron/1.0',
-				'follow_location' => 1,
-				'max_redirects' => 3,
-			),
-			'ssl' => array(
-				'verify_peer' => true,
-				'verify_peer_name' => true,
-			),
-		));
-		// 响应头从 stream 元数据读取：PHP 5.6~8.x 通用，且不触碰已弃用的 $http_response_header
+		/* 手动逐跳校验跳转：PHP http wrapper 自动跟随不重校验目标主机，会被
+		 * 公网 URL 302 到内网/元数据地址绕过 validTaskUrl 的静态拦截。这里关闭
+		 * 自动跟随（最多 3 跳，'max_redirects' => 3 保留口径），每一跳都重新
+		 * 过 validTaskUrl；协议/主机变化时拒绝继续跟随。 */
+		$current = $url;
 		$body = false;
 		$code = 0;
-		$fp = @fopen($url, 'rb', false, $context);
+		$hops = 0;
 
-		if ($fp) {
-			$meta = stream_get_meta_data($fp);
-			// 响应体最多读取 1MiB：被请求站点返回超大页面时不再整包读入内存。
-			$body = stream_get_contents($fp, 1048576);
-			fclose($fp);
+		while (true) {
+			/* 显式校验证书与超时（与 notify/healthprobe 同口径）。 */
+			$context = stream_context_create(array(
+				'http' => array(
+					'timeout' => 30,
+					'ignore_errors' => true,
+					'user_agent' => 'NextPanel-Cron/1.0',
+					'follow_location' => 0,
+					'max_redirects' => 3,
+				),
+				'ssl' => array(
+					'verify_peer' => true,
+					'verify_peer_name' => true,
+				),
+			));
+			// 响应头从 stream 元数据读取：PHP 5.6~8.x 通用，且不触碰已弃用的 $http_response_header
+			$body = false;
+			$code = 0;
+			$location = '';
+			$fp = @fopen($current, 'rb', false, $context);
 
-			// 发生跳转时 wrapper_data 含多段响应头，取最后一个状态行
-			if (isset($meta['wrapper_data']) && is_array($meta['wrapper_data'])) {
-				foreach ($meta['wrapper_data'] as $header) {
-					if (preg_match('!^HTTP/\S+\s+(\d+)!', $header, $match)) {
-						$code = intval($match[1]);
+			if ($fp) {
+				$meta = stream_get_meta_data($fp);
+				// 响应体最多读取 1MiB：被请求站点返回超大页面时不再整包读入内存。
+				$body = stream_get_contents($fp, 1048576);
+				fclose($fp);
+
+				if (isset($meta['wrapper_data']) && is_array($meta['wrapper_data'])) {
+					foreach ($meta['wrapper_data'] as $header) {
+						if (preg_match('!^HTTP/\S+\s+(\d+)!', $header, $match)) {
+							$code = intval($match[1]);
+						}
+						else if (stripos($header, 'Location:') === 0) {
+							$location = trim(substr($header, 9));
+						}
 					}
 				}
 			}
+
+			if ($body === false) {
+				$this->appendLog($logfile, '[' . date('Y-m-d H:i:s') . "] 执行失败：请求失败，无响应\n");
+				return false;
+			}
+
+			if ($code < 300 || $code >= 400 || $location === '') {
+				break;
+			}
+
+			if ($hops >= 3) {
+				$this->appendLog($logfile, '[' . date('Y-m-d H:i:s') . "] 执行失败：跳转次数超过上限\n");
+				return false;
+			}
+
+			$next = $this->resolveRedirectUrl($current, $location);
+
+			if ($next === '' || !$this->validTaskUrl($next)) {
+				$this->appendLog($logfile, '[' . date('Y-m-d H:i:s') . "] 执行失败：跳转目标被拒绝（" . $code . "）\n");
+				return false;
+			}
+
+			++$hops;
+			$current = $next;
 		}
 
-		if ($body === false) {
-			$this->appendLog($logfile, '[' . date('Y-m-d H:i:s') . "] 执行失败：请求失败，无响应\n");
-			return false;
-		}
-
-		$ok = $code >= 200 && $code < 400;
+		$ok = $code >= 200 && $code < 300;
 		$this->appendLog($logfile, '[' . date('Y-m-d H:i:s') . '] ' . ($ok ? '执行成功' : '执行失败')
 			. '：HTTP ' . $code . '，响应 ' . strlen($body) . " 字节\n");
 		return $ok;
+	}
+
+	/**
+	 * 解析 Location（可能是相对地址），返回绝对 http(s) URL；非法返回 ''。
+	 */
+	private function resolveRedirectUrl($base, $location)
+	{
+		$location = trim(strval($location));
+
+		if ($location === '' || preg_match('/[\x00-\x20\x7F]/', $location)) {
+			return '';
+		}
+
+		if (preg_match('!^https?://!i', $location)) {
+			return $location;
+		}
+
+		$b = @parse_url($base);
+
+		if (!is_array($b) || empty($b['scheme']) || empty($b['host'])) {
+			return '';
+		}
+
+		$origin = strtolower($b['scheme']) . '://' . $b['host'] . (isset($b['port']) ? ':' . intval($b['port']) : '');
+
+		if (substr($location, 0, 2) === '//') {
+			return strtolower($b['scheme']) . ':' . $location;
+		}
+
+		if (substr($location, 0, 1) === '/') {
+			return $origin . $location;
+		}
+
+		$dir = isset($b['path']) ? preg_replace('!/[^/]*$!', '/', $b['path']) : '/';
+		return $origin . $dir . $location;
 	}
 
 	private function logDir($create = true)

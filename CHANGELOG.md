@@ -7,6 +7,34 @@
 ## [Unreleased]
 
 ### Changed
+- 安全/可靠/预设/渲染（第 144 轮）：DNS 凭据 AEAD 加密与对外请求加固、计划任务 SSRF 防护、
+  安全/CDN 预设收尾同步、`X-Forwarded` 污染头补齐与全站 UI 流畅性优化：
+  - `framework/api/dnsapi.api.php`：凭据密文优先 AES-256-GCM（16B IV+16B 认证标签，
+    保留 `enc:` 前缀并兼容读取历史 CBC 与 `encg:` 前缀，篡改后认证失败回退 CBC 亦失败返回空串）；
+    `http()` 改为手动逐跳重定向（`CURLOPT_FOLLOWLOCATION => false`、上限 3 跳、301/302/303
+    改 GET 丢 body、307/308 保留、跨 origin 剥离 `authorization`/`x-api-key`/`x-auth-token`/
+    `cookie`/`proxy-authorization`、4MiB 响应体上限）；华为云 region 白名单回退默认区；
+    Namesilo 改用 POST + urlencoded 避免 API Key 进日志；`saveCredential` 校验 PowerDNS URL
+    与 Server ID；`http()`/`hw_token()` 对 `curl_init()` 失败结构化返回。
+  - `framework/api/admincron.api.php`：`runUrl()` 首行与每次重定向均经 `validTaskUrl()`
+    校验（仅 http(s)，拒绝 localhost/*.local/*.internal/metadata.google.internal 与
+    内网/保留段 IP），`follow_location => 0`、`max_redirects => 3`、`stream_get_contents`
+    限 1MiB，仅 2xx 视为成功；新增 `resolveRedirectUrl()`。
+  - `framework/api/secpreset.api.php` / `framework/api/cdnpreset.api.php`：`applyAll()`
+    统计 `features_failed` 并纳入 success 判定；`applyForNewVhost()` 生效后触发
+    `vhost::updateVhostSyncseq` 与 CDN 边缘防护合并 + `cdnPrimary::sync_all`（部分失败明确报错）；
+    新增 `X-Forwarded` 旧别名转发头污染拦截链（Web 与 CDN 边缘同步）。
+  - 前端安全与流畅性：`style/dialog.js` 内容改为 `template` 惰性解析 + `sanitizeHtml()`
+    （移除 script/style/iframe/object/embed/link/meta/base 与 `on*`、`javascript:` 等属性），
+    `html()/text()` 统一走净化/textContent；`style/public.js` 新增带 15s 超时与 CSRF 注入的
+    `function_checkon()` 并保留旧拼写别名；`manynode.js` 批量检测改为异步队列 + `data-node`
+    定位 + `a=testNode` POST；`filemanager/utils.js` 写请求统一 `postJson()` 超时兜底 +
+    路径样式类；`main.html` 进度条改 `transform:scaleX()` 合成层与请求 `AbortController`；
+    `admincron/list.html` 日志弹层补齐 `aria-*`、焦点回归、请求 abort 与关闭清理；
+    `migrate/addfrom.html` 轮询指数退避且修复错误分支调用未定义 `showMsg`；
+    `style/ep-theme.css` 毛玻璃仅在弹层可见时启用、进度动画走 `transform`、静音偏好下背景
+    `fixed` 降载；`health/list.html` 行内 `data-health-*` 回填编辑表单。
+  - 回归：新增 `tests/php/round144_audit_hardening_test.php`（26 PASS）。
 - 安全/稳定/渲染（第 143 轮）：对外请求与探测边界主机名校验、协议收敛与低端设备渲染降载：
   - `framework/api/notify.api.php` 与 `framework/api/healthprobe.api.php`：
     Webhook / Telegram API Base / HTTP 健康探测 URL 在配置校验与执行前均新增严格主机名校验

@@ -44,8 +44,14 @@ function ep_load_templete(id, name, url, current, onchange)
   if (box) {
     box.textContent = '加载中...';
   }
-  return fetch(url, {headers: {'Accept': 'application/json'}, credentials: 'same-origin'})
-    .then(function (res) { return res.ok ? res.json() : null; })
+  /* 加 AbortController 超时（10s）：旧实现 fetch 无超时，节点离线时下拉框永远停在「加载中...」。 */
+  var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
+  var opts = {headers: {'Accept': 'application/json'}, credentials: 'same-origin'};
+  if (controller) { opts.signal = controller.signal; }
+  return fetch(url, opts)
+    .then(function (res) { if (timer) { clearTimeout(timer); } return res.ok ? res.json() : null; },
+          function (err) { if (timer) { clearTimeout(timer); } throw err; })
     .then(function (data) {
       if (!data || data.code !== 0) {
         return null;

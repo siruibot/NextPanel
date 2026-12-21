@@ -414,6 +414,18 @@ class DnsapiApi extends API
 		if ($key === false) {
 			return false;
 		}
+		/* 密文统一保留 'enc:' 前缀（历史兼容：旧测试与旧数据/旧版本回退都依赖
+		 * 该前缀）。GCM 密文布局：16 字节 IV + 16 字节认证标签 + 密文，
+		 * 由 decryptSecret 按 base64 解码长度模 16 区分 CBC（16+16n）与 GCM（32+16n）。 */
+		if (in_array('aes-256-gcm', openssl_get_cipher_methods(), true)) {
+			$iv = random_bytes(12);
+			$tag = '';
+			$cipher = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+			if ($cipher !== false && strlen($tag) === 16) {
+				return 'enc:' . base64_encode($iv . $tag . $cipher);
+			}
+		}
+		/* 回退兼容旧 OpenSSL：AES-256-CBC。 */
 		$iv = random_bytes(16);
 		$cipher = openssl_encrypt($plain, 'aes-256-cbc', $key, OPENSSL_RAW_DATA, $iv);
 		if ($cipher === false) {
@@ -427,6 +439,19 @@ class DnsapiApi extends API
 		if (!is_string($stored) || $stored === '') {
 			return '';
 		}
+		/* 旧版本使用的前缀（保留兼容读取：12 字节 IV + 16 字节标签 + 密文）。 */
+		if (strpos($stored, 'encg:') === 0) {
+			$key = $this->credKey();
+			if ($key === false) {
+				return '';
+			}
+			$raw = base64_decode(substr($stored, 5), true);
+			if ($raw === false || strlen($raw) <= 28) {
+				return '';
+			}
+			$plain = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+			return $plain === false ? '' : $plain;
+		}
 		if (strpos($stored, 'enc:') !== 0) {
 			return $stored; // 兼容历史明文
 		}
@@ -435,9 +460,20 @@ class DnsapiApi extends API
 			return '';
 		}
 		$raw = base64_decode(substr($stored, 4), true);
-		if ($raw === false || strlen($raw) <= 16) {
+		if ($raw === false || strlen($raw) <= 12) {
 			return '';
 		}
+		/* 判定加密布局：
+		 *  - 新 AES-256-GCM（AEAD，无填充）：12 字节 IV + 16 字节 tag + 密文；
+		 *  - 历史 AES-256-CBC（PKCS7 填充）：16 字节 IV + 16n 字节密文。
+		 * 优先按 GCM 认证解密（布局 12/16/余下），认证失败再回退历史 CBC：
+		 * GCM 被篡改时 openssl_decrypt 返回 false（不会产出乱码），随后 CBC 校验
+		 * 也必然失败返回空串，满足「篡改即拒绝」。 */
+		$gcm = openssl_decrypt(substr($raw, 28), 'aes-256-gcm', $key, OPENSSL_RAW_DATA, substr($raw, 0, 12), substr($raw, 12, 16));
+		if ($gcm !== false) {
+			return $gcm;
+		}
+		/* 历史 CBC（无认证标签）：仅用于兼容读取。 */
 		$plain = openssl_decrypt(substr($raw, 16), 'aes-256-cbc', $key, OPENSSL_RAW_DATA, substr($raw, 0, 16));
 		return $plain === false ? '' : $plain;
 	}
@@ -608,8 +644,22 @@ class DnsapiApi extends API
 		if ($store === array()) {
 			return array('code' => 1, 'msg' => '凭据内容为空');
 		}
-		if ($p === 'powerdns' && (!isset($store['api_url']) || !preg_match('#^https?://#', $store['api_url']))) {
-			return array('code' => 1, 'msg' => 'PowerDNS 的 API URL 必须以 http:// 或 https:// 开头');
+		if ($p === 'powerdns') {
+			$pu = isset($store['api_url']) && is_string($store['api_url']) ? $store['api_url'] : '';
+			$pp = @parse_url($pu);
+			if ($pu === '' || !is_array($pp) || empty($pp['scheme']) || empty($pp['host'])
+				|| !in_array(strtolower($pp['scheme']), array('http', 'https'), true)
+				|| isset($pp['user']) || isset($pp['pass']) || preg_match('/[\x00-\x20\x7F]/', $pu)) {
+				return array('code' => 1, 'msg' => 'PowerDNS 的 API URL 必须是合法的 http:// 或 https:// 地址');
+			}
+			$sid = isset($store['server_id']) && is_string($store['server_id']) ? $store['server_id'] : '';
+			if (!preg_match('/^[A-Za-z0-9_-]{1,64}$/', $sid)) {
+				return array('code' => 1, 'msg' => 'PowerDNS 的 Server ID 仅允许字母数字、下划线与连字符');
+			}
+		}
+		if ($p === 'huaweicloud' && isset($store['region']) && is_string($store['region']) && $store['region'] !== ''
+			&& !preg_match('/^[a-z]{2}-[a-z0-9]+-\d+$/', $store['region'])) {
+			return array('code' => 1, 'msg' => '华为云区域格式不正确（如 cn-north-4）');
 		}
 
 		$cred_json = json_encode($store);
@@ -1138,8 +1188,7 @@ class DnsapiApi extends API
 			$r = $this->ns_api($env, 'listDomains', array());
 			return isset($r['err']) ? array('code' => 1, 'msg' => 'NameSilo：' . $r['err']) : array('code' => 0, 'msg' => '连接成功');
 		case 'powerdns':
-			$base = rtrim($env['PDNS_Url'], '/');
-			$r = $this->pdns_api($env, 'GET', '/api/v1/servers/' . rawurlencode($env['PDNS_ServerId']) . '/zones', null);
+			$r = $this->pdns_api($env, 'GET', '/api/v1/servers/' . rawurlencode(isset($env['PDNS_ServerId']) ? $env['PDNS_ServerId'] : '') . '/zones', null);
 			return isset($r['err']) ? array('code' => 1, 'msg' => 'PowerDNS：' . $r['err']) : array('code' => 0, 'msg' => '连接成功');
 		}
 		return array('code' => 1, 'msg' => '未知平台：' . $p);
@@ -1314,7 +1363,7 @@ class DnsapiApi extends API
 
 	// ───────────────────────── HTTP 底座 ─────────────────────────
 
-	private function http($url, $method = 'GET', $body = null, $headers = array())
+	private function http($url, $method = 'GET', $body = null, $headers = array(), $depth = 0)
 	{
 		$ch = curl_init($url);
 
@@ -1328,6 +1377,7 @@ class DnsapiApi extends API
 		/* 响应体最多保留 4MiB：服务商端点异常/被控时不再整包读入 FPM 内存。 */
 		$resp_body = '';
 		$resp_cap = 4194304;
+		$resp_headers = array();
 		$opts = array(
 			CURLOPT_RETURNTRANSFER => false,
 			CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$resp_body, $resp_cap) {
@@ -1339,6 +1389,13 @@ class DnsapiApi extends API
 
 				return $len;
 			},
+			CURLOPT_HEADERFUNCTION => function ($ch, $header) use (&$resp_headers) {
+				$pos = strpos($header, ':');
+				if ($pos !== false) {
+					$resp_headers[strtolower(trim(substr($header, 0, $pos)))] = trim(substr($header, $pos + 1));
+				}
+				return strlen($header);
+			},
 			// 单次 DNS API 调用压到 15s：kangle 对 CGI 响应有约 60s 的
 			// recv-head 超时（实测 504），一次 apply 最多串 4~6 个 API 调用，
 			// 25s 上限在服务商抖动时会顶穿 60s。
@@ -1348,14 +1405,17 @@ class DnsapiApi extends API
 			CURLOPT_SSL_VERIFYPEER => true,
 			// 显式校验主机名（libcurl 默认即 2，避免旧环境/调用方改动后静默降级）。
 			CURLOPT_SSL_VERIFYHOST => 2,
-			CURLOPT_FOLLOWLOCATION => true,
+			/* 不交给 libcurl 自动跟随：自动跟随会把 X-API-Key / X-Auth-Token /
+			 * 云厂商 Authorization 头原样带到重定向目标（跨域泄露鉴权凭据）。
+			 * 改为手动逐跳，且跨 origin 时剥离敏感头。 */
+			CURLOPT_FOLLOWLOCATION => false,
 			CURLOPT_MAXREDIRS => 3,
 			CURLOPT_CUSTOMREQUEST => $method,
 			CURLOPT_HTTPHEADER => $headers,
 			CURLOPT_USERAGENT => 'NextPanel-acme/1.0',
 		);
-		/* 跟随跳转时限定主协议与重定向协议为 HTTP/HTTPS，避免服务商端点异常
-		 * 或中间人把携带鉴权参数的请求引到 gopher:// 等非预期协议。 */
+		/* 限定主协议（重定向由本方法手动跟随，每一跳仍经同一限制），避免
+		 * 服务商端点异常或中间人把请求引到 gopher:// 等非预期协议。 */
 		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
 			if (defined('CURLOPT_PROTOCOLS')) {
 				$opts[CURLOPT_PROTOCOLS] = CURLPROTO_HTTP | CURLPROTO_HTTPS;
@@ -1375,7 +1435,66 @@ class DnsapiApi extends API
 			$this->apilog('dnsapi: 网络错误 ' . $url . ' ' . $err);
 			return array('neterr' => '网络错误：' . $err, 'url' => $url);
 		}
+		/* 手动跟随 3xx（最多 3 跳）：同协议 + 同主机 + 同端口才保留敏感头；
+		 * 301/302/303 将非 GET/HEAD 改为 GET 并丢弃请求体，307/308 保持。 */
+		if ($depth < 3 && ($code === 301 || $code === 302 || $code === 303 || $code === 307 || $code === 308)
+			&& isset($resp_headers['location']) && $resp_headers['location'] !== '') {
+			$next = $this->resolveDnsRedirect($url, $resp_headers['location']);
+			if ($next !== '') {
+				$nextMethod = $method;
+				$nextBody = $body;
+				if ($code !== 307 && $code !== 308 && $method !== 'GET' && $method !== 'HEAD') {
+					$nextMethod = 'GET';
+					$nextBody = null;
+				}
+				$sameOrigin = $this->dnsSameOrigin($url, $next);
+				$nextHeaders = $sameOrigin ? $headers : array_values(array_filter($headers, function ($h) {
+					return !preg_match('/^(authorization|x-api-key|x-auth-token|cookie|proxy-authorization)\s*:/i', $h);
+				}));
+				return $this->http($next, $nextMethod, $nextBody, $nextHeaders, $depth + 1);
+			}
+		}
 		return array('code' => $code, 'body' => $resp_body, 'json' => json_decode($resp_body, true), 'url' => $url);
+	}
+
+	/** 解析相对/绝对 Location 为绝对 URL；非法（控制字符/非 http(s)）返回 ''。 */
+	private function resolveDnsRedirect($base, $location)
+	{
+		$location = trim(strval($location));
+		if ($location === '' || preg_match('/[\x00-\x20\x7F]/', $location)) {
+			return '';
+		}
+		if (preg_match('!^https?://!i', $location)) {
+			return $location;
+		}
+		$b = @parse_url($base);
+		if (!is_array($b) || empty($b['scheme']) || empty($b['host'])) {
+			return '';
+		}
+		$origin = strtolower($b['scheme']) . '://' . $b['host'] . (isset($b['port']) ? ':' . intval($b['port']) : '');
+		if (substr($location, 0, 2) === '//') {
+			return strtolower($b['scheme']) . ':' . $location;
+		}
+		if (substr($location, 0, 1) === '/') {
+			return $origin . $location;
+		}
+		$dir = isset($b['path']) ? preg_replace('!/[^/]*$!', '/', $b['path']) : '/';
+		return $origin . $dir . $location;
+	}
+
+	/** 是否同 origin（协议 + 主机 + 端口）。 */
+	private function dnsSameOrigin($a, $b)
+	{
+		$pa = @parse_url($a);
+		$pb = @parse_url($b);
+		if (!is_array($pa) || !is_array($pb) || empty($pa['host']) || empty($pb['host'])) {
+			return false;
+		}
+		$sa = strtolower(isset($pa['scheme']) ? $pa['scheme'] : '');
+		$sb = strtolower(isset($pb['scheme']) ? $pb['scheme'] : '');
+		$porta = isset($pa['port']) ? intval($pa['port']) : ($sa === 'https' ? 443 : 80);
+		$portb = isset($pb['port']) ? intval($pb['port']) : ($sb === 'https' ? 443 : 80);
+		return $sa === $sb && strtolower($pa['host']) === strtolower($pb['host']) && $porta === $portb;
 	}
 
 	/**
@@ -1910,7 +2029,12 @@ class DnsapiApi extends API
 
 	private function hw_endpoint($env)
 	{
-		$region = !empty($env['HUAWEICLOUD_Region']) ? $env['HUAWEICLOUD_Region'] : 'ap-southeast-1';
+		$region = !empty($env['HUAWEICLOUD_Region']) ? trim(strval($env['HUAWEICLOUD_Region'])) : 'ap-southeast-1';
+		/* region 直接拼进 IAM/DNS 主机名：不校验可被填成含 @ / 路径 / 自定义域，
+		 * 把账号口令发送到任意主机。仅接受华为云区域命名（如 cn-north-4 / ap-southeast-1）。 */
+		if (!preg_match('/^[a-z]{2}-[a-z0-9]+-\d+$/', $region)) {
+			$region = 'ap-southeast-1';
+		}
 		return array('iam' => 'https://iam.' . $region . '.myhuaweicloud.com', 'dns' => 'https://dns.' . $region . '.myhuaweicloud.com', 'region' => $region);
 	}
 
@@ -1935,6 +2059,9 @@ class DnsapiApi extends API
 		$hw_body = '';
 		$hw_cap = 524288;
 		$ch = curl_init($ep['iam'] . '/v3/auth/tokens');
+		if ($ch === false) {
+			return array('err' => '无法初始化请求');
+		}
 		curl_setopt_array($ch, array(
 			/* IAM 握手携带账号口令：显式校验 TLS 证书并限定 HTTP(S) 协议；
 			 * 响应体仅用于错误提示，最多保留 512KiB。 */
@@ -1971,13 +2098,13 @@ class DnsapiApi extends API
 			}
 		}
 		$exec_ok = curl_exec($ch);
-		$resp = $exec_ok === false ? false : $hw_body;
 		$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 		$err = curl_error($ch);
 		$this->apilog('dnsapi[huaweicloud] POST iam/v3/auth/tokens HTTP ' . $code);
-		if ($resp === false) {
+		if ($exec_ok === false) {
 			return array('err' => '网络错误：' . $err);
 		}
+		$resp = $hw_body;
 		if ($token === '') {
 			$j = json_decode($resp, true);
 			$msg = isset($j['error']['message']) ? $j['error']['message'] : mb_substr(strip_tags($resp), 0, 120);
@@ -3011,8 +3138,10 @@ class DnsapiApi extends API
 			return array('err' => '缺少 Namesilo_Key');
 		}
 		$q = array_merge(array('version' => 1, 'type' => 'xml', 'key' => $env['Namesilo_Key']), $params);
-		$this->apilog('dnsapi[namesilo] GET www.namesilo.com/api ' . $action);
-		$r = $this->http('https://www.namesilo.com/api/' . rawurlencode($action) . '?' . http_build_query($q));
+		/* API Key 放 POST 请求体而不是 query：query 会随 PHP/代理/nginx access log
+		 * 与异常 URL 日志落盘（apilog 的网络错误分支也会记录完整 URL）。 */
+		$this->apilog('dnsapi[namesilo] POST www.namesilo.com/api ' . $action);
+		$r = $this->http('https://www.namesilo.com/api/' . rawurlencode($action), 'POST', http_build_query($q), array('Content-Type: application/x-www-form-urlencoded'));
 		if (isset($r['neterr'])) {
 			return array('err' => $r['neterr']);
 		}
@@ -3129,6 +3258,14 @@ class DnsapiApi extends API
 			return array('err' => '缺少 PDNS_Url/PDNS_ServerId/PDNS_Token');
 		}
 		$base = rtrim($env['PDNS_Url'], '/');
+		/* api_url 来自凭据表单：拒绝非 http(s)/含 userinfo/控制字符，避免把
+		 * X-API-Key 发往 file:// 或被构造的地址。 */
+		$pb = @parse_url($base);
+		if (!is_array($pb) || empty($pb['scheme']) || empty($pb['host'])
+			|| !in_array(strtolower($pb['scheme']), array('http', 'https'), true)
+			|| isset($pb['user']) || isset($pb['pass'])) {
+			return array('err' => 'PDNS_Url 非法');
+		}
 		$this->apilog('dnsapi[powerdns] ' . $method . ' ' . str_replace(array('http://', 'https://'), '', $base) . $uri);
 		$r = $this->http($base . $uri, $method, $payload === null ? null : json_encode($payload), array(
 			'X-API-Key: ' . $env['PDNS_Token'],
@@ -3152,9 +3289,11 @@ class DnsapiApi extends API
 		return '/api/v1/servers/' . rawurlencode($env['PDNS_ServerId']) . '/zones/' . rawurlencode($zone . '.');
 	}
 
-	private function pdns_records_of($env, $zone)
+	private function pdns_records_from($z, $zone)
 	{
-		$z = $this->pdns_api($env, 'GET', $this->pdns_zone_url($env, $zone), null);
+		if (!is_array($z)) {
+			return array('err' => 'zone 响应异常');
+		}
 		if (isset($z['err'])) {
 			return array('err' => $z['err']);
 		}
@@ -3176,6 +3315,12 @@ class DnsapiApi extends API
 		return array('records' => $recs);
 	}
 
+	private function pdns_records_of($env, $zone)
+	{
+		$z = $this->pdns_api($env, 'GET', $this->pdns_zone_url($env, $zone), null);
+		return $this->pdns_records_from($z, $zone);
+	}
+
 	/**
 	 * rrset 级 REPLACE：先读当前值，合并/剔除目标 txtvalue 后整名重写。
 	 * 空 records 的 REPLACE 在 pdns 即删除该 name 该类型。
@@ -3184,10 +3329,12 @@ class DnsapiApi extends API
 	{
 		$f = strtolower(trim($fulldomain, '.'));
 		$zone = '';
+		$zoneResp = null;
 		foreach ($this->zoneCandidates($f, $hint) as $cand) {
 			$z = $this->pdns_api($env, 'GET', $this->pdns_zone_url($env, $cand), null);
 			if (!isset($z['err'])) {
 				$zone = $cand;
+				$zoneResp = $z;
 				break;
 			}
 		}
@@ -3195,10 +3342,9 @@ class DnsapiApi extends API
 			return array('code' => 1, 'msg' => 'PowerDNS：未找到归属 zone');
 		}
 		$ttl = !empty($env['PDNS_Ttl']) && intval($env['PDNS_Ttl']) > 0 ? intval($env['PDNS_Ttl']) : 60;
-		$cur = $this->pdns_records_of($env, $zone);
-		if (isset($cur['err'])) {
-			return array('code' => 1, 'msg' => 'PowerDNS：' . $cur['err']);
-		}
+		/* 复用归属探测时已拿到的 zone 响应，省掉一次重复 GET（高并发下每张证减少
+		 * 一次外部 API 往返，同时降低触发 PowerDNS 限流的概率）。 */
+		$cur = $this->pdns_records_from($zoneResp, $zone);
 		$vals = array();
 		foreach ($cur['records'] as $rec) {
 			if ($rec['name'] === $f && $rec['type'] === 'TXT' && $rec['value'] !== $txtvalue) {

@@ -135,7 +135,7 @@
           </thead>
           <tbody>
             {{foreach from=$list item=row}}
-            <tr>
+            <tr data-health-name="{{$row.name|escape}}" data-health-type="{{$row.type|escape}}" data-health-target="{{if $row.url}}{{$row.url|escape}}{{else}}{{$row.host|escape}}:{{$row.port|escape}}{{/if}}" data-health-node="{{$row.node|escape}}" data-health-cycle="{{$row.cycle|escape}}" data-health-timeout="{{$row.timeout|escape}}" data-health-enabled="{{if $row.enabled==1}}1{{else}}0{{/if}}" data-health-expect="{{$row.expect|escape}}">
               <td>
                 <div class="btn-group">
                   <button type="button" class="btn btn-sm btn-edit"><i data-lucide="edit"></i> 编辑</button>
@@ -220,41 +220,67 @@ $(function(){
   });
   $('#cancelBtn').on('click', function(){ $('#targetFormWrap').hide(); });
   $('.btn-edit').on('click', function(){
-    // 行数据在模板里只带了 name/enabled，其余字段直接取行内文本回填
+    /* 旧实现从表格单元格文本反推字段（URL 里的端口/节点名会串位），编辑后保存
+       会把 type/host/port/timeout/enabled 写坏；改为读取模板输出的 data 属性。 */
     var tr = $(this).closest('tr');
-    var name = tr.find('td').eq(1).text();
+    var name = tr.data('health-name') || '';
+    var type = tr.data('health-type') || 'tcp';
+    var target = String(tr.data('health-target') || '');
     $('#f_name').val(name).prop('readonly', true);
-    $('#f_type').val(tr.find('td').eq(2).text().trim());
-    var target = tr.find('td').eq(3).text().trim();
-    if($('#f_type').val()==='http' && target.indexOf('http')===0){ $('#f_url').val(target); $('#f_host').val(''); }
-    else if(target.indexOf(':')>0){ var p=target.split(':'); $('#f_host').val(p[0]); $('#f_port').val(p[1]); }
+    $('#f_type').val(type);
+    if(type === 'http' && target.indexOf('http') === 0){ $('#f_url').val(target); $('#f_host').val(''); }
+    else if(target.indexOf(':') > 0){ var p = target.split(':'); $('#f_host').val(p[0]); $('#f_port').val(p[1]); }
     else { $('#f_host').val(target); }
-    $('#f_node').val(tr.find('td').eq(4).text().trim());
-    $('#f_cycle').val(tr.find('td').eq(5).text().trim());
-    $('#f_timeout').val(parseInt(tr.find('td').eq(6).text(),10)||3);
-    $('#f_enabled').val('1');
+    $('#f_node').val(String(tr.data('health-node') || ''));
+    $('#f_cycle').val(tr.data('health-cycle') || 1);
+    $('#f_timeout').val(parseInt(tr.data('health-timeout'), 10) || 3);
+    $('#f_enabled').val(String(tr.data('health-enabled')) === '1' ? '1' : '0');
+    $('#f_expect').val(String(tr.data('health-expect') || ''));
     $('#editflag').val('1');
     $('#targetFormWrap').show();
   });
   $('#checkNowBtn').on('click', function(){
     var b=$(this); b.prop('disabled',true);
-    $.post('?c=health&a=checkNow', function(r){
-      b.prop('disabled',false);
-      if(r && r.success){ hpMsg('本轮探测完成：'+JSON.stringify(r.result), true); setTimeout(function(){location.reload();},1500); }
-      else { hpMsg('探测失败', false); }
-    }, 'json').fail(function(){ b.prop('disabled',false); hpMsg('请求失败', false); });
+    $.ajax({
+      type: 'post',
+      url: '?c=health&a=checkNow',
+      dataType: 'json',
+      timeout: 60000,
+      success: function(r){
+        b.prop('disabled',false);
+        if(r && r.success){ hpMsg('本轮探测完成：'+JSON.stringify(r.result), true); setTimeout(function(){location.reload();},1500); }
+        else { hpMsg('探测失败', false); }
+      },
+      error: function(){ b.prop('disabled',false); hpMsg('请求失败', false); }
+    });
   });
 });
 function testOne(name){
-  $.post('?c=health&a=testOne', {name:name}, function(r){
-    if(r && r.success){ alert((r.ok?'通过':'失败')+' latency='+r.latency+'ms\n'+r.reason); }
-    else { alert(r && r.msg ? r.msg : '请求失败'); }
-  }, 'json').fail(function(){ alert('请求失败'); });
+  $.ajax({
+    type: 'post',
+    url: '?c=health&a=testOne',
+    data: {name:name},
+    dataType: 'json',
+    timeout: 20000,
+    success: function(r){
+      if(r && r.success){ alert((r.ok?'通过':'失败')+' latency='+r.latency+'ms\n'+r.reason); }
+      else { alert(r && r.msg ? r.msg : '请求失败'); }
+    },
+    error: function(){ alert('请求失败或超时'); }
+  });
 }
 function toggleTarget(name, enabled){
-  $.post('?c=health&a=toggleTarget', {name:name, enabled:enabled}, function(r){
-    if(r && r.success){ location.reload(); } else { alert('操作失败'); }
-  }, 'json').fail(function(){ alert('请求失败'); });
+  $.ajax({
+    type: 'post',
+    url: '?c=health&a=toggleTarget',
+    data: {name:name, enabled:enabled},
+    dataType: 'json',
+    timeout: 15000,
+    success: function(r){
+      if(r && r.success){ location.reload(); } else { alert('操作失败'); }
+    },
+    error: function(){ alert('请求失败或超时'); }
+  });
 }
 function delTarget(name){
   if(!confirm('确认删除探测目标「'+name+'」？历史事件保留。')) return;

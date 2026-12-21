@@ -133,11 +133,16 @@ $(function () {
       if (typeof lucide !== 'undefined') { lucide.createIcons(); }
     }
 
-    $.post('?c=notify&a=testSend', { id: id })
+    var testXhr = $.ajax({
+      type: 'post',
+      url: '?c=notify&a=testSend',
+      data: { id: id },
+      dataType: 'text',
+      timeout: 30000
+    });
+    testXhr
       .done(function (r) {
-        if (typeof r === 'string') {
-          try { r = JSON.parse(r); } catch (e) { r = null; }
-        }
+        if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = null; } }
         // 刻意不自动 reload：结果提示（尤其失败原因，常是对端 401/405/DNS/证书
         // 一长串）会被刷新冲掉。列表的「最近发送」列已写明本条结果落库，
         // 需要看徽标变化时由管理员自己刷新。
@@ -148,8 +153,11 @@ $(function () {
         }
         restore();
       })
-      .fail(function (x) {
-        showMsg('测试请求失败：HTTP ' + (x && x.status ? x.status : '未知') + '（若为 401/403 请重新登录后再试）', false);
+      .fail(function (x, status) {
+        var detail = status === 'timeout'
+          ? '请求超时（30s），对端可能不可达'
+          : 'HTTP ' + (x && x.status ? x.status : '未知') + '（若为 401/403 请重新登录后再试）';
+        showMsg('测试请求失败：' + detail, false);
         restore();
       });
   });

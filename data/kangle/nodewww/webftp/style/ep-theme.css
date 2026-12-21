@@ -1208,7 +1208,9 @@ input[type="file"]:hover {
   height: 100%;
   border-radius: var(--radius-sm);
   background: var(--color-brand);
-  transition: width 0.3s ease;
+  /* width 动画触发布局重排；scaleX 仅合成层，与 main.html 内联 transform 对齐。 */
+  transform-origin: left center;
+  transition: transform 0.3s ease;
 }
 .progress-fill.is-success { background: var(--color-success); }
 .progress-fill.is-warning { background: var(--color-warning); }
@@ -2281,9 +2283,16 @@ html.ep-dialog-open {
   justify-content: center;
   padding: 24px;
   background: rgba(15, 23, 42, 0.55);
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
   overflow-y: auto;
+}
+
+/* 毛玻璃遮罩仅在支持 backdrop-filter 的环境启用并限定在可见状态，避免
+   display:none 时常驻创建合成层；不支持时退化为半透明遮罩。 */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .modal-overlay:not([style*="display: none"]):not([style*="display:none"]) {
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
 }
 
 .modal-content {
@@ -2296,7 +2305,7 @@ html.ep-dialog-open {
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg), 0 24px 64px oklch(0% 0 0deg / 18%);
+  box-shadow: var(--shadow-lg), 0 14px 34px oklch(0% 0 0deg / 16%);
   animation: epModalIn 0.18s ease-out;
 }
 
@@ -4297,9 +4306,14 @@ table.table > tbody > tr:hover > td,
 }
 .ep-lang-menu--floating .ep-lang-trigger {
   background: color-mix(in oklab, var(--color-bg-elevated) 76%, transparent);
+  box-shadow: var(--shadow-sm);
+}
+/* 常驻 backdrop-filter 会让固定按钮每帧重算背景模糊；仅展开/悬停/聚焦时启用。 */
+.ep-lang-menu--floating[open] .ep-lang-trigger,
+.ep-lang-menu--floating .ep-lang-trigger:hover,
+.ep-lang-menu--floating .ep-lang-trigger:focus-visible {
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
-  box-shadow: var(--shadow-sm);
 }
 
 /* ---- 29.10 动效：克制的入场与按压反馈 ---- */
@@ -4413,7 +4427,10 @@ table.table > tbody > tr:hover > td,
     transition: none;
   }
   /* 降级合成成本：无动画偏好下关闭顶栏/浮层毛玻璃与离屏卡片跳过，
-   * 避免大列表滚动时每帧重新模糊合成。 */
+   * 避免大列表滚动时每帧重新模糊合成；固定背景同样降级为滚动。 */
+  body {
+    background-attachment: scroll;
+  }
   .ep-header,
   .ep-sidebar,
   .ep-lang-panel,
@@ -4558,6 +4575,11 @@ table.table > tbody > tr:hover > td,
 /* ---- 30.6 工具类补齐（替代页面内联样式） ---- */
 .ep-flex-1 { flex: 1 1 0%; min-width: 0; }
 .ep-flex-2 { flex: 2 1 0%; min-width: 0; }
+/* filemanager 路径面包屑（原先逐节点 .css() 内联样式，收口为类） */
+.ep-path-sep { color: var(--color-font-secondary); }
+.ep-path-link { color: var(--color-brand); text-decoration: none; }
+.ep-path-link:hover,
+.ep-path-link:focus-visible { text-decoration: underline; }
 /* 表单 controls 对直接子元素设了 flex-shrink:0，这里显式恢复可收缩 */
 .form-group .controls > .ep-flex-1 { flex: 1 1 0%; min-width: 0; }
 .form-group .controls > .ep-flex-2 { flex: 2 1 0%; min-width: 0; }

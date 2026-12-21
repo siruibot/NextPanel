@@ -106,8 +106,7 @@ function backup_now_remote()
   $.post('?c=backupremote&a=backupNow', {}, function(msg){
     dlog.esc = true;
     dlog.title('备份结果');
-    dlog.content((msg && msg.msg ? msg.msg : '已触发备份') +
-      '<div class="ep-flex ep-gap-2 ep-mt-4"><button type="button" class="btn btn-primary" data-ep-call="ep_dialog_close" data-ep-arg0="backup_now_remote">关闭</button></div>');
+    dlog.content($('<div>').text(msg && msg.msg ? msg.msg : '已触发备份').add($('<div class="ep-flex ep-gap-2 ep-mt-4"><button type="button" class="btn btn-primary" data-ep-call="ep_dialog_close" data-ep-arg0="backup_now_remote">关闭</button></div>')));
   }, 'json').fail(function(){
     dlog.esc = true;
     dlog.title('备份失败');

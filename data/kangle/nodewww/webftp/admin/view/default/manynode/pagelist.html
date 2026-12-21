@@ -107,7 +107,7 @@
           </thead>
           <tbody>
             {{foreach from=$list item=row}}
-            <tr>
+            <tr data-node="{{$row.name|escape}}">
               <td>
                 <div class="btn-group">
                   <form action="?c=manynode&a=del" method="post" class="ep-inline" data-ep-reauth-title="安全确认 · 删除辅节点" data-ep-reauth="确定删除辅节点 「{{$row.name|escape}}」？此操作不可撤销。请输入面板管理员密码以确认。">
@@ -129,7 +129,7 @@
               <td>{{if $row.synctime}}{{date('Y-m-d H:i:s',$row.synctime)}}{{/if}}</td>
               <td>{{if $row.syncstatus==1}}<span class="badge badge-success">成功</span>{{elseif $row.syncstatus==0}}<span class="badge badge-warning">等待同步</span>{{else}}<span class="badge badge-danger">失败</span>{{/if}}</td>
               <td>{{if $row.version}}{{if $row.version>=$master_version}}<span class="badge badge-success">{{$row.version}}</span>{{else}}<span class="badge badge-warning">{{$row.version}} 落后</span>{{/if}}{{else}}<span class="badge">未检查</span>{{/if}}</td>
-              <td id='tr{{$row.name|escape}}'><button type="button" class="ep-linklike" data-ep-call="check_node" data-ep-arg0="{{$row.name|escape}}">查询状态</button></td>
+              <td id='tr{{$row.name|escape}}'><span class='ep-status is-info'>未检查</span> <button type="button" class="ep-linklike" data-ep-call="check_node" data-ep-arg0="{{$row.name|escape}}">查询状态</button></td>
               <td>{{if $row.health_status==1}}<span class="badge badge-success">up</span>{{elseif $row.health_status==0}}<span class="badge badge-danger">down</span>{{else}}<span class="badge">未探测</span>{{/if}}</td>
               <td>{{if $row.health_status>=0}}{{$row.health_latency}}{{else}}-{{/if}}</td>
               <td>{{if $row.health_lastcheck}}{{date('Y-m-d H:i:s',$row.health_lastcheck)}}{{else}}-{{/if}}</td>

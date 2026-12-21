@@ -14533,6 +14533,62 @@ grep -Fq 'php tests/php/round143_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 143 轮测试已注册到 Makefile" \
   || bad "第 143 轮测试未注册"
 
+# ═══════════════════════════════════════════════════════════════════
+# 第 144 轮：DNS 凭据 AEAD 加密、计划任务 SSRF 防护、预设收尾同步、
+#             X-Forwarded 污染头补齐与前端渲染/可用性回归
+# ═══════════════════════════════════════════════════════════════════
+R144_WEB="$ROOT/data/kangle/nodewww/webftp"
+R144_DNS="$R144_WEB/framework/api/dnsapi.api.php"
+R144_CRON="$R144_WEB/framework/api/admincron.api.php"
+R144_SEC="$R144_WEB/framework/api/secpreset.api.php"
+R144_CDN="$R144_WEB/framework/api/cdnpreset.api.php"
+R144_DLG="$R144_WEB/style/dialog.js"
+R144_RL="$R144_WEB/style/ep-theme.css"
+
+grep -Fq "in_array('aes-256-gcm', openssl_get_cipher_methods(), true)" "$R144_DNS" \
+  && grep -Fq "openssl_encrypt(\$plain, 'aes-256-gcm', \$key, OPENSSL_RAW_DATA, \$iv, \$tag, '', 16)" "$R144_DNS" \
+  && grep -Fq "strpos(\$stored, 'encg:') === 0" "$R144_DNS" \
+  && grep -Fq "openssl_decrypt(substr(\$raw, 16), 'aes-256-cbc'" "$R144_DNS" \
+  && grep -Fq "return 'enc:' . base64_encode(\$iv . \$tag . \$cipher);" "$R144_DNS" \
+  && ok "DNS 凭据升级 AES-256-GCM 并兼容读取旧 CBC/encg 密文" \
+  || bad "DNS 凭据加密未升级或破坏 enc: 前缀兼容"
+grep -Fq 'CURLOPT_FOLLOWLOCATION => false' "$R144_DNS" \
+  && grep -Fq 'CURLOPT_MAXREDIRS => 3' "$R144_DNS" \
+  && grep -Fq '$this->resolveDnsRedirect($url, $resp_headers[' "$R144_DNS" \
+  && grep -Fq '$this->dnsSameOrigin($url, $next)' "$R144_DNS" \
+  && grep -Fq "authorization|x-api-key|x-auth-token|cookie|proxy-authorization" "$R144_DNS" \
+  && ok "DNS 对外请求手动逐跳重定向、跨源剥离鉴权头" \
+  || bad "DNS 对外请求仍自动跟随重定向或泄露鉴权头"
+grep -Fq 'private function validTaskUrl($url)' "$R144_CRON" \
+  && grep -Fq 'FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE' "$R144_CRON" \
+  && grep -Fq "metadata.google.internal" "$R144_CRON" \
+  && grep -Fq "if (!\$this->validTaskUrl(\$url))" "$R144_CRON" \
+  && grep -Fq "if (\$next === '' || !\$this->validTaskUrl(\$next))" "$R144_CRON" \
+  && grep -Fq 'stream_get_contents($fp, 1048576)' "$R144_CRON" \
+  && ok "计划任务 URL 拒绝内网/元数据主机并逐跳校验重定向" \
+  || bad "计划任务 URL 仍可被用作 SSRF"
+grep -Fq "features_failed" "$R144_SEC" \
+  && grep -Fq "apicall('vhost', 'updateVhostSyncseq', array(\$vhost))" "$R144_SEC" \
+  && grep -Fq "apicall('cdnPrimary', 'sync_all', array())" "$R144_CDN" \
+  && grep -Fq '触发 CDN 节点全量同步失败' "$R144_CDN" \
+  && ok "安全/CDN 预设新站点生效后触发同步与失败汇总" \
+  || bad "安全/CDN 预设新站点同步缺失"
+grep -Fq "const CHAIN_POISON_XFORWARDED = 'secpreset_poison_xforwarded_v1';" "$R144_SEC" \
+  && grep -Fq "'header' => 'X-Forwarded'," "$R144_SEC" \
+  && grep -Fq "array('secpreset_cdn_poison_xforwarded_v1', 'X-Forwarded')" "$R144_CDN" \
+  && ok "Web/CDN 预设补齐 X-Forwarded 旧别名污染头拦截" \
+  || bad "Web/CDN 预设缺少 X-Forwarded 污染头拦截"
+grep -Fq 'function sanitizeHtml(markup)' "$R144_DLG" \
+  && grep -Fq "doc.createElement('template')" "$R144_DLG" \
+  && grep -Fq 'this._returnFocus = opener;' "$R144_DLG" \
+  && grep -Fq 'returnFocus.focus({ preventScroll: true });' "$R144_DLG" \
+  && grep -Fq ':not([style*="display: none"]):not([style*="display:none"])' "$R144_RL" \
+  && ok "弹层内容惰性净化、焦点回归保留且毛玻璃仅可见弹层启用" \
+  || bad "弹层 XSS 净化或渲染降载回归"
+grep -Fq 'php tests/php/round144_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 144 轮测试已注册到 Makefile" \
+  || bad "第 144 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

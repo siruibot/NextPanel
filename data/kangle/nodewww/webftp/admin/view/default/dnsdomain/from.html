@@ -31,13 +31,21 @@
         $('#dnsdomainForm').on('submit', function(e){
           e.preventDefault();
           var $f = $(this);
-          $.post($f.attr('action'), $f.serialize(), function(res){
-            if (res && res.code == 200) {
-              window.location.href = '?c=dnsdomain&a=dnsdomainPageList';
-            } else {
-              alert((res && res.msg) ? res.msg : '添加失败');
-            }
-          }, 'json').fail(function(){ alert('请求失败，请稍后重试'); });
+          $.ajax({
+            type: 'post',
+            url: $f.attr('action'),
+            data: $f.serialize(),
+            dataType: 'json',
+            timeout: 15000,
+            success: function(res){
+              if (res && res.code == 200) {
+                window.location.href = '?c=dnsdomain&a=dnsdomainPageList';
+              } else {
+                alert((res && res.msg) ? res.msg : '添加失败');
+              }
+            },
+            error: function(xhr, status){ alert(status === 'timeout' ? '请求超时，请稍后重试' : '请求失败，请稍后重试'); }
+          });
         });
       });
       </script>

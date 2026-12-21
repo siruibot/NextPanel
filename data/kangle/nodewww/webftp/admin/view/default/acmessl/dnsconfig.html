@@ -61,12 +61,20 @@ function epSaveCred() {
   var msg = document.getElementById('credMsg');
   msg.innerHTML = '保存中…';
   btn.disabled = true;
-  $.post('?c=acmessl&a=dnsconfigSave', data, function (r) {
-    btn.disabled = false;
-    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
-    msg.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + epHtml(r.msg) + '</span>';
-    if (r.code == 0) setTimeout(function () { location.reload(); }, 600);
-  }, 'json').fail(function () { btn.disabled = false; msg.innerHTML = '<span class="text-danger">请求失败</span>'; });
+  $.ajax({
+    type: 'post',
+    url: '?c=acmessl&a=dnsconfigSave',
+    data: data,
+    dataType: 'json',
+    timeout: 20000,
+    success: function (r) {
+      btn.disabled = false;
+      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
+      msg.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + epHtml(r.msg) + '</span>';
+      if (r.code == 0) setTimeout(function () { location.reload(); }, 600);
+    },
+    error: function (xhr, status) { btn.disabled = false; msg.innerHTML = '<span class="text-danger">' + (status === 'timeout' ? '请求超时' : '请求失败') + '</span>'; }
+  });
 }
 
 function epDelCred(id, name) {
@@ -90,10 +98,18 @@ function epDelCred(id, name) {
 }
 
 function epSetDefault(id) {
-  $.post('?c=acmessl&a=dnsconfigDefault', {id: id}, function (r) {
-    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
-    if (r.code == 0) location.reload(); else alert(r.msg || '操作失败');
-  }, 'json');
+  $.ajax({
+    type: 'post',
+    url: '?c=acmessl&a=dnsconfigDefault',
+    data: {id: id},
+    dataType: 'json',
+    timeout: 15000,
+    success: function (r) {
+      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
+      if (r.code == 0) location.reload(); else alert(r.msg || '操作失败');
+    },
+    error: function () { alert('请求失败或超时'); }
+  });
 }
 
 function epTestCred(id) {
@@ -101,11 +117,23 @@ function epTestCred(id) {
   var out = document.getElementById('testResult-' + id);
   out.innerHTML = '测试中（真实调用 DNS 服务商 API，请稍候）…';
   btn.disabled = true;
-  $.post('?c=acmessl&a=dnsconfigTest', {id: id}, function (r) {
-    btn.disabled = false;
-    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
-    out.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + (r.code == 0 ? '✔ ' : '✘ ') + epHtml(r.msg) + '</span>';
-  }, 'json').fail(function () { btn.disabled = false; out.innerHTML = '<span class="text-danger">请求失败</span>'; });
+  /* 连通性测试会真实调用外部 DNS API，允许较长超时（与 dnsapi 15s×多跳对齐）。 */
+  $.ajax({
+    type: 'post',
+    url: '?c=acmessl&a=dnsconfigTest',
+    data: {id: id},
+    dataType: 'json',
+    timeout: 45000,
+    success: function (r) {
+      btn.disabled = false;
+      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
+      out.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + (r.code == 0 ? '✔ ' : '✘ ') + epHtml(r.msg) + '</span>';
+    },
+    error: function (xhr, status) {
+      btn.disabled = false;
+      out.innerHTML = '<span class="text-danger">' + (status === 'timeout' ? '测试超时' : '请求失败') + '</span>';
+    }
+  });
 }
 
 function epHtml(s) {
@@ -157,10 +185,18 @@ function epApply() {
 
 function epClearThrottle(domain) {
   if (!confirm('确定解除 ' + domain + ' 的签发节流？请确认 DNS 凭据已修复，否则会很快再次触发。')) return;
-  $.post('?c=acmessl&a=throttleClear', {domain: domain}, function (r) {
-    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
-    if (r.code == 0) location.reload(); else alert(r.msg || '操作失败');
-  }, 'json');
+  $.ajax({
+    type: 'post',
+    url: '?c=acmessl&a=throttleClear',
+    data: {domain: domain},
+    dataType: 'json',
+    timeout: 15000,
+    success: function (r) {
+      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
+      if (r.code == 0) location.reload(); else alert(r.msg || '操作失败');
+    },
+    error: function () { alert('请求失败或超时'); }
+  });
 }
 
 document.addEventListener('DOMContentLoaded', function () {

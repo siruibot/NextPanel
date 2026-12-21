@@ -67,12 +67,20 @@ $(function(){
       if(r && r.success){ showMsg(r.msg, true); setTimeout(function(){location.reload();}, 800); }
       else { showMsg((r&&r.msg)||'操作失败', false); btn.prop('disabled',false); }
     }
-    function fail(){ showMsg('请求失败', false); btn.prop('disabled',false); }
+    function fail(xhr, status){ showMsg(status === 'timeout' ? '请求超时，请稍后重试' : '请求失败', false); btn.prop('disabled',false); }
 
     // start 在服务端登记为 CSRF_REAUTH_NONE（不中断业务，无需二次确认）；
     // stop / restart 为 STRICT，缺 reauth_pass 会被 403，故必须走 epReauthPost。
     if(op === 'start'){
-      $.post('?c=docker&a=start', {id:id}, done, 'json').fail(fail);
+      $.ajax({
+        type: 'post',
+        url: '?c=docker&a=start',
+        data: {id:id},
+        dataType: 'json',
+        timeout: 30000,
+        success: done,
+        error: fail
+      });
     } else {
       epReauthPost({
         title:'安全确认 · '+verb+'容器',

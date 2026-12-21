@@ -35,8 +35,10 @@
 		setProgress('#disk-progress', '#disk-progress-val', Math.max(0, Math.min(100, diskPct)));
 	}
 	function setProgress(bar, label, pct) {
+		pct = Math.max(0, Math.min(100, parseInt(pct, 10) || 0));
 		var $fill = $(bar + ' .progress-fill');
-		$fill.css('width', pct + '%');
+		/* width 动画每帧触发布局；改 transform: scaleX 走合成层。 */
+		$fill.css('transform', 'scaleX(' + (pct / 100) + ')');
 		$fill.removeClass('is-success is-warning is-danger')
 			.addClass(pct > 80 ? 'is-danger' : (pct > 60 ? 'is-warning' : 'is-success'));
 		$(bar).attr('aria-valuenow', pct);
@@ -47,6 +49,7 @@
 			type: 'get',
 			url: '?c=index&a=checkBind',
 			dataType: 'json',
+			timeout: 15000,
 			success: function(msg) {
 				if (msg['code'] == 400) {
 					return;
@@ -123,11 +126,11 @@
             <tr><td class="ep-muted">{{$lang.main_kangle_version|default:'Engine Core Version'}}</td><td>{{$kangle_type}} {{$kangle_version}}</td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory|default:'Memory'}}</td><td id="mem"><span class="skeleton ep-skeleton-line"></span></td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory_usage|default:'Memory Usage'}}</td><td>
-              <div class="progress-bar" id="mem-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$memPct}}" aria-label="{{$lang.main_memory_usage|escape|default:'Memory Usage'}}"><div class="progress-fill {{if $memPct>80}}is-danger{{elseif $memPct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$memPct}}%"></div></div>
+              <div class="progress-bar" id="mem-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$memPct}}" aria-label="{{$lang.main_memory_usage|escape|default:'Memory Usage'}}"><div class="progress-fill {{if $memPct>80}}is-danger{{elseif $memPct>60}}is-warning{{else}}is-success{{/if}}" style="transform:scaleX({{if $memPct}}{{$memPct*0.01}}{{else}}0{{/if}})"></div></div>
               <span id="mem-progress-val" class="ep-progress-val">{{$memPct}}%</span>
             </td></tr>
             <tr><td class="ep-muted">{{$lang.main_disk_usage|default:'Disk Usage'}}</td><td>
-              <div class="progress-bar" id="disk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$diskPct}}" aria-label="{{$lang.main_disk_usage|escape|default:'Disk Usage'}}"><div class="progress-fill {{if $diskPct>80}}is-danger{{elseif $diskPct>60}}is-warning{{else}}is-success{{/if}}" style="width:{{$diskPct}}%"></div></div>
+              <div class="progress-bar" id="disk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$diskPct}}" aria-label="{{$lang.main_disk_usage|escape|default:'Disk Usage'}}"><div class="progress-fill {{if $diskPct>80}}is-danger{{elseif $diskPct>60}}is-warning{{else}}is-success{{/if}}" style="transform:scaleX({{if $diskPct}}{{$diskPct*0.01}}{{else}}0{{/if}})"></div></div>
               <span id="disk-progress-val" class="ep-progress-val">{{$diskPct}}%</span>
             </td></tr>
             <tr><td class="ep-muted">{{$lang.main_load|default:'System Load'}}</td><td id="avg">-</td></tr>
@@ -190,11 +193,16 @@
 		var fail = function () {
 			box.innerHTML = '<span class="badge badge-danger">' + mainQueryFailed + '</span>';
 		};
-		fetch('?c=nodes&a=ajaxCheckNode&node=' + encodeURIComponent(node), {
+		var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+		var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
+		var opts = {
 			headers: {'Accept': 'application/json'},
 			credentials: 'same-origin'
-		})
-			.then(function (res) { return res.ok ? res.json() : null; })
+		};
+		if (controller) { opts.signal = controller.signal; }
+		fetch('?c=nodes&a=ajaxCheckNode&node=' + encodeURIComponent(node), opts)
+			.then(function (res) { if (timer) { clearTimeout(timer); } return res.ok ? res.json() : null; },
+				function (err) { if (timer) { clearTimeout(timer); } throw err; })
 			.then(function (data) {
 				if (!data || data.code !== 0) {
 					fail();

@@ -113,13 +113,18 @@
 
 		$.each(segs, function (i, seg) {
 			acc += '/' + seg;
-			trail.append($('<span> / </span>').css('color', 'var(--color-font-secondary,#94a3b8)'));
-			trail.append($('<a href="#"></a>')
-				.text(seg)
-				.css('color', 'var(--color-brand,#7c3aed)')
-				.on('click', function (e) { e.preventDefault(); load(acc); }));
+			/* 每段新建 class 化元素（避免逐节点 .css() 内联样式），点击闭包值用立即执行函数固定。 */
+			var sep = $('<span class="ep-path-sep"> / </span>');
+			var link = $('<a href="#" class="ep-path-link"></a>').text(seg);
+			(function (dir) {
+				link.on('click', function (e) { e.preventDefault(); load(dir); });
+			})(acc);
+			trail.append(sep).append(link);
 		});
 	}
+
+	var lsReq = null;
+	var lsSeq = 0;
 
 	/** 列举并渲染当前目录 */
 	function load(dir) {
@@ -127,16 +132,31 @@
 			cur = dir || '/';
 		}
 
-		$.post('?c=filemanager&a=ls', { dir: cur }, function (r) {
-			if (!r || !r.success) {
-				showMsg((r && r.msg) || '列举失败');
-				return;
-			}
+		/* 快速连续切换目录时取消上一请求并丢弃过期响应，避免慢响应覆盖新目录。 */
+		var seq = ++lsSeq;
+		if (lsReq && lsReq.abort) { lsReq.abort(); }
+		lsReq = $.ajax({
+			type: 'post',
+			url: '?c=filemanager&a=ls',
+			data: { dir: cur },
+			dataType: 'json',
+			timeout: 20000,
+			success: function (r) {
+				if (seq !== lsSeq) { return; }
+				if (!r || !r.success) {
+					showMsg((r && r.msg) || '列举失败');
+					return;
+				}
 
-			cur = r.cwd || '/';
-			renderPath();
-			render(r);
-		}, 'json').fail(function () { showMsg('请求失败'); });
+				cur = r.cwd || '/';
+				renderPath();
+				render(r);
+			},
+			error: function (xhr, status) {
+				if (seq !== lsSeq || status === 'abort') { return; }
+				showMsg(status === 'timeout' ? '请求超时，请重试' : '请求失败');
+			}
+		});
 	}
 
 	function render(r) {
@@ -277,12 +297,27 @@
 			'?c=filemanager&a=delete', { dir: cur, name: name }, doneDefault);
 	}
 
+	/* 统一的带超时写请求：避免单次请求悬挂导致按钮永久失活/无反馈。 */
+	function postJson(url, data, onOk) {
+		return $.ajax({
+			type: 'post',
+			url: url,
+			data: data,
+			dataType: 'json',
+			timeout: 20000
+		}).done(function (r) {
+			if (onOk) { onOk(r); }
+		}).fail(function (xhr, status) {
+			showMsg(status === 'timeout' ? '请求超时，请重试' : '请求失败');
+		});
+	}
+
 	function doRename(name) {
 		var n = prompt('重命名为：', name);
 		if (!n || n === name) {
 			return;
 		}
-		$.post('?c=filemanager&a=rename', { dir: cur, src: name, dst: n }, doneDefault, 'json').fail(function () { showMsg('请求失败'); });
+		postJson('?c=filemanager&a=rename', { dir: cur, src: name, dst: n }, doneDefault);
 	}
 
 	function doCopy(name) {
@@ -290,7 +325,7 @@
 		if (!n) {
 			return;
 		}
-		$.post('?c=filemanager&a=copy', { dir: cur, src: name, dst: n }, doneDefault, 'json').fail(function () { showMsg('请求失败'); });
+		postJson('?c=filemanager&a=copy', { dir: cur, src: name, dst: n }, doneDefault);
 	}
 
 	function doMove(name) {
@@ -299,7 +334,7 @@
 			return;
 		}
 		d = d === '' ? cur : d;
-		$.post('?c=filemanager&a=move', { dir: cur, src: name, dst: d }, doneDefault, 'json').fail(function () { showMsg('请求失败'); });
+		postJson('?c=filemanager&a=move', { dir: cur, src: name, dst: d }, doneDefault);
 	}
 
 	function doChmod(name, mode) {
@@ -307,7 +342,7 @@
 		if (!m) {
 			return;
 		}
-		$.post('?c=filemanager&a=chmod', { dir: cur, name: name, mode: m }, doneDefault, 'json').fail(function () { showMsg('请求失败'); });
+		postJson('?c=filemanager&a=chmod', { dir: cur, name: name, mode: m }, doneDefault);
 	}
 
 	function doExtract(name) {
@@ -324,7 +359,7 @@
 	var editing = null; // { name }
 
 	function editFile(name) {
-		$.post('?c=filemanager&a=readFile', { dir: cur, name: name }, function (r) {
+		postJson('?c=filemanager&a=readFile', { dir: cur, name: name }, function (r) {
 			if (!r || !r.success) {
 				showMsg((r && r.msg) || '读取失败');
 				return;
@@ -333,7 +368,7 @@
 			$('#editTitle').text('编辑文件：' + name);
 			$('#editArea').val(r.content || '');
 			$('#editModal').css('display', 'flex');
-		}, 'json').fail(function () { showMsg('请求失败'); });
+		});
 	}
 
 	function closeEdit() {
@@ -347,7 +382,7 @@
 		}
 		var name = editing.name;
 		var content = $('#editArea').val();
-		$.post('?c=filemanager&a=writeFile', { dir: cur, name: name, content: content }, function (r) {
+		postJson('?c=filemanager&a=writeFile', { dir: cur, name: name, content: content }, function (r) {
 			if (r && r.success) {
 				showMsg(r.msg || '已保存', true);
 				closeEdit();
@@ -355,7 +390,7 @@
 			} else {
 				showMsg((r && r.msg) || '保存失败');
 			}
-		}, 'json').fail(function () { showMsg('请求失败'); });
+		});
 	}
 
 	/* ============================ 批量操作 ============================ */
@@ -365,7 +400,14 @@
 		if (!names.length) {
 			return;
 		}
-		$.post('?c=filemanager&a=compress', { dir: cur, names: names, zipName: '' }, function (r) {
+		/* 打包大目录可能较慢，给更长的超时 */
+		$.ajax({
+			type: 'post',
+			url: '?c=filemanager&a=compress',
+			data: { dir: cur, names: names, zipName: '' },
+			dataType: 'json',
+			timeout: 120000
+		}).done(function (r) {
 			if (r && r.success) {
 				showMsg('已打包，开始下载', true);
 				window.location.href = '?c=filemanager&a=download&dir='
@@ -374,7 +416,9 @@
 			} else {
 				showMsg((r && r.msg) || '打包失败');
 			}
-		}, 'json').fail(function () { showMsg('请求失败'); });
+		}).fail(function (xhr, status) {
+			showMsg(status === 'timeout' ? '打包超时，请重试' : '请求失败');
+		});
 	}
 
 	function batchDelete() {
@@ -476,7 +520,7 @@
 			if (!n) {
 				return;
 			}
-			$.post('?c=filemanager&a=mkdir', { dir: cur, name: n }, doneDefault, 'json').fail(function () { showMsg('请求失败'); });
+			postJson('?c=filemanager&a=mkdir', { dir: cur, name: n }, doneDefault);
 		});
 
 		$('#batchZipBtn').on('click', batchZip);

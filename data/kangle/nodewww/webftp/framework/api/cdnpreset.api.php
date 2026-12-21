@@ -1093,6 +1093,7 @@ class CdnpresetAPI extends API
 
 		$cdnTrustedIpHeaders = array(
 			'trueclientip' => array('secpreset_cdn_poison_trueclientip_v1', 'True-Client-IP'),
+			'xforwarded' => array('secpreset_cdn_poison_xforwarded_v1', 'X-Forwarded'),
 			'cfconnectingip' => array('secpreset_cdn_poison_cfconnectingip_v1', 'CF-Connecting-IP'),
 			'fastlyclientip' => array('secpreset_cdn_poison_fastlyclientip_v1', 'Fastly-Client-IP'),
 			'xclusterclientip' => array('secpreset_cdn_poison_xclusterclientip_v1', 'X-Cluster-Client-IP'),
@@ -1793,15 +1794,42 @@ class CdnpresetAPI extends API
 
 		$errors = isset($one['errors']) && is_array($one['errors']) ? $one['errors'] : array();
 		$ok = !empty($one['ok']);
+		$changed = !empty($one['changed']);
 
 		if (!$ok && empty($errors)) {
 			$errors[] = 'CDN 安全预设应用失败';
 		}
 
+		/* 新建站点同样补齐本机边缘防护表（方法/扫描器/敏感路径），旧实现只在
+		 * 全量 apply() 时写边缘表，建站自动套用后边缘规则缺失直到下次手动应用。
+		 * 边缘表写失败只并入 errors，不反转 Web 预设的 ok（调用方按需告警）。 */
+		$edge = $this->applyEdgeGuard($presets[$mode]);
+
+		if (!empty($edge['changed'])) {
+			$changed = true;
+		}
+
+		if (!empty($edge['errors'])) {
+			$errors = array_merge($errors, $edge['errors']);
+		}
+
+		if ($changed) {
+			$sync = apicall('cdnPrimary', 'sync_all', array());
+
+			if ($sync === false) {
+				$ok = false;
+				$errors[] = '触发 CDN 节点全量同步失败';
+			}
+			else if (is_array($sync) && array_key_exists('success', $sync) && empty($sync['success'])) {
+				$ok = false;
+				$errors[] = '触发 CDN 节点全量同步失败（部分节点未同步）';
+			}
+		}
+
 		return array(
 			'enabled' => true,
 			'ok' => $ok,
-			'changed' => !empty($one['changed']),
+			'changed' => $changed,
 			'vhost' => $vhost,
 			'mode' => $mode,
 			'features' => isset($one['features']) && is_array($one['features']) ? $one['features'] : array(),

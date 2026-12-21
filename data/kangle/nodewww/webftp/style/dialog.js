@@ -138,16 +138,65 @@
 		return this;
 	};
 
+	/* 唯一把字符串当 HTML 解析的入口，供受信任模板显式调用。
+	   用 <template> 惰性解析 + 深度清理：去掉 script/style/link/iframe 等危险元素、
+	   所有 on* 事件属性与 javascript:/data:text/html 协议，最后克隆进弹层。 */
+	function sanitizeHtml(markup) {
+		var s = String(markup == null ? '' : markup);
+		var tpl = doc.createElement('template');
+		tpl.innerHTML = s;
+
+		function walk(node) {
+			var child = node.firstChild;
+			while (child) {
+				if (child.nodeType === 1) {
+					var tag = String(child.tagName || '').toLowerCase();
+					if (tag === 'script' || tag === 'style' || tag === 'iframe' || tag === 'object'
+						|| tag === 'embed' || tag === 'link' || tag === 'meta' || tag === 'base') {
+						var next = child.nextSibling;
+						child.parentNode && child.parentNode.removeChild(child);
+						child = next;
+						continue;
+					}
+					var attrs = child.attributes;
+					for (var i = attrs.length - 1; i >= 0; i--) {
+						var name = String(attrs[i].name || '').toLowerCase();
+						var value = String(attrs[i].value || '');
+						if (name.indexOf('on') === 0
+							|| /^\s*(?:javascript|vbscript|data\s*:\s*text\/html)\s*:/i.test(value)) {
+							child.removeAttribute(attrs[i].name);
+						}
+					}
+					walk(child);
+				}
+				child = child.nextSibling;
+			}
+		}
+		walk(tpl.content);
+		return tpl.content;
+	}
+
 	Dialog.prototype.content = function (html) {
 		if (html === undefined) {
 			return this.contentEl.innerHTML;
 		}
 
-		if (html && html.nodeType === 1) {
-			this.contentEl.innerHTML = '';
+		if (html && (html.nodeType === 1 || html.nodeType === 11)) {
+			/* DOM 节点/片段：调用方自行构造，直接挂载。 */
+			this.contentEl.textContent = '';
 			this.contentEl.appendChild(html);
+		} else if (html !== null && html !== undefined && String(html) !== '') {
+			/* 字符串按 HTML 展示：保留既有 `.content('<b>…</b>')` 契约，
+			   但经 <template> 惰性解析并清理脚本/事件/危险协议，避免 XSS。
+			   纯文本场景请用 .text()。 */
+			try {
+				this.contentEl.textContent = '';
+				this.contentEl.appendChild(doc.importNode(sanitizeHtml(html), true));
+			} catch (e) {
+				this.contentEl.textContent = String(html);
+			}
 		} else {
-			this.contentEl.innerHTML = html === null || html === undefined ? '' : String(html);
+			this.contentEl.textContent = '';
 		}
 
 		/* 内容变化会改变尺寸，跟随锚点的弹层需要重新贴合 */
@@ -155,6 +204,23 @@
 			this.place();
 		}
 
+		return this;
+	};
+
+	/* 显式 HTML 入口（同 content 的字符串分支）。 */
+	Dialog.prototype.html = function (html) {
+		return this.content(html);
+	};
+
+	/* 纯文本入口：强制 textContent，彻底不解析标记。 */
+	Dialog.prototype.text = function (text) {
+		if (text === undefined) {
+			return this.contentEl.textContent;
+		}
+		this.contentEl.textContent = text === null || text === undefined ? '' : String(text);
+		if (this.anchor) {
+			this.place();
+		}
 		return this;
 	};
 

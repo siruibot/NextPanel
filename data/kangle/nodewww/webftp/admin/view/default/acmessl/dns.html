@@ -14,7 +14,7 @@ function epLoad() {
   if (!cred) { box.innerHTML = '<tr><td colspan="6">请选择 DNS 凭据</td></tr>'; return; }
   if (!domain) { box.innerHTML = '<tr><td colspan="6">请填写主域名（如 example.com）</td></tr>'; return; }
   box.innerHTML = '<tr><td colspan="6">查询中（真实调用 DNS API）…</td></tr>';
-  $.get('?c=acmessl&a=dnsList', {cred: cred, domain: domain, host: host}, function (r) {
+  $.ajax({type: 'get', url: '?c=acmessl&a=dnsList', data: {cred: cred, domain: domain, host: host}, dataType: 'json', timeout: 30000, success: function (r) {
     if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败', rows: []}; } }
     if (r.code != 0) {
       box.innerHTML = '<tr><td colspan="6"><span class="text-danger">✘ ' + epHtml(r.msg) + '</span></td></tr>';
@@ -39,9 +39,9 @@ function epLoad() {
     }
     box.innerHTML = html;
     if (window.lucide) lucide.createIcons();
-  }, 'json').fail(function () {
-    box.innerHTML = '<tr><td colspan="6"><span class="text-danger">请求失败</span></td></tr>';
-  });
+  }, error: function (xhr, status) {
+    box.innerHTML = '<tr><td colspan="6"><span class="text-danger">' + (status === 'timeout' ? '请求超时' : '请求失败') + '</span></td></tr>';
+  }});
 }
 
 function epDel(btn) {

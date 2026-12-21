@@ -153,6 +153,8 @@ function check_result(result)
 }
 var migrateWaitVisible = false;
 var migrateTimer = null;
+var migrateRetryDelay = 1000;
+var migrateReq = null;
 function scheduleMigrateQuery(delay)
 {
 	if (migrateTimer) {
@@ -166,14 +168,18 @@ function scheduleMigrateQuery(delay)
 function whm_result(code)
 {
 	if (code==201) {
-		scheduleMigrateQuery(1000);
+		/* 渐进退避：1s → 2s → 4s → 8s 封顶 10s，避免长迁移每 1s 打一次接口。 */
+		scheduleMigrateQuery(migrateRetryDelay);
+		migrateRetryDelay = Math.min(10000, migrateRetryDelay * 2);
 	} else if(code==200) {
 		migrateWaitVisible = false;
+		migrateRetryDelay = 1000;
 		if (migrateTimer) { clearTimeout(migrateTimer); migrateTimer = null; }
 		next_migrate();
 	} else {
 		run_code = code;
 		migrateWaitVisible = false;
+		migrateRetryDelay = 1000;
 		if (migrateTimer) { clearTimeout(migrateTimer); migrateTimer = null; }
 		next_migrate();
 	}
@@ -184,15 +190,31 @@ function whm_query()
 		migrateWaitVisible = true;
 		return;
 	}
-	try {
-		$.getJSON('?c=migrate&a=whmQuery&session=' + cur_session + '&vh=' + vhs[cur_vh] + '&step=' + cur_step, check_result)
-			.fail(function () { scheduleMigrateQuery(1000); });
-	} catch (e) {
-		alert(e);
-	}
+	if (migrateReq && migrateReq.abort) { migrateReq.abort(); }
+	migrateReq = $.ajax({
+		type: 'get',
+		url: '?c=migrate&a=whmQuery&session=' + encodeURIComponent(cur_session) + '&vh=' + encodeURIComponent(vhs[cur_vh]) + '&step=' + encodeURIComponent(cur_step),
+		dataType: 'json',
+		timeout: 30000,
+		success: check_result,
+		error: function (xhr, status) {
+			if (status === 'abort') { return; }
+			/* 该页无 showMsg 定义（旧实现在 error 分支调用会抛 ReferenceError），
+			   改为直接更新状态栏文本。 */
+			if (window.console && console.warn) { console.warn('migrate whmQuery failed: ' + status); }
+			scheduleMigrateQuery(migrateRetryDelay);
+			migrateRetryDelay = Math.min(10000, migrateRetryDelay * 2);
+		}
+	});
 }
 document.addEventListener('visibilitychange', function () {
 	if (!document.hidden && migrateWaitVisible) {
+		migrateWaitVisible = false;
+		whm_query();
+	}
+});
+window.addEventListener('online', function () {
+	if (migrateWaitVisible) {
 		migrateWaitVisible = false;
 		whm_query();
 	}

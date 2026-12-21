@@ -74,6 +74,7 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDSRV = 'secpreset_poison_xfwdsrv_v1';
 	const CHAIN_POISON_XFF = 'secpreset_poison_xff_v1';
 	const CHAIN_POISON_FORWARDED = 'secpreset_poison_forwarded_v1';
+	const CHAIN_POISON_XFORWARDED = 'secpreset_poison_xforwarded_v1';
 	const CHAIN_POISON_XCLIENTIP = 'secpreset_poison_xclientip_v1';
 	const CHAIN_POISON_CLIENTIP = 'secpreset_poison_clientip_v1';
 	const CHAIN_POISON_XFWDUSER = 'secpreset_poison_xfwduser_v1';
@@ -2970,6 +2971,46 @@ class SecpresetAPI extends API
 				}
 			}
 
+			/* X-Forwarded（RFC 7239 的旧别名，部分代理/框架拼写不标准）污染校验：
+			 * 与 Forwarded 同口径，仅允许主机/协议/IPv6/端口与引号包裹值字符集，
+			 * 拒绝尖括号、斜杠、花括号、百分号编码等载荷污染路由、绝对 URL 与缓存键。 */
+			if (empty($poisonErrors)) {
+				$xfwdArr = array('action' => 'deny', 'name' => self::CHAIN_POISON_XFORWARDED);
+				$xfwdModels = array(
+					'acl_header#present' => array(
+						'header' => 'X-Forwarded',
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => 'X-Forwarded',
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^[A-Za-z0-9._:\[\],;=\x22 -]{1,512}$',
+					),
+				);
+				$xfwdExists = $access->findChain(self::TABLE_DENY, self::CHAIN_POISON_XFORWARDED);
+
+				if (!$xfwdExists) {
+					if ($access->addChain(self::TABLE_DENY, $xfwdArr, $xfwdModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded 转发头污染校验规则写入失败';
+					}
+				}
+				else if ($needRefresh) {
+					if ($access->editChain(self::TABLE_DENY, $xfwdArr, $xfwdModels)) {
+						$poisonAdded = true;
+					}
+					else {
+						$poisonErrors[] = 'X-Forwarded 转发头污染校验规则更新失败';
+					}
+				}
+			}
+
 			if (empty($poisonErrors)) {
 				$mount = $this->ensureMount($access, self::TABLE_DENY, $poisonErrors);
 
@@ -3424,6 +3465,7 @@ class SecpresetAPI extends API
 		$sitesFailed = 0;
 		$applied = 0;
 		$skipped = 0;
+		$failedFeatures = 0;
 		$errors = array();
 
 		foreach (array_keys($names) as $name) {
@@ -3434,7 +3476,7 @@ class SecpresetAPI extends API
 			}
 			else {
 				++$sitesFailed;
-				$errors[] = $name . ': ' . implode('; ', $one['errors']);
+				$errors[] = $name . ': ' . implode('; ', isset($one['errors']) && is_array($one['errors']) ? $one['errors'] : array());
 			}
 
 			if (isset($one['features']) && is_array($one['features'])) {
@@ -3445,18 +3487,24 @@ class SecpresetAPI extends API
 					else if ($state === 'skipped') {
 						++$skipped;
 					}
+					else if ($state === 'failed') {
+						/* 单项功能写链失败此前被静默吞掉：站点层 ok 可能仍为真，
+						 * 汇总却报 success，用户误以为防护已完整生效。 */
+						++$failedFeatures;
+					}
 				}
 			}
 		}
 
 		return array(
-			'success' => $sitesFailed === 0,
+			'success' => $sitesFailed === 0 && $failedFeatures === 0,
 			'mode' => $mode,
 			'total' => $total,
 			'sites_ok' => $sitesOk,
 			'sites_failed' => $sitesFailed,
 			'features_applied' => $applied,
 			'features_skipped' => $skipped,
+			'features_failed' => $failedFeatures,
 			'errors' => $errors,
 		);
 	}
@@ -3485,6 +3533,11 @@ class SecpresetAPI extends API
 
 		$res = $this->applyToVhost($vhost, $mode);
 		$res['enabled'] = true;
+		/* 建站钩子高频触发（每个新建站点一次）：应用成功后主动刷新同步序号，
+		 * 让 kangle worker 尽快加载新防护链；失败不改变返回语义。 */
+		if (!empty($res['ok']) && !empty($res['changed']) && function_exists('apicall')) {
+			@apicall('vhost', 'updateVhostSyncseq', array($vhost));
+		}
 		return $res;
 	}
 }

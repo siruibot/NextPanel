@@ -40,12 +40,11 @@ function backup_now()
 	$.post('?c=backup&a=backupNow', function(ret){
 		dlog.esc = true;
 		dlog.title('备份结果');
-		dlog.content((ret && ret.msg ? ret.msg : '已触发备份') + '<div class="ep-flex ep-gap-2 ep-mt-4"><button type="button" class="btn btn-primary" data-ep-call="ep_dialog_close" data-ep-arg0="backup_now">关闭</button></div>');
+		dlog.content($('<div>').text(ret && ret.msg ? ret.msg : '已触发备份').add($('<div class="ep-flex ep-gap-2 ep-mt-4"><button type="button" class="btn btn-primary" data-ep-call="ep_dialog_close" data-ep-arg0="backup_now">关闭</button></div>')));
 	}, 'json').fail(function(){
 		dlog.esc = true;
 		dlog.title('备份失败');
-		dlog.content('请求失败，请稍后重试。');
-	});
+		dlog.content('请求失败，请稍后重试。');	});
 }
 function hidediv()
 {

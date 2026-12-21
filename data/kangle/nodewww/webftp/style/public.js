@@ -192,25 +192,40 @@ function epPost(url, data)
 	f.submit();
 }
 
-function functoin_checkon(url,data)
+/* 历史拼写错误的全局函数名保留为别名，新代码使用 function_checkon。
+   旧实现：无超时、无失败回调、成功与失败都无条件 reload（失败也会刷新页面），
+   complete 还调用并不存在的 show_sync() 导致控制台 TypeError。 */
+function function_checkon(url, data)
 {
 	if (confirm("确认要执行操作?") !== true) {
 		return;
 	}
+	var token = (window.EP_CSRF_TOKEN || '');
+	var payload = data || {};
+	if (typeof payload === 'object' && !Array.isArray(payload) && token && !payload[window.EP_CSRF_FIELD_NAME || '_csrf']) {
+		payload[window.EP_CSRF_FIELD_NAME || '_csrf'] = token;
+	}
 	$.ajax({
-		type:'post',
+		type: 'post',
 		url: url,
-		data: data,
-		success:function(msg) {
-			if (msg != "成功") {
-				alert(msg);
+		data: payload,
+		timeout: 15000,
+		success: function (msg) {
+			if (msg === "成功" || msg === "1" || msg === 1 || (typeof msg === 'object' && msg && msg.success)) {
+				window.location.reload();
+				return;
 			}
-			window.location.reload();
+			var text = (typeof msg === 'object' && msg && msg.msg) ? msg.msg : msg;
+			alert(text ? String(text) : '操作失败');
 		},
-		complete: function(msg){
-			show_sync();				
+		error: function (xhr, status) {
+			alert(status === 'timeout' ? '请求超时，请稍后重试' : '请求失败，请检查网络或权限后重试');
 		}
 	});
+}
+function functoin_checkon(url, data)
+{
+	return function_checkon(url, data);
 }
 /* =========================================================================
    交互增强层（无第三方依赖，登录页同样加载）
