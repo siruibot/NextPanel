@@ -425,7 +425,8 @@ class BindAPI extends API
 		 * 现在新建与覆盖统一走同目录唯一临时文件（pid + 随机串）：并发保存/定时刷新
 		 * 同一 zone 时不再共用固定 <view>.tmp 互相覆盖出半截配置，且都先写临时文件并
 		 * 通过 named-checkzone 校验后再 rename，失败时旧 zone 原样保留。 */
-		$view_tmp_file = $view_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+		$view_tmp_file = $view_file . '.tmp.' . getmypid() . '.';
+		$view_tmp_file .= (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 		$view_tmp_file .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 		if (is_link($view_tmp_file)) {
 			$this->setErrorMsg('临时 zone 文件为符号链接，已拒绝写入');
@@ -1123,7 +1124,8 @@ class BindAPI extends API
 		$file = rtrim($this->domain_config_dir, "/\\") . "/" . $this->rndc_config;
 		/* 含 TSIG 密钥：写同目录唯一临时文件并收紧到 0600 后原子替换，
 		 * 短写/中断不再留下半截 rndc.conf 导致 rndc 控制通道失联。 */
-		$tmp = $file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+		$tmp = $file . '.tmp.' . getmypid() . '.';
+		$tmp .= (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 		$tmp .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 		if (is_link($tmp)) {
 			$this->setErrorMsg('临时 rndc 配置为符号链接，已拒绝写入');
@@ -1325,13 +1327,39 @@ class BindAPI extends API
 			@mkdir($this->domain_config_dir, 0700, true);
 		}
 
-		$tmp = @tempnam($this->domain_config_dir, '.namedconf-');
+		/* named.conf 由 BIND 以 root 读取，tempnam() 只保证目录内唯一文件，
+		 * 不拒绝预置软链/硬链，也不独占创建。改为随机名 + 拒绝软链 + 'xb'
+		 * 独占创建 + 分块写满，写入/校验失败保留旧配置。 */
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$tmp = $this->domain_config_dir . '/.namedconf-' . getmypid() . '-' . $rand;
 
-		if ($tmp === false) {
+		if (is_link($tmp)) {
+			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('named.conf 临时文件为符号链接，已拒绝写入'));
+		}
+
+		$fp = @fopen($tmp, 'xb');
+
+		if ($fp === false) {
 			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('无法创建 named.conf 临时文件'));
 		}
 
-		if (@file_put_contents($tmp, $new) !== strlen($new)) {
+		$len = strlen($new);
+		$off = 0;
+
+		while ($off < $len) {
+			$n = @fwrite($fp, substr($new, $off, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$off += $n;
+		}
+
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+
+		if ($off !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			return array('ok' => false, 'changed' => false, 'skipped' => false, 'mode' => $mode, 'errors' => array('写入 named.conf 临时文件不完整'));
 		}
@@ -1377,16 +1405,40 @@ class BindAPI extends API
 		$string = $this->renderNamedConf($key, $this->currentPresetMode());
 		$name_file = $this->domain_config_dir . "/" . $this->named_config;
 
-		/* 原子写入：临时文件写满并语法校验（环境已具备 include 时）后 rename，
-		 * 避免半截 named.conf 让 named 重启直接失败。 */
-		$tmp = @tempnam($this->domain_config_dir, '.namedconf-');
+		/* 原子写入：随机临时名 + 拒绝软链 + 独占创建 + 分块写满并语法校验
+		 * （环境已具备 include 时）后 rename，避免半截 named.conf 让 named 重启直接失败。 */
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$tmp = $this->domain_config_dir . '/.namedconf-' . getmypid() . '-' . $rand;
 
-		if ($tmp === false) {
+		if (is_link($tmp)) {
+			$this->setErrorMsg("named 配置临时文件为符号链接，已拒绝写入" . $name_file . " line " . 669);
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
+
+		if ($fp === false) {
 			$this->setErrorMsg("不能创建文件" . $name_file . " line " . 669);
 			return false;
 		}
 
-		if (@file_put_contents($tmp, $string) !== strlen($string)) {
+		$len = strlen($string);
+		$off = 0;
+
+		while ($off < $len) {
+			$n = @fwrite($fp, substr($string, $off, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$off += $n;
+		}
+
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+
+		if ($off !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			$this->setErrorMsg("写入 named 配置不完整" . $name_file . " line " . 669);
 			return false;

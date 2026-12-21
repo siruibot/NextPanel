@@ -114,11 +114,34 @@ function php_postcreate($params)
 				$forced = array_merge(array('open_basedir = '.$doc.':/tmp'), np_ini_forced_lines());
 				$final = np_ini_apply($cur, $forced);
 				if ($final !== $cur) {
-					$tmp = $ini_file.'.tmp.'.getmypid();
-					if (@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)) {
-						@rename($tmp, $ini_file);
-					} else {
-						@unlink($tmp);
+					/* 随机临时名 + 拒绝软链 + 独占创建 + 分块写满：站点 ini 位于
+					 * root 可写目录，可预测的 pid 临时名可被同机低权进程预置符号
+					 * 链接把配置写到任意文件，并发创建/修改也会互相覆盖。 */
+					$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+					$tmp = $ini_file.'.tmp.'.getmypid().'.'.$rand;
+					if (!@is_link($tmp)) {
+						$fp = @fopen($tmp, 'xb');
+						if ($fp) {
+							$ok = true;
+							$len = strlen($final);
+							$off = 0;
+							while ($off < $len) {
+								$n = @fwrite($fp, substr($final, $off, 8192));
+								if ($n === false || $n === 0) {
+									$ok = false;
+									break;
+								}
+								$off += $n;
+							}
+							if ($ok && (!@fflush($fp) || $off !== strlen($final))) {
+								$ok = false;
+							}
+							if (!@fclose($fp) || !$ok) {
+								@unlink($tmp);
+							} else if (!@rename($tmp, $ini_file)) {
+								@unlink($tmp);
+							}
+						}
 					}
 				}
 			}
@@ -211,14 +234,38 @@ function php_get_version()
 		$payload = json_encode($versions);
 
 		if ($payload !== false) {
-			$tmp = $cache_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+			/* 随机临时名 + 拒绝软链 + 独占创建 + 分块写满：缓存目录虽已 0700，
+			 * 仍防止低权进程预置符号链接与并发写入共用同一临时文件。 */
+			$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+			$tmp = $cache_file . '.tmp.' . getmypid() . '.' . $rand;
 
-			if (@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)) {
-				@chmod($tmp, 0600);
-				@rename($tmp, $cache_file);
+			if (!@is_link($tmp)) {
+				$fp = @fopen($tmp, 'xb');
+				if ($fp) {
+					$ok = true;
+					$plen = strlen($payload);
+					$poff = 0;
+					while ($poff < $plen) {
+						$n = @fwrite($fp, substr($payload, $poff, 8192));
+						if ($n === false || $n === 0) {
+							$ok = false;
+							break;
+						}
+						$poff += $n;
+					}
+					if ($ok && (!@fflush($fp) || $poff !== strlen($payload))) {
+						$ok = false;
+					}
+					if (!@fclose($fp) || !$ok) {
+						@unlink($tmp);
+					} else {
+						@chmod($tmp, 0600);
+						if (!@rename($tmp, $cache_file)) {
+							@unlink($tmp);
+						}
+					}
+				}
 			}
-
-			@unlink($tmp);
 		}
 	}
 	$cached = $versions;

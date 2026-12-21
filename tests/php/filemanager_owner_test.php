@@ -148,7 +148,7 @@ fmown_check('解压临时目录优先建在 root 拥有的 ROOT（防止站点�
 fmown_check('分片上传残留清理按小时节流（避免每片全量 glob）',
 	strpos($src, "\$marker = \$base . '/.last_sweep';") !== false
 	&& strpos($src, '($now - $last) < 3600') !== false
-	&& strpos($src, '@file_put_contents($marker, strval($now));') !== false);
+	&& strpos($src, '@ep_write_file_atomic($marker, strval($now), 0644);') !== false);
 
 printf("\nPHP filemanager_owner_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

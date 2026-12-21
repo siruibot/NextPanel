@@ -140,7 +140,21 @@ class ProcessApi extends API
 
 			// 短写会留下无法解析的 whm 配置，之后每次后台调用都失败；
 			// 校验长度并回读文件存在性，失败时删掉残片以便下次重建。
-			$ok = (@fwrite($fp, $str) === strlen($str));
+			// 分块写满：大配置一次 fwrite 可能只写入一部分（磁盘满/大页）。
+			$slen = strlen($str);
+			$soff = 0;
+
+			while ($soff < $slen) {
+				$n = @fwrite($fp, substr($str, $soff, 8192));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$soff += $n;
+			}
+
+			$ok = ($soff === $slen) && @fflush($fp);
 
 			if (!@fclose($fp) || !$ok || !file_exists($whm_file_name)) {
 				@unlink($whm_file_name);

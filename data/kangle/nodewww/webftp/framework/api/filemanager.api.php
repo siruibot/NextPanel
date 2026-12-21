@@ -2015,7 +2015,12 @@ class FilemanagerApi extends API
 			}
 		}
 
-		@file_put_contents($marker, strval($now));
+		if (function_exists('ep_write_file_atomic')) {
+			@ep_write_file_atomic($marker, strval($now), 0644);
+		}
+		else {
+			@file_put_contents($marker, strval($now));
+		}
 
 		$dirs = @glob($base . '/*', GLOB_ONLYDIR);
 

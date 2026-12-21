@@ -384,16 +384,19 @@ class CdnSlaveAPI extends API
 		}
 
 		$target = $this->acess_dir . $filename;
-		$tmp = @tempnam($this->acess_dir, '.cdn-');
+		/* 随机临时名 + 拒绝预置软链 + 'xb' 独占创建：acess_dir 是站点可写目录，
+		 * 可预测的 tempnam 文件名可被同机低权进程预置符号链接，诱导 root 面板
+		 * 把同步来的 access/证书内容写到任意路径；并发同步也不能共用临时文件。 */
+		$rand = (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		$tmp = $target . '.tmp.' . getmypid() . '.' . $rand;
 
-		if ($tmp === false) {
+		if (@is_link($tmp)) {
 			return false;
 		}
 
-		$fp = @fopen($tmp, 'wb');
+		$fp = @fopen($tmp, 'xb');
 
 		if ($fp === false) {
-			@unlink($tmp);
 			return false;
 		}
 
@@ -401,7 +404,7 @@ class CdnSlaveAPI extends API
 		$written = 0;
 
 		while ($written < $len) {
-			$n = @fwrite($fp, substr($data, $written));
+			$n = @fwrite($fp, substr($data, $written, 8192));
 
 			if ($n === false || $n === 0) {
 				break;
@@ -410,10 +413,10 @@ class CdnSlaveAPI extends API
 			$written += $n;
 		}
 
-		@fflush($fp);
-		@fclose($fp);
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
 
-		if ($written !== $len) {
+		if ($written !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			return false;
 		}

@@ -230,12 +230,45 @@ class AdmincronAPI extends API
 		}
 
 		$header = "SHELL=/bin/bash\nPATH=/sbin:/bin:/usr/sbin:/usr/bin\nHOME=/\nMAILTO=\"\"\n\n";
-		$tmp = $file . '.tmp.' . getmypid();
+		/* 随机临时名 + 拒绝预置软链 + 独占创建：/etc/cron.d 由 root 读取，
+		 * 可预测的 pid 名可被同机低权进程预置符号链接把内容写到任意文件；
+		 * 并发发布也不能共用同一临时文件。分块写满避免短写留下残缺 cron 行。 */
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$tmp = $file . '.tmp.' . getmypid() . '.' . $rand;
 
-		// 短写会让发布出去的 cron 行残缺并被 cron 静默忽略，原实现只判 false。
+		if (@is_link($tmp)) {
+			setLastError('无法写入系统计划任务文件，临时文件是符号链接');
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
+
+		if (!$fp) {
+			setLastError('无法写入系统计划任务文件，请检查 /etc/cron.d 权限');
+			return false;
+		}
+
 		$content = $header . $lines;
+		$ok = true;
+		$total = strlen($content);
+		$off = 0;
 
-		if (@file_put_contents($tmp, $content) !== strlen($content)) {
+		while ($off < $total) {
+			$n = @fwrite($fp, substr($content, $off, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$off += $n;
+		}
+
+		if ($ok && (!@fflush($fp) || $off !== strlen($content))) {
+			$ok = false;
+		}
+
+		if (!@fclose($fp) || !$ok) {
 			@unlink($tmp);
 			setLastError('无法写入系统计划任务文件，请检查 /etc/cron.d 权限');
 			return false;
@@ -260,9 +293,26 @@ class AdmincronAPI extends API
 	private function acquireSyncLock()
 	{
 		$dir = $this->logDir(false);
-		$fp = @fopen($dir . 'sync.lock', 'c');
+		$lockfile = $dir . 'sync.lock';
+
+		/* 锁文件在 safe_dir 下：拒绝预置软链，并用独占创建避免跟随符号链接
+		 * 打开/截断到其它文件。 */
+		if (@is_link($lockfile)) {
+			return false;
+		}
+
+		$fp = @fopen($lockfile, 'c');
 
 		if ($fp === false) {
+			return false;
+		}
+
+		/* 被硬链接到其它文件时 flock 仍可用，但清理/轮转可能误伤；校验 inode
+		 * 链接数，异常时直接降级无锁。 */
+		$st = @fstat($fp);
+
+		if (is_array($st) && isset($st['nlink']) && intval($st['nlink']) > 1) {
+			@fclose($fp);
 			return false;
 		}
 
@@ -1084,11 +1134,27 @@ class AdmincronAPI extends API
 		}
 
 		fseek($fp, 0, SEEK_END);
-		$written = @fwrite($fp, $text);
+		/* 分块写满：单次 fwrite 在磁盘满时必须校验返回值，否则日志被截成半行；
+		 * 写入失败时保持原样，不能轮转截断已有日志。 */
+		$ok = true;
+		$wtotal = strlen($text);
+		$woff = 0;
+
+		while ($woff < $wtotal) {
+			$n = @fwrite($fp, substr($text, $woff, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$woff += $n;
+		}
+
 		$size = ftell($fp);
 
 		// 未超限或本次写入失败（磁盘满）时保持原样，不能截断已有日志
-		if ($written === false || $size === false || $size <= self::LOG_MAX_SIZE) {
+		if (!$ok || $size === false || $size <= self::LOG_MAX_SIZE) {
 			fflush($fp);
 			flock($fp, LOCK_UN);
 			fclose($fp);
@@ -1105,7 +1171,38 @@ class AdmincronAPI extends API
 		}
 
 		if (@ftruncate($fp, 0) && fseek($fp, 0, SEEK_SET) === 0) {
-			@fwrite($fp, $tail);
+			/* 轮转重写末尾内容同样分块写满：短写会让日志只剩半截，且旧内容
+			 * 已被截断，等于整段丢失。 */
+			$rlen = strlen($tail);
+			$roff = 0;
+
+			while ($roff < $rlen) {
+				$n = @fwrite($fp, substr($tail, $roff, 8192));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$roff += $n;
+			}
+
+			/* 末尾重写再短写：旧内容已截断，无法恢复，只能退回重写本次新行，
+			 * 不能把半截日志当成完整轮转结果静默放过。 */
+			if ($roff !== $rlen) {
+				@fseek($fp, 0, SEEK_SET);
+				@ftruncate($fp, 0);
+				$roff = 0;
+
+				while ($roff < $wtotal) {
+					$n = @fwrite($fp, substr($text, $roff, 8192));
+
+					if ($n === false || $n === 0) {
+						break;
+					}
+
+					$roff += $n;
+				}
+			}
 		}
 
 		fflush($fp);

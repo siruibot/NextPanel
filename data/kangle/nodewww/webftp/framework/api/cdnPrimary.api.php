@@ -1384,11 +1384,44 @@ class CdnPrimaryAPI extends API
 			// 残留任务也会先读 setting 再决定是否同步，避免开关关了仍在推送。
 			. " sync --if-enabled >/dev/null 2>&1\n";
 
-		$tmp = self::CRON_FILE . '.tmp.' . getmypid();
+		/* 随机临时名 + 拒绝预置软链 + 独占创建（'xb'）：cron 文件位于 root 可写的
+		 * /etc/cron.d，可预测的 pid 名可被同机低权进程预置符号链接把内容写到
+		 * 任意文件；并发安装/卸载也不能共用同一临时文件。 */
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$tmp = self::CRON_FILE . '.tmp.' . getmypid() . '.' . $rand;
 
-		// 磁盘满时 file_put_contents 返回已写入字节数而非 false，截断的 cron 行
-		// 会被 cron 静默忽略；原实现只判 false，后续 rename 仍把残片发布出去。
-		if (@file_put_contents($tmp, $content, LOCK_EX) !== strlen($content)) {
+		if (@is_link($tmp)) {
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
+
+		if (!$fp) {
+			return false;
+		}
+
+		// 磁盘满时 fwrite 返回已写入字节数而非 false，截断的 cron 行
+		// 会被 cron 静默忽略；分块写满并校验返回值，写完整再原子 rename。
+		$ok = true;
+		$total = strlen($content);
+		$off = 0;
+
+		while ($off < $total) {
+			$n = @fwrite($fp, substr($content, $off, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$off += $n;
+		}
+
+		if ($ok && (!@fflush($fp) || $off !== strlen($content))) {
+			$ok = false;
+		}
+
+		if (!@fclose($fp) || !$ok) {
 			@unlink($tmp);
 			return false;
 		}

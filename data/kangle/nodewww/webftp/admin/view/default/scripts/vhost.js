@@ -74,8 +74,14 @@ function changePw(name) {
 	var r = confirm("确定要重设密码吗?");
 	if (r == false)
 		return;
-	$.post("?c=vhost&a=randPassword&name=" + encodeURIComponent(name), function(data) {
-		$("#result").html(data);
+	$.post("?c=vhost&a=randPassword", {name: name}, function(data) {
+		var $r = $("#result");
+		$r.text(data);
+		// 一次性随机密码留在页面会被肩窥/截图或浏览器回退缓存看到，60 秒后自动清除。
+		if ($r.data('_epPwTimer')) {
+			clearTimeout($r.data('_epPwTimer'));
+		}
+		$r.data('_epPwTimer', setTimeout(function() { $r.text(''); }, 60000));
 	});
 }
 function setStatus(name, status) {

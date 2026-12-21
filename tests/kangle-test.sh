@@ -3661,8 +3661,10 @@ grep -Fq 'intval($f['"'"'error'"'"']) !== UPLOAD_ERR_OK' "$ROOT/data/kangle/node
 grep -Fq 'intval($file['"'"'error'"'"']) !== UPLOAD_ERR_OK' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
   && ok "站点上传按 error 码拒绝半截文件" || bad "站点上传忽略 error 码"
 # my_copy_upfile 写入失败必须回报 false，不能静默截断后仍报成功
-grep -Fq '$n !== strlen($str)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
-  && ok "站点上传按实际写入字节判定成功" || bad "站点上传写入失败仍返回 true"
+grep -Fq '$n === false || $n === 0' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && grep -Fq 'while ($woff < $wlen)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && grep -Fq 'if (!$ok || !$flushed || !$closed)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && ok "站点上传按实际写入字节判定成功并补写短写" || bad "站点上传写入失败仍返回 true"
 # 文件属性 ACL 的 file 会拼进 doc_root，必须归一化掉 ..；属性表可能被站点用户改写
 grep -Fq 'trimdir($file);' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
   && ok "文件属性路径弹掉 .." || bad "文件属性路径未防穿越"
@@ -3958,16 +3960,16 @@ grep -Fq 'invalid binlog entry' "$ROOT/data/kangle/nodewww/webftp/framework/api/
 grep -Fq '编辑失败:不支持的字符集' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
   && ok "在线编辑拒绝未知字符集" \
   || bad "未知字符集可能把文件写成空"
-if grep -Fq 'tempnam($dir' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
+if grep -Fq 'is_link($tmp) ? false : realpath($dir)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
    && grep -Fq '@rename($tmp, $file)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php"; then
-  ok "文件编辑走临时文件原子替换"
+  ok "文件编辑走随机临时文件独占创建并原子替换（防预置软链）"
 else
-  bad "文件编辑仍直接截断原文件"
+  bad "文件编辑临时文件仍可被预置符号链接写穿"
 fi
 # 只有 tempnam+rename 不够：旧代码在临时文件不可用时回退 target=file + fopen(wb)，
 # 仍会先截断原文件。必须失败关闭，且整个 editsave 不再有 use_tmp/目标文件直写分支。
 _edit_ctl="$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php"
-if grep -Fq 'if ($tmp === false || $tmp_dir === false || $real_dir === false || $tmp_dir !== $real_dir) {' "$_edit_ctl" \
+if grep -Fq 'is_link($tmp) ? false : realpath($dir)' "$_edit_ctl" \
    && grep -Fq '无法创建编辑临时文件' "$_edit_ctl" \
    && grep -Fq '@fopen($tmp' "$_edit_ctl" \
    && ! grep -Fq '$use_tmp' "$_edit_ctl" \
@@ -6110,8 +6112,9 @@ grep -Fq 'backup finished, {$failed} task(s) failed' "$ROOT/data/kangle/nodewww/
 grep -Fq 'remote push failed' "$ROOT/data/kangle/nodewww/webftp/framework/api/backup.api.php" \
   && ok "远程上传失败计入备份失败" \
   || bad "远程上传失败仍按成功收尾（远程是唯一副本时会丢备份）"
-grep -Fq '$written !== strlen($msg)' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
-  && ok "远程备份 cron 校验写入字节数" \
+grep -Fq '$off !== strlen($msg)' "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php" \
+  && ok "远程备份 cron 校验写入字节数并独占创建临时文件" \
   || bad "cron 短写仍报告安装成功"
 grep -Fq 'still failed, skip this site' "$ROOT/data/kangle/nodewww/webftp/framework/api/restore.api.php" \
   && ok "恢复时 resync 重试失败会跳过该站点并计数" \
@@ -6557,8 +6560,10 @@ grep -Fq '删除 HTTP 认证用户失败' "$ROOT/data/kangle/nodewww/webftp/fram
   && ok "删除 HTTP 认证用户回读数据库与文件结果" \
   || bad "delAll 仍无条件成功，残留认证继续生效"
 
-grep -Fq '$ok = (@fwrite($fp, $head) === strlen($head));' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
-  && ok "面板配置文件写入校验长度，短写不再报成功" \
+grep -Fq '$h_off !== $h_len' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && grep -Fq '$b_off !== $b_len' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && grep -Fq '$t_off !== $t_len' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && ok "面板配置文件写入分块写满并校验长度，短写不再报成功" \
   || bad "writeConfig 短写仍返回 true，关键配置可能被截断"
 
 grep -Fq 'persistDomains' "$ROOT/data/kangle/nodewww/webftp/admin/control/domain.ctl.php" \
@@ -6570,8 +6575,8 @@ grep -Fq '保存保留域名失败' "$ROOT/data/kangle/nodewww/webftp/admin/cont
   && ok "保留域名写入失败明确报错而非静默跳转" \
   || bad "保留域名写失败仍跳转成功，用户可注册被保留域名"
 
-grep -Fq 'return (@fwrite($fp, $str) === strlen($str));' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
-  && ok "writeDomainConfig 返回真实写入结果" \
+grep -Fq 'return ($d_off === $d_len && $d_flushed);' "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php" \
+  && ok "writeDomainConfig 返回真实写入结果（分块写满）" \
   || bad "writeDomainConfig 忽略短写，调用方无法感知"
 
 if grep -Fq "return trigger_error('cann" "$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"; then
@@ -6739,13 +6744,14 @@ grep -Fq '证书写入失败（目录权限或磁盘空间不足）' "$ROOT/data
   && ok "站点证书/私钥 fopen 或短写失败会清理残片" \
   || bad "站点证书 fopen 失败/短写仍提示保存成功"
 
-grep -Fq '$written !== strlen($content) || !$closed' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
+grep -Fq 'if ($written !== $len || !$flushed || !$closed)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
+  && grep -Fq "exit('编辑失败');" "$ROOT/data/kangle/nodewww/webftp/vhost/control/webftp.ctl.php" \
   && ok "在线编辑校验写入长度与 fclose" \
   || bad "在线编辑短写仍提示编辑成功"
 
-grep -Fq '!== strlen($ini_data)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
-  && grep -Fq '无法删除旧的' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
-  && grep -Fq '重置失败：无法删除' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+grep -Fq '$ini_ok = ($ini_off === $ini_len && @fflush($ini_fp) && @fclose($ini_fp));' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq '保存失败：无法删除旧的 ' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq '重置失败：无法删除 ' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
   && ok "PHP 设置/扩展开关写入、删除失败均如实报错" \
   || bad "php ini 短写或删除失败仍提示成功"
 
@@ -11756,7 +11762,7 @@ grep -Fq 'CURLOPT_WRITEFUNCTION' "$ROOT/data/kangle/nodewww/webftp/framework/api
   || bad "WebDAV/S3 仍可能整包读入超大响应或未显式校验证书"
 
 # ── 第 57 轮：DNS/BIND 原子写/节点同步事务/WHM 响应上限/语言包缓存 ──
-grep -Fq "\$view_tmp_file = \$view_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
+grep -Fq "\$view_tmp_file = \$view_file . '.tmp.' . getmypid() . '.';" "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
   && grep -Fq '通过 named-checkzone 校验后再 rename' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
   && ok "BIND zone 写入统一唯一临时名并先校验后 rename（新建分支不再直写）" \
   || bad "BIND zone 仍共用固定 .tmp 或新建分支绕过 checkZone 直写"
@@ -11764,7 +11770,7 @@ grep -Fq '@chmod($tmp, 0600)' "$ROOT/data/kangle/nodewww/webftp/framework/api/bi
   && grep -Fq '替换 rndc 配置失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/bind.api.php" \
   && ok "BIND rndc.conf 原子写入并收紧 0600（密钥不落半截配置）" \
   || bad "rndc.conf 仍直接截断写入且未收紧权限"
-grep -Fq "\$ip_tmp_file = \$this->ip_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
+grep -Fq "\$ip_tmp_file .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
   && ! grep -Fq "\$ip_tmp_file = \$this->ip_file . '.tmp';" "$ROOT/data/kangle/nodewww/webftp/api/control/dns.ctl.php" \
   && ok "DNS sync_init 的 ip.conf 写入唯一临时名且首写也走 checkConf+rename" \
   || bad "DNS sync_init 仍共用固定 .tmp 或首次写入绕过 checkConf"
@@ -11876,10 +11882,10 @@ grep -Fq 'function php_valid_version_name' "$ROOT/data/kangle/nodewww/webftp/mod
   || bad "PHP 模块仍把未校验版本/站点名拼进 tpl_ 与 per-site ini 路径"
 
 # ── 第 62 轮：站点上传原子落盘 + XML 解析禁网络/外部实体 ──
-grep -Fq "tempnam(\$dir, '.epup')" "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+grep -Fq "is_link(\$tmp) ? false : realpath(\$dir)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
   && grep -Fq 'if (!@rename($tmp, $dest))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
-  && grep -Fq '$tmp_dir !== $real_dir' "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
-  && ok "站点上传改同目录临时文件 + 写满校验 + 原子 rename（失败保留旧文件）" \
+  && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/framework/lib/webftp.lib.php" \
+  && ok "站点上传改同目录随机临时文件 + 'xb' 独占创建 + 写满校验 + 原子 rename（失败保留旧文件，防预置软件链）" \
   || bad "站点上传仍直接截断目标文件，磁盘满/中断会破坏原文件"
 grep -Fq 'LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING' "$ROOT/data/kangle/nodewww/webftp/framework/lib/whmdom.lib.php" \
   && grep -Fq 'LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING' "$ROOT/data/kangle/nodewww/webftp/framework/api/webapp.api.php" \
@@ -13483,10 +13489,10 @@ grep -Fq '$owner !== strval($vhost)' "$R117_DM" \
   && grep -Fq "\$subdir = (isset(\$user['subdir']) && is_scalar(\$user['subdir'])) ? strval(\$user['subdir']) : '';" "$R117_DM" \
   && ok "domain 控制器对脏归属 fail-closed、recordid/子目录标量归一且保留泛域授权" \
   || bad "domain 控制器仍可能被脏 vhostinfo 行绕过归属校验或触发数组告警"
-grep -Fq '@fwrite($fp, $body) !== strlen($body)' "$R117_UTH" \
-  && grep -Fq '$ok = (@fwrite($fp, $head) === strlen($head));' "$R117_UTH" \
+grep -Fq '$b_off !== $b_len' "$R117_UTH" \
+  && grep -Fq '$h_off !== $h_len' "$R117_UTH" \
   && grep -Fq 'private function formatItemConfig($node, $keyname, $cfg_name)' "$R117_UTH" \
-  && ok "writeConfig 拼块一次写入减少系统调用，并保留头部短写校验" \
+  && ok "writeConfig 分块写满头部/主体/尾部并保留短写长度校验" \
   || bad "writeConfig 仍逐项 fwrite 或丢失短写长度校验"
 grep -Fq 'php tests/php/vhost_readonly_msg_domain_test.php' "$ROOT/Makefile" \
   && grep -Fq 'PHP vhost_readonly_msg_domain_test: PASS=' "$ROOT/tests/php/vhost_readonly_msg_domain_test.php" \
@@ -13955,7 +13961,8 @@ grep -Fq "grep -qE '^[lhcbps]'" "$R128_TOOL" \
 grep -Fq "!is_link(\$dir) && is_dir(\$dir) && file_exists(\$dir . '/fullchain.cer')" "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
   && grep -Fq "if (\$crt === false || \$key === false || \$crt === '' || \$key === '')" "$ROOT/data/kangle/nodewww/webftp/admin/control/acmessl.ctl.php" \
   && grep -Fq 'is_link($file)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/phpini.lib.php" \
-  && grep -Fq '@file_put_contents($tmp, $payload, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq "\$c_off === \$c_len" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
   && grep -Fq "\$content === false ? '' : \$content" "$ROOT/data/kangle/nodewww/webftp/vhost/control/rewrites.ctl.php" \
   && ok "ACME/php.ini/phpset/rewrites 可靠性守卫已接线" \
   || bad "第128轮 PHP 可靠性守卫缺失"
@@ -13988,14 +13995,15 @@ grep -Fq "=> 'X-Auth-Request-Access-Token'" "$R129_SEC" \
 grep -Fq "function_exists('random_int') ? random_int(1000, 999999)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
   && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
   && grep -Fq '$written !== $len' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
-  && grep -Fq '@chmod($tmp, 0600)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
+  && grep -Fq "@chmod(\$tmp, 0600)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
   && grep -Fq "getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999))" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
-  && grep -Fq 'if(!@rename($tmp, $ini_file)) @unlink($tmp);' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
+  && grep -Fq "if(\$ini_ok && @rename(\$tmp, \$ini_file)) \$tmp = '';" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
   && ok "资源缓存与站点 php.ini 临时写入随机化并补全失败清理" \
   || bad "资源缓存/站点 php.ini 临时写入仍可并发覆盖或残留"
 grep -Fq "\$cache_mtime = \$cache_file !== '' ? @filemtime(\$cache_file) : false;" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
   && grep -Fq "\$cache_mtime = \$cache_file !== '' ? @filemtime(\$cache_file) : false;" "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
-  && grep -Fq '@file_put_contents($tmp, $payload, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
+  && grep -Fq '$poff !== strlen($payload)' "$ROOT/data/kangle/nodewww/webftp/modules/php/php.php" \
   && grep -Fq 'if (is_link($crt_tmp) || is_link($key_tmp))' "$ROOT/data/kangle/nodewww/webftp/framework/lib/certpair.php" \
   && ok "PHP 版本/扩展缓存 mtime 竞态守卫、LOCK_EX 与证书临时路径软链拒绝已接线" \
   || bad "第129轮 PHP 缓存/证书临时路径守卫缺失"

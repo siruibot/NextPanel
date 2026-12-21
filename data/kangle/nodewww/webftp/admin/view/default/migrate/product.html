@@ -17,7 +17,7 @@ function migrate_product()
 			$.post(url, {}, function(ret){
 				var code = ret['code'];
 				var msg = ret['out'];
-				$('#status').append('<p>产品ID ' + p + ' ' + msg+'</p>');
+				$('#status').append($('<p>').text('产品ID ' + p + ' ' + msg));
 							
 			}, 'json');
 		}

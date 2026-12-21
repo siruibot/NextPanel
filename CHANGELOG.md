@@ -6,6 +6,26 @@
 
 ## [Unreleased]
 
+### Changed
+- 安全（第 141 轮）：站点可写目录内的 root 面板临时文件全面防软链写穿/防短写，日志与配置原子落盘，
+  UI 文本注入与一次性随机密码残留修复：
+  - 站点目录临时文件（站点用户可写，root 面板写入）：`cdnSlave.api.php` 的 CDN access 同步、
+    `vhost/control/webftp.ctl.php` 在线文件编辑、`framework/lib/webftp.lib.php` 站点上传由可预测
+    `tempnam`/固定名改为 `random_int` 随机名 + `is_link` 拒绝 + `fopen('xb')` 独占创建 + 分块写满
+    （补写短写字节并校验 `fflush`/`fclose`），失败关闭不退回直写目标；上传拷贝循环补写短写。
+  - `framework/api/dnssync.api.php` 的 `ip.conf` 由 `tempnam` + 单次 `file_put_contents` 改为随机
+    临时名 + 软链拒绝 + `'xb'` + 分块写满 + 长度/flush/close 校验后再 `checkConf` 与 `rename`。
+  - 日志/配置写入短写与并发：`dnsapi.api.php` 日志截断重写分块写满；`admincron.api.php` 轮转
+    重写短写时退回重写本次新行而非静默留下半截日志；`process.api.php` whm 配置分块写满并校验；
+    `acmessl.ctl.php` 诊断日志与 `filemanager.api.php` 扫描标记改走 `ep_write_file_atomic`。
+  - 其余原子写（`utils.api.php` writeConfig/writeDomainConfig、`cdn.ctl.php` 两处 access 配置、
+    `dns.ctl.php` 同步 IP、`remotestorage.api.php` 安装 cron 与本地探针、`bind.api.php`
+    named/zone/record 写入、`cdnPrimary.api.php`、`modules/php/php.php`、`phpset.ctl.php`）
+    统一为随机名 + 软链拒绝 + `'xb'` 独占 + 分块写满 + 原子替换。
+  - UI：迁移进度/结果、伪静态编辑回填、charset 隐藏域改用 `.text()`/`.val()` 防 DOM XSS；
+    随机密码结果改用 `.text()` 并 60 秒后自动清除（防肩窥/截图/回退缓存残留）。
+  - 回归：新增 `tests/php/round141_audit_hardening_test.php`（38 PASS）。
+
 ### Added
 - 安全：预设深化漏洞利用/污染载荷拦截与抗劫持/CDN/DNS 加固：
   - Web 预设新增 `exploit_guard`（严格 17 项 / 均衡 16 项）：新表 `!sec_preset_exploit`

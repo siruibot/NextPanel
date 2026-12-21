@@ -98,9 +98,11 @@ r128_check('ACME 证书目录跳过符号链接，视图校验 realDomain 与证
 	&& strpos($acme_src, "if (\$crt === false || \$key === false || \$crt === '' || \$key === '')") !== false);
 
 $phpset_src = (string) @file_get_contents($web . '/vhost/control/phpset.ctl.php');
-r128_check('phpset FPM 缓存与扩展 ini 写入加 LOCK_EX',
-	strpos($phpset_src, '@file_put_contents($tmp, $payload, LOCK_EX)') !== false
-	&& strpos($phpset_src, '@file_put_contents($file, $line, LOCK_EX)') !== false);
+r128_check('phpset FPM 缓存与扩展 ini 写入原子化（独占创建 + 分块写满）',
+	strpos($phpset_src, "\$c_fp = @fopen(\$tmp, 'xb');") !== false
+	&& strpos($phpset_src, "\$line_fp = @fopen(\$line_tmp, 'xb');") !== false
+	&& strpos($phpset_src, '$c_written = ($c_off === $c_len && @fflush($c_fp) && @fclose($c_fp));') !== false
+	&& strpos($phpset_src, '$line_ok = ($line_off === $line_len && @fflush($line_fp) && @fclose($line_fp));') !== false);
 
 $rewrite_src = (string) @file_get_contents($web . '/vhost/control/rewrites.ctl.php');
 r128_check('rewrites 读取 .htaccess/规则失败降级为空串',

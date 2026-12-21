@@ -523,7 +523,21 @@ class UtilsAPI extends API
 		// 这是节点 / 设置 / 产品等关键配置文件，短写会留下无法解析的 PHP，
 		// 面板重启后直接白屏；原实现忽略 fwrite / fclose 结果仍返回 true。
 		$head = "<?php\r\n";
-		$ok = (@fwrite($fp, $head) === strlen($head));
+		$ok = true;
+		$h_off = 0;
+		$h_len = strlen($head);
+
+		while ($h_off < $h_len) {
+			$h_n = @fwrite($fp, substr($head, $h_off));
+			if ($h_n === false || $h_n === 0) {
+				break;
+			}
+			$h_off += $h_n;
+		}
+
+		if ($h_off !== $h_len) {
+			$ok = false;
+		}
 
 		/* 低负载：原实现每个配置项单独 fwrite 一行，节点/设置字段多时一次保存
 		 * 产生数十次系统调用；先拼成单块再一次写入，仍写临时文件后原子 rename。
@@ -542,17 +556,40 @@ class UtilsAPI extends API
 			$body .= $this->formatItemConfig($node, $keyname, $cfg_name);
 		}
 
-		if ($body !== '' && @fwrite($fp, $body) !== strlen($body)) {
-			$ok = false;
+		if ($body !== '') {
+			$b_off = 0;
+			$b_len = strlen($body);
+
+			while ($b_off < $b_len) {
+				$b_n = @fwrite($fp, substr($body, $b_off));
+				if ($b_n === false || $b_n === 0) {
+					break;
+				}
+				$b_off += $b_n;
+			}
+
+			if ($b_off !== $b_len) {
+				$ok = false;
+			}
 		}
 
 		$tail = '?>';
+		$t_off = 0;
+		$t_len = strlen($tail);
 
-		if (@fwrite($fp, $tail) !== strlen($tail)) {
+		while ($t_off < $t_len) {
+			$t_n = @fwrite($fp, substr($tail, $t_off));
+			if ($t_n === false || $t_n === 0) {
+				break;
+			}
+			$t_off += $t_n;
+		}
+
+		if ($t_off !== $t_len) {
 			$ok = false;
 		}
 
-		if (!@fclose($fp) || !$ok) {
+		if (!@fflush($fp) || !@fclose($fp) || !$ok) {
 			@unlink($tmp);
 			$GLOBALS['last_error'] = '写入 ' . $file . ' 不完整';
 			return false;
@@ -698,7 +735,25 @@ class UtilsAPI extends API
 		$str .= "\n?>";
 		// 返回真实写入结果：保留域名表被短写清空后，管理端仍会跳转成功，
 		// 用户可继续注册本该被禁止的保留域名。
-		return (@fwrite($fp, $str) === strlen($str));
+		/* 磁盘满/配额受限时 fwrite 会短写；逐段写满并校验 flush/close，
+		 * 任一失败都明确返回 false，避免半截保留域名配置被当作写入成功。 */
+		if (!is_resource($fp)) {
+			return false;
+		}
+
+		$d_len = strlen($str);
+		$d_off = 0;
+
+		while ($d_off < $d_len) {
+			$d_n = @fwrite($fp, substr($str, $d_off, 8192));
+			if ($d_n === false || $d_n === 0) {
+				break;
+			}
+			$d_off += $d_n;
+		}
+
+		$d_flushed = @fflush($fp);
+		return ($d_off === $d_len && $d_flushed);
 	}
 }
 

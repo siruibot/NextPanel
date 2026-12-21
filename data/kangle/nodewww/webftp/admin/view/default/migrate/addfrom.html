@@ -59,7 +59,7 @@ function migrate()
 function migrate_vh(vh,step)
 {
 	var progress = vh + '(' + cur_step + '/' + total_step + ') ' + (cur_vh+1) + '/' +vhs.length;
-	$('#progress').html(progress);
+	$('#progress').text(progress);
 	$('#status').append("加载中...");
  	var url = '?c=migrate&a=migrate&vh=' + vh + '&step=' + step;
 	run_code = 0 ;

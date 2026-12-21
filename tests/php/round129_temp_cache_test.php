@@ -78,7 +78,7 @@ r129_check('资源缓存文件权限 0600 且无临时文件残留',
 $phpset_src = (string) @file_get_contents($web . '/vhost/control/phpset.ctl.php');
 r129_check('phpset 站点 ini 临时名随机化并在 rename 失败时清理',
 	substr_count($phpset_src, "getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999))") >= 5
-	&& strpos($phpset_src, "if(!@rename(\$tmp, \$ini_file)) @unlink(\$tmp);") !== false
+	&& strpos($phpset_src, "if(\$ini_ok && @rename(\$tmp, \$ini_file)) \$tmp = '';") !== false
 	&& strpos($phpset_src, "\$ini_file.'.tmp.'.getmypid();") === false);
 r129_check('phpset FPM 扩展缓存读取对 mtime/读取失败安全降级',
 	strpos($phpset_src, '$cache_mtime = $cache_file !== \'\' ? @filemtime($cache_file) : false;') !== false
@@ -88,7 +88,8 @@ $php_src = (string) @file_get_contents($web . '/modules/php/php.php');
 r129_check('php 模块版本缓存 mtime/读取守卫与 LOCK_EX',
 	strpos($php_src, '$cache_mtime = $cache_file !== \'\' ? @filemtime($cache_file) : false;') !== false
 	&& strpos($php_src, '$data = is_string($cache_raw) ? @json_decode($cache_raw, true) : null;') !== false
-	&& strpos($php_src, '@file_put_contents($tmp, $payload, LOCK_EX)') !== false);
+	&& strpos($php_src, "fopen(\$tmp, 'xb')") !== false
+	&& strpos($php_src, '$poff !== strlen($payload)') !== false);
 
 $certpair_src = (string) @file_get_contents($web . '/framework/lib/certpair.php');
 r129_check('certpair 写入前拒绝临时路径符号链接',

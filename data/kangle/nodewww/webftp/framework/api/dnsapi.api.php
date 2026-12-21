@@ -1416,13 +1416,27 @@ class DnsapiApi extends API
 				}
 				if (@ftruncate($fp, 0)) {
 					@rewind($fp);
-					if ($keep !== '') {
-						@fwrite($fp, $keep);
+					$k_off = 0;
+					$k_len = strlen($keep);
+					while ($k_off < $k_len) {
+						$n = @fwrite($fp, substr($keep, $k_off, 8192));
+						if ($n === false || $n === 0) {
+							break;
+						}
+						$k_off += $n;
 					}
 				}
 			}
 			@fseek($fp, 0, SEEK_END);
-			@fwrite($fp, $line);
+			$l_off = 0;
+			$l_len = strlen($line);
+			while ($l_off < $l_len) {
+				$n = @fwrite($fp, substr($line, $l_off, 8192));
+				if ($n === false || $n === 0) {
+					break;
+				}
+				$l_off += $n;
+			}
 			@fflush($fp);
 			@flock($fp, LOCK_UN);
 		}

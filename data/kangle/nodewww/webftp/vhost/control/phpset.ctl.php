@@ -408,16 +408,30 @@ class PhpsetControl extends Control
 		if($probe === null){
 			$probe = $this->probeFpmContainer($container);
 			if($probe['ok'] && $cache_file !== ''){
-				/* 与 php_versions 缓存同口径：随机临时名写入后 rename，避免并发
-				 * 读到半截 JSON 触发反复 docker exec 探测。 */
+				/* 随机临时名 + 拒绝预置软链 + 独占创建 + 分块写满：并发保存/短写
+				 * 不会互相覆盖或留下半截 ini（FPM 加载失败导致站点 500）。 */
 				$payload = json_encode($probe);
 				if($payload !== false){
-					$tmp = $cache_file.'.tmp.'.getmypid().'.'.mt_rand(1000, 9999);
-					if(@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)){
-						@chmod($tmp, 0600);
-						@rename($tmp, $cache_file);
+					$tmp = $cache_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+					$c_written = false;
+					if(!@is_link($tmp)){
+						$c_fp = @fopen($tmp, 'xb');
+						if($c_fp){
+							$c_len = strlen($payload);
+							$c_off = 0;
+							while($c_off < $c_len){
+								$c_n = @fwrite($c_fp, substr($payload, $c_off, 8192));
+								if($c_n === false || $c_n === 0) break;
+								$c_off += $c_n;
+							}
+							$c_written = ($c_off === $c_len && @fflush($c_fp) && @fclose($c_fp));
+						}
 					}
-					@unlink($tmp);
+					if($c_written){
+						@chmod($tmp, 0600);
+						if(@rename($tmp, $cache_file)) $tmp = '';
+					}
+					if($tmp !== '') @unlink($tmp);
 				}
 			}
 		}
@@ -485,9 +499,26 @@ class PhpsetControl extends Control
 			if(!$file) continue;
 			if(!file_exists($file)){
 				// 短写会留下残缺 ini，FPM 加载时该扩展直接失效，原实现只判 false。
+				/* 随机临时名 + 软链拒绝 + 独占创建 + 分块写满后原子 rename：
+				 * 半截 enable-*.ini 不会留在挂载目录里被 FPM 加载。 */
 				$line = "extension=".$name.".so\n";
-				if(@file_put_contents($file, $line, LOCK_EX) !== strlen($line)){
-					@unlink($file);
+				$line_tmp = $file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+				$line_ok = false;
+				if(!@is_link($line_tmp)){
+					$line_fp = @fopen($line_tmp, 'xb');
+					if($line_fp){
+						$line_len = strlen($line);
+						$line_off = 0;
+						while($line_off < $line_len){
+							$line_n = @fwrite($line_fp, substr($line, $line_off, 8192));
+							if($line_n === false || $line_n === 0) break;
+							$line_off += $line_n;
+						}
+						$line_ok = ($line_off === $line_len && @fflush($line_fp) && @fclose($line_fp));
+					}
+				}
+				if(!$line_ok || !@rename($line_tmp, $file)){
+					if($line_tmp !== '') @unlink($line_tmp);
 					exit('修改失败：无法完整写入 '.$file);
 				}
 				$changed = true;
@@ -639,11 +670,22 @@ class PhpsetControl extends Control
 			 * 内容一致时不写盘（幂等，不产生无谓 IO 与 mtime 抖动）。 */
 			if($final !== false && $final !== $cur){
 				$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
-				if(@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)){
-					if(!@rename($tmp, $ini_file)) @unlink($tmp);
-				}else{
-					@unlink($tmp);
+				$ini_ok = false;
+				if(!@is_link($tmp)){
+					$ini_fp = @fopen($tmp, 'xb');
+					if($ini_fp){
+						$ini_len = strlen($final);
+						$ini_off = 0;
+						while($ini_off < $ini_len){
+							$ini_n = @fwrite($ini_fp, substr($final, $ini_off, 8192));
+							if($ini_n === false || $ini_n === 0) break;
+							$ini_off += $ini_n;
+						}
+						$ini_ok = ($ini_off === $ini_len && @fflush($ini_fp) && @fclose($ini_fp));
+					}
 				}
+				if($ini_ok && @rename($tmp, $ini_file)) $tmp = '';
+				if($tmp !== '') @unlink($tmp);
 			}
 		}
 
@@ -707,11 +749,22 @@ class PhpsetControl extends Control
 		$final = $this->iniWithBasedir($vhost, '');
 		if($final !== false){
 			$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
-			if(@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)){
-				if(!@rename($tmp, $ini_file)) @unlink($tmp);
-			}else{
-				@unlink($tmp);
+			$ini_ok = false;
+			if(!@is_link($tmp)){
+				$ini_fp = @fopen($tmp, 'xb');
+				if($ini_fp){
+					$ini_len = strlen($final);
+					$ini_off = 0;
+					while($ini_off < $ini_len){
+						$ini_n = @fwrite($ini_fp, substr($final, $ini_off, 8192));
+						if($ini_n === false || $ini_n === 0) break;
+						$ini_off += $ini_n;
+					}
+					$ini_ok = ($ini_off === $ini_len && @fflush($ini_fp) && @fclose($ini_fp));
+				}
 			}
+			if($ini_ok && @rename($tmp, $ini_file)) $tmp = '';
+			if($tmp !== '') @unlink($tmp);
 		}
 
 		exit('修改成功');
@@ -823,7 +876,21 @@ class PhpsetControl extends Control
 			$final = $this->iniWithBasedir($vhost, $ini_data);
 			if($final !== false) $ini_data = $final;
 
-			if(@file_put_contents($tmp, $ini_data, LOCK_EX) !== strlen($ini_data) || !@rename($tmp, $ini_file)){
+			$ini_ok = false;
+			if(!@is_link($tmp)){
+				$ini_fp = @fopen($tmp, 'xb');
+				if($ini_fp){
+					$ini_len = strlen($ini_data);
+					$ini_off = 0;
+					while($ini_off < $ini_len){
+						$ini_n = @fwrite($ini_fp, substr($ini_data, $ini_off, 8192));
+						if($ini_n === false || $ini_n === 0) break;
+						$ini_off += $ini_n;
+					}
+					$ini_ok = ($ini_off === $ini_len && @fflush($ini_fp) && @fclose($ini_fp));
+				}
+			}
+			if(!$ini_ok || !@rename($tmp, $ini_file)){
 				@unlink($tmp);
 				exit('保存失败，请重试');
 			}
@@ -833,7 +900,21 @@ class PhpsetControl extends Control
 			$final = $this->iniWithBasedir($vhost, '');
 			if($final !== false){
 				$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
-				if(@file_put_contents($tmp, $final, LOCK_EX) !== strlen($final) || !@rename($tmp, $ini_file)){
+				$ini_ok = false;
+				if(!@is_link($tmp)){
+					$ini_fp = @fopen($tmp, 'xb');
+					if($ini_fp){
+						$ini_len = strlen($final);
+						$ini_off = 0;
+						while($ini_off < $ini_len){
+							$ini_n = @fwrite($ini_fp, substr($final, $ini_off, 8192));
+							if($ini_n === false || $ini_n === 0) break;
+							$ini_off += $ini_n;
+						}
+						$ini_ok = ($ini_off === $ini_len && @fflush($ini_fp) && @fclose($ini_fp));
+					}
+				}
+				if(!$ini_ok || !@rename($tmp, $ini_file)){
 					@unlink($tmp);
 					exit('保存失败，请重试');
 				}
@@ -891,11 +972,22 @@ class PhpsetControl extends Control
 		$final = $this->iniWithBasedir($vhost, '');
 		if($final !== false){
 			$tmp = $ini_file.'.tmp.'.getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
-			if(@file_put_contents($tmp, $final, LOCK_EX) === strlen($final)){
-				if(!@rename($tmp, $ini_file)) @unlink($tmp);
-			}else{
-				@unlink($tmp);
+			$ini_ok = false;
+			if(!@is_link($tmp)){
+				$ini_fp = @fopen($tmp, 'xb');
+				if($ini_fp){
+					$ini_len = strlen($final);
+					$ini_off = 0;
+					while($ini_off < $ini_len){
+						$ini_n = @fwrite($ini_fp, substr($final, $ini_off, 8192));
+						if($ini_n === false || $ini_n === 0) break;
+						$ini_off += $ini_n;
+					}
+					$ini_ok = ($ini_off === $ini_len && @fflush($ini_fp) && @fclose($ini_fp));
+				}
 			}
+			if($ini_ok && @rename($tmp, $ini_file)) $tmp = '';
+			if($tmp !== '') @unlink($tmp);
 		}
 
 		// fpm 运行时同步重置：删除当前 PHP 版本开关目录内的全部 enable-*.ini。

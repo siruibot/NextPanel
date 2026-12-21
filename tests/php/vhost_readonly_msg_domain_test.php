@@ -735,8 +735,11 @@ $tmp = sys_get_temp_dir() . '/t117_' . getmypid() . '_' . mt_rand(1000, 9999);
 
 $utils_src = (string) @file_get_contents($web . '/framework/api/utils.api.php');
 t117_check('writeConfig 保留头部短写校验并改为单块写入 body',
-	strpos($utils_src, '$ok = (@fwrite($fp, $head) === strlen($head));') !== false
-	&& strpos($utils_src, '@fwrite($fp, $body) !== strlen($body)') !== false);
+	strpos($utils_src, 'while ($h_off < $h_len)') !== false
+	&& strpos($utils_src, 'if ($h_off !== $h_len)') !== false
+	&& strpos($utils_src, '$body .= $this->formatItemConfig($node, $keyname, $cfg_name);') !== false
+	&& strpos($utils_src, 'while ($b_off < $b_len)') !== false
+	&& strpos($utils_src, 'while ($t_off < $t_len)') !== false);
 
 $utils = new UtilsAPI();
 $nodes = array(

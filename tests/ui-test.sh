@@ -2451,6 +2451,38 @@ else
   bad "showModal 失败未撤回 ep-dialog-open，页面滚动会被永久锁死"
 fi
 
+# ═══════════════════════════════════════════════════════════════════
+# 18) 第 141 轮：动态输出汇点收口（DOM XSS 与一次性密码残留）
+# ═══════════════════════════════════════════════════════════════════
+# 迁移进度行/结果行里的主机名、产品 ID、错误文案都来自远端或用户输入，
+# 旧实现用 .html() / append(字符串拼接) 当 HTML 解析；改为 .text()/DOM 节点。
+if not_has admin/view/default/migrate/addfrom.html '$('"'"'#progress'"'"').html(progress)' \
+  && has admin/view/default/migrate/addfrom.html "\$('#progress').text(progress);" \
+  && not_has admin/view/default/migrate/product.html "append('<p>产品ID" \
+  && has admin/view/default/migrate/product.html "append(\$('<p>').text(" ; then
+  ok "迁移进度/结果改用文本节点输出（DOM 防 XSS）"
+else
+  bad "迁移进度/结果仍把远端文本拼进 HTML"
+fi
+# 伪静态规则内容本身是用户维护的文本/正则，旧实现 .html() 回填会让规则里的
+# <script>/<img onerror> 在编辑页执行；改为 .val() 纯文本回填。
+has vhost/view/default/rewrite.html '$("#content").val(data.content);' \
+  && not_has vhost/view/default/rewrite.html '$("#content").html(data.content);' \
+  && ok "伪静态规则编辑以纯文本回填（防存储型 XSS）" \
+  || bad "伪静态规则仍以 HTML 回填"
+# 文件编辑弹层的 charset 来自列表/节点响应，旧实现直接拼进 value 属性，引号可闭合属性。
+has vhost/view/default/webftp/utils.js "div.find('#charset').val(charset);" \
+  && not_has vhost/view/default/webftp/utils.js "'<input name=\"charset\" type=\"hidden\" id=\"charset\" value=\"' + charset" \
+  && ok "编辑弹层 charset 经 jQuery .val() 赋值（防属性闭合 XSS）" \
+  || bad "编辑弹层 charset 仍拼进 HTML 属性"
+# 一次性随机密码旧实现用 .html(data) 写入 #result 并长期停留页面，既可能被当 HTML
+# 解析，也会被肩窥/截图/浏览器回退缓存长期看到；改为 .text() 且 60 秒后清除。
+has admin/view/default/scripts/vhost.js '$r.text(data);' \
+  && not_has admin/view/default/scripts/vhost.js '$("#result").html(data)' \
+  && has admin/view/default/scripts/vhost.js "\$r.data('_epPwTimer', setTimeout(function() { \$r.text(''); }, 60000));" \
+  && ok "随机密码以纯文本显示并在 60 秒后自动清除" \
+  || bad "随机密码仍按 HTML 写入且长期停留页面"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

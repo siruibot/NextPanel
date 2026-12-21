@@ -146,14 +146,41 @@ class DnssyncAPI extends API
 			return false;
 		}
 
-		$tmp = @tempnam($dir, '.ipconf-');
+		/* 原子写：随机临时名 + 拒绝预置软链 + 'xb' 独占创建 + 分块写满校验，
+		 * 再经 checkConf 语法校验后 rename。tempnam() 不拒绝软链，也不独占；
+		 * 单次 file_put_contents 短写（磁盘满）会被当成写成功继续发布残缺 ip.conf。 */
+		$rand = (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		$tmp = $dir . '/.ipconf.' . getmypid() . '.' . $rand;
 
-		if ($tmp === false) {
+		if (@is_link($tmp)) {
+			trigger_error('ip.conf 临时文件为符号链接，已拒绝写入');
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
+
+		if ($fp === false) {
 			trigger_error('无法创建 ip.conf 临时文件');
 			return false;
 		}
 
-		if (@file_put_contents($tmp, $content) !== strlen($content)) {
+		$len = strlen($content);
+		$off = 0;
+
+		while ($off < $len) {
+			$n = @fwrite($fp, substr($content, $off, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$off += $n;
+		}
+
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+
+		if ($off !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			trigger_error('无法写入 ip.conf 临时文件');
 			return false;

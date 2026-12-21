@@ -348,7 +348,22 @@ class AcmesslControl extends control
 	private function ctllog($msg)
 	{
 		$f = rtrim($GLOBALS['safe_dir'], '/') . '/dnsapi.log';
-		@file_put_contents($f, date('Y-m-d H:i:s') . ' acmessl[' . $msg . "]\n", FILE_APPEND | LOCK_EX);
+		/* 诊断日志用原子写入：并发签发/续签同时追加时 FILE_APPEND 仍可能交错，
+		 * 且无长度校验短写会截断行；有 ep_write_file_atomic 时走随机临时文件。 */
+		$line = date('Y-m-d H:i:s') . ' acmessl[' . $msg . "]\n";
+
+		if (function_exists('ep_write_file_atomic') && is_file($f)) {
+			$old = @file_get_contents($f);
+
+			if ($old !== false && strlen($old) > 131072) {
+				$old = substr($old, -65536);
+			}
+
+			@ep_write_file_atomic($f, ($old === false ? '' : $old) . $line, 0644);
+			return;
+		}
+
+		@file_put_contents($f, $line, FILE_APPEND | LOCK_EX);
 	}
 
 	/** 域名/泛域名格式校验 */
@@ -680,7 +695,19 @@ class AcmesslControl extends control
 			$n = round((microtime(true) - $t_all) * 1000);
 			@error_log("acmessl[applyDns] {$name} +{$n}ms");
 			$f = rtrim($GLOBALS['safe_dir'], '/') . '/dnsapi.log';
-			@file_put_contents($f, date('Y-m-d H:i:s') . " acmessl[applyDns] {$name} +{$n}ms\n", FILE_APPEND | LOCK_EX);
+			if (function_exists('ep_write_file_atomic')) {
+				$old = is_file($f) ? @file_get_contents($f) : '';
+				$old = ($old === false) ? '' : $old;
+
+				if (strlen($old) > 262144) {
+					$old = substr($old, -131072);
+				}
+
+				@ep_write_file_atomic($f, $old . date('Y-m-d H:i:s') . " acmessl[applyDns] {$name} +{$n}ms\n", 0644);
+			}
+			else {
+				@file_put_contents($f, date('Y-m-d H:i:s') . " acmessl[applyDns] {$name} +{$n}ms\n", FILE_APPEND | LOCK_EX);
+			}
 		};
 		$step('enter');
 		// 1) 选凭据

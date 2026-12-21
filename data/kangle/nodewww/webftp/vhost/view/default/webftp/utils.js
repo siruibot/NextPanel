@@ -35,7 +35,8 @@
 				}
 				var filename = ret['filename'];
 				var charset = ret['charset'];
-				div.append('<input name="charset" type="hidden" id="charset" value="' + charset + '">');
+				div.append('<input name="charset" type="hidden" id="charset">');
+				div.find('#charset').val(charset);
 				// 文件名通过 value 属性赋值，而不是拼进 HTML 字符串：
 				// 含引号/尖括号的文件名不会破坏属性，也不会被当成标签解析。
 				div.append('<input name="filecwd" id="filecwd" type="hidden">');

@@ -360,20 +360,41 @@ class CdnControl extends Control
 		/* 先写临时文件再 rename：直接 'wt' 截断后若短写，旧访问规则已被清空，
 		 * 新规则又不完整，kangle 可能按残缺/缺失的 access 文件放行全部请求。
 		 * 原子替换失败时旧规则原样保留。 */
+		/* 随机临时名 + 拒绝预置软链 + 独占创建：固定 pid 名在并发请求间可互相
+		 * 覆盖，也能被预置符号链接把访问规则写到任意文件；随后分块写满再原子替换。 */
 		$access_file = $acess_dir . $xmlfilename;
-		$access_tmp = $access_file . '.tmp.' . getmypid();
-		$fp = fopen($access_tmp, 'wt');
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$access_tmp = $access_file . '.tmp.' . getmypid() . '.' . $rand;
+
+		if (is_link($access_tmp)) {
+			whm_return(500, array('error' => 'CDN 访问配置临时文件为符号链接'));
+		}
+
+		$fp = @fopen($access_tmp, 'xb');
 
 		if (!$fp) {
 			whm_return(500, array('error' => '无法写入 CDN 访问配置'));
 		}
 
 		// 磁盘满时 fwrite 只返回已写字节数；原实现忽略短写，残缺规则照样上线，
-		// 本函数继续建库并返回成功，CDN 会以错误策略对外服务。
-		$written = fwrite($fp, $access);
-		$closed = fclose($fp);
+		// 本函数继续建库并返回成功，CDN 会以错误策略对外服务。分块写满后校验。
+		$alen = strlen($access);
+		$aoff = 0;
 
-		if ($written !== strlen($access) || !$closed) {
+		while ($aoff < $alen) {
+			$n = @fwrite($fp, substr($access, $aoff, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$aoff += $n;
+		}
+
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+
+		if ($aoff !== $alen || !$flushed || !$closed) {
 			@unlink($access_tmp);
 			whm_return(500, array('error' => 'CDN 访问配置写入不完整'));
 		}
@@ -613,18 +634,47 @@ class CdnControl extends Control
 		}
 
 		$xmlfilename = $acess_dir . $prefix . $vhost . '.xml';
+		$access_file = $xmlfilename;
+		$access_tmp = $access_file . '.tmp.' . getmypid() . '.'
+			. (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		$fp = false;
 
-		// 先写临时文件再原子替换：原实现直接截断目标文件，短写会留下半截 XML，
-		// kangle 加载失败而面板仍返回成功。
-		$tmp = $xmlfilename . '.tmp' . getmypid();
-		$written = @file_put_contents($tmp, $access);
-
-		if ($written === false || $written !== strlen($access) || !@rename($tmp, $xmlfilename)) {
-			@unlink($tmp);
-			exit("error: write access xml failed\r\n");
+		// 与 sync_cdn_domain 同口径：拒绝预置软链 + 独占创建 + 分块写满 + 原子替换。
+		if (!is_link($access_tmp)) {
+			$fp = @fopen($access_tmp, 'xb');
 		}
 
-		exit();
+		if (!$fp) {
+			whm_return(500, array('error' => '无法写入 CDN 访问配置'));
+		}
+
+		$alen = strlen($access);
+		$aoff = 0;
+
+		while ($aoff < $alen) {
+			$n = @fwrite($fp, substr($access, $aoff, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$aoff += $n;
+		}
+
+		$flushed = @fflush($fp);
+		$closed = @fclose($fp);
+
+		if ($aoff !== $alen || !$flushed || !$closed) {
+			@unlink($access_tmp);
+			whm_return(500, array('error' => 'CDN 访问配置写入不完整'));
+		}
+
+		if (!@rename($access_tmp, $access_file)) {
+			@unlink($access_tmp);
+			whm_return(500, array('error' => 'CDN 访问配置替换失败'));
+		}
+
+		global $default_db;
 	}
 
 	/**

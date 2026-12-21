@@ -37,14 +37,18 @@ class DomainControl extends Control
 			return false;
 		}
 
+		$old_umask = umask(0077);
 		$fp = @fopen($tmp, 'xb');
+		umask($old_umask);
 
 		if (!$fp) {
 			return false;
 		}
 
+		// 写错时绝不能把临时文件重命名上线；校验 flush/close 后才允许替换。
 		$ok = apicall('utils', 'writeDomainConfig', array($fp, $domains, $delDomain));
-		$ok = ($ok !== false) && @fclose($fp) && @rename($tmp, $file);
+		$closed = @fclose($fp);
+		$ok = ($ok !== false) && $closed && @rename($tmp, $file);
 
 		if (!$ok) {
 			@unlink($tmp);

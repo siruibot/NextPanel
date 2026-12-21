@@ -169,31 +169,43 @@ class WebftpControl extends Control
 		/* 先写同目录临时文件再 rename：原实现直接 fopen('wb') 会先截断原文件，
 		 * 磁盘满/进程中断时旧内容已丢失且新内容不完整。临时文件必须落在同目录
 		 * （同一文件系统）才能原子替换；临时文件不可用必须失败，不能退回直写原文件。 */
+		// 写入保留目录/路径符的临时文件（站点编辑器/文件管理/上传路由）：站点目录
+		// 对站点用户可写，可猜测的临时名可被预置同名软链。改为随机名 + is_link
+		// 拒绝 + 'xb' 独占创建；失败关闭，不退回直写原文件。
 		$dir = dirname($file);
-		$tmp = @tempnam($dir, '.epedit');
-		$tmp_dir = $tmp !== false ? realpath(dirname($tmp)) : false;
+		$tmp = $file . '.epedit.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+		$tmp_dir = @is_link($tmp) ? false : realpath($dir);
 		$real_dir = realpath($dir);
 
-		if ($tmp === false || $tmp_dir === false || $real_dir === false || $tmp_dir !== $real_dir) {
-			if ($tmp !== false) {
-				@unlink($tmp);
-			}
+		if ($tmp_dir === false || $real_dir === false) {
 			exit('无法创建编辑临时文件');
 		}
 
-		$fp = @fopen($tmp, 'wb');
+		$fp = @fopen($tmp, 'xb');
 
 		if (!$fp) {
 			@unlink($tmp);
 			exit('不能打开文件:' . $file);
 		}
 
-		// 磁盘满时 fwrite 返回已写字节数而非 false，原实现 `if (fwrite())`
-		// 会把截断的文件当作「编辑成功」；同时补上 fclose 落盘结果。
-		$written = fwrite($fp, $content);
+		// 磁盘满/配额超限时单次 fwrite 可能短写，必须分块写满并核对长度。
+		$written = 0;
+		$len = strlen($content);
+
+		while ($written < $len) {
+			$n = fwrite($fp, substr($content, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				break;
+			}
+
+			$written += $n;
+		}
+
+		$flushed = fflush($fp);
 		$closed = fclose($fp);
 
-		if ($written !== strlen($content) || !$closed) {
+		if ($written !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			exit('编辑失败');
 		}

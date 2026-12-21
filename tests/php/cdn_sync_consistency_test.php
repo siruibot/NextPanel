@@ -284,8 +284,16 @@ function csc_rmdir($dir)
 
 function csc_tmp_files($cdn_dir)
 {
-	$left = glob(rtrim($cdn_dir, '/') . '/.cdn-*');
-	return is_array($left) ? $left : array();
+	/* 临时文件改为随机名（防站点目录预置软链写穿），命名形如
+	 * <name>.xml.tmp.<pid>.<rand>，不能再以 .cdn-* 前缀判断残留。 */
+	$left = array();
+	$names = glob(rtrim($cdn_dir, '/') . '/*.tmp.*');
+
+	if (is_array($names)) {
+		$left = $names;
+	}
+
+	return $left;
 }
 
 $tmp = rtrim(sys_get_temp_dir(), '/') . '/np_csc_' . getmypid() . '_' . mt_rand(1000, 9999);

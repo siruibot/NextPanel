@@ -706,24 +706,21 @@ function my_copy_upfile($src, $dest)
 	 * 进程中断时旧文件已被清空，只剩半截内容（虽然后来改成按字节判定失败，但
 	 * 破坏已发生）。改为同目录随机临时文件写满校验后再原子 rename：
 	 *   - 失败只删临时文件，原目标文件保持完整可用；
-	 *   - tempnam 在站点目录不可写时可能回退到 /tmp，校验 realpath(dirname)
-	 *     与目标目录一致，避免跨文件系统 rename 失败或把内容写到别处；
+	 *   - 站点目录对站点用户可写，可预测的 tempnam 名会被预置符号链接，
+	 *     诱导 root 面板把上传内容写到宿主任意路径；改为随机名 + is_link
+	 *     拒绝 + 'xb' 独占创建，调用方已保证 $dest 所在目录非软链；
 	 *   - 临时文件为 0600，成功后恢复原文件权限（新文件默认 0644）。 */
 	$dir = dirname($dest);
-	$tmp = @tempnam($dir, '.epup');
-	$tmp_dir = $tmp !== false ? realpath(dirname($tmp)) : false;
+	$tmp = $dir . '/.epup.' . basename($dest) . '.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+	$tmp_dir = @is_link($tmp) ? false : realpath($dir);
 	$real_dir = realpath($dir);
 
-	if ($tmp === false || $tmp_dir === false || $real_dir === false || $tmp_dir !== $real_dir) {
-		if ($tmp !== false) {
-			@unlink($tmp);
-		}
-
+	if ($tmp_dir === false || $real_dir === false) {
 		fclose($fp);
 		return false;
 	}
 
-	$fp2 = @fopen($tmp, 'wb');
+	$fp2 = @fopen($tmp, 'xb');
 
 	if (!$fp2) {
 		@unlink($tmp);
@@ -748,18 +745,34 @@ function my_copy_upfile($src, $dest)
 			break;
 		}
 
-		$n = fwrite($fp2, $str);
+		$n = @fwrite($fp2, $str);
 
-		if ($n === false || $n !== strlen($str)) {
+		if ($n === false || $n === 0) {
 			$ok = false;
 			break;
 		}
+
+		/* 磁盘满时 fwrite 可能只写一部分：把剩余字节补写完，补不完才算失败。 */
+		$wlen = strlen($str);
+		$woff = $n;
+
+		while ($woff < $wlen) {
+			$n = @fwrite($fp2, substr($str, $woff, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break 2;
+			}
+
+			$woff += $n;
+		}
 	}
 
+	$flushed = @fflush($fp2);
 	$closed = fclose($fp2);
 	fclose($fp);
 
-	if (!$ok || !$closed) {
+	if (!$ok || !$flushed || !$closed) {
 		@unlink($tmp);
 		return false;
 	}

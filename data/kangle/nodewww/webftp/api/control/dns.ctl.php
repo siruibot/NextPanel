@@ -437,13 +437,14 @@ class DnsControl extends Control
 		if ($ip !== '') {
 			/* 唯一临时名（pid + 随机串）：并发 sync_init 不再共用固定 ip.conf.tmp
 			 * 互相覆盖；首次写入同样先写临时文件、经 checkConf 校验后再 rename，
-			 * 短写/语法错误配置不会直接落成线上 ip.conf。 */
-			$ip_tmp_file = $this->ip_file . '.tmp.' . getmypid() . '.' . mt_rand(1000, 9999);
+			 * 短写/语法错误配置不会直接落成线上 ip.conf。软件随机数不可预测，
+			 * 拒绝预置软链 + 独占创建（'xb'）。 */
+			$ip_tmp_file = $this->ip_file . '.tmp.' . getmypid();
 			$ip_tmp_file .= '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 			if (is_link($ip_tmp_file)) {
 				whm_return(500);
 			}
-			$fp = @fopen($ip_tmp_file, 'wt');
+			$fp = @fopen($ip_tmp_file, 'xb');
 
 			if (!$fp) {
 				whm_return(500);
@@ -451,10 +452,23 @@ class DnsControl extends Control
 
 			// 磁盘满时 fwrite 返回已写字节数而非 false；原实现忽略返回值，
 			// 残缺 IP 配置经 rename 上位后仍报同步成功，解析记录指向错误地址。
-			$written = fwrite($fp, $ip);
-			$closed = fclose($fp);
+			$ipltmp_len = strlen($ip);
+			$ipoff = 0;
 
-			if ($written !== strlen($ip) || !$closed) {
+			while ($ipoff < $ipltmp_len) {
+				$n = @fwrite($fp, substr($ip, $ipoff, 8192));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$ipoff += $n;
+			}
+
+			$itext_flushed = @fflush($fp);
+			$closed = @fclose($fp);
+
+			if ($ipoff !== $ipltmp_len || !$itext_flushed || !$closed) {
 				@unlink($ip_tmp_file);
 				whm_return(500);
 			}

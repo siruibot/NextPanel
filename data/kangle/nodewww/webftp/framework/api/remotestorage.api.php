@@ -112,9 +112,18 @@ class RemotestorageAPI extends API
 		}
 
 		$probe = 'ep_remote_test_' . date('YmdHis') . '.txt';
-		$tmp = @tempnam(sys_get_temp_dir(), 'eptest');
+		// 探针临时文件同理采用随机名 + 拒绝预置软链 + 独占创建 + 分块写满：
+		// tempnam 固定前缀在共享 /tmp 中可被同机低权限用户预置软链重定向写入。
+		$tmp = rtrim(sys_get_temp_dir(), '/\\') . '/eptest_' . getmypid() . '_'
+			. (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
 
-		if ($tmp === false) {
+		if (@is_link($tmp)) {
+			return array('result' => false, 'code' => 'E_LOCAL', 'msg' => '本地探针临时文件为符号链接，已拒绝写入');
+		}
+
+		$probe_fp = @fopen($tmp, 'xb');
+
+		if (!$probe_fp) {
 			return array('result' => false, 'code' => 'E_LOCAL', 'msg' => '无法创建本地探针临时文件');
 		}
 
@@ -122,7 +131,23 @@ class RemotestorageAPI extends API
 
 		// 临时目录写满/无权限时原实现仍上传空文件并报告探针成功；
 		// 必须验证完整写入，否则“连通且可写”的结论不成立。
-		if (@file_put_contents($tmp, $probe_body) !== strlen($probe_body)) {
+		$probe_len = strlen($probe_body);
+		$probe_off = 0;
+
+		while ($probe_off < $probe_len) {
+			$probe_n = @fwrite($probe_fp, substr($probe_body, $probe_off, 8192));
+
+			if ($probe_n === false || $probe_n === 0) {
+				break;
+			}
+
+			$probe_off += $probe_n;
+		}
+
+		$probe_ok = ($probe_off === $probe_len && @fflush($probe_fp));
+		@fclose($probe_fp);
+
+		if (!$probe_ok) {
 			@unlink($tmp);
 			return array('result' => false, 'code' => 'E_LOCAL', 'msg' => '无法完整写入本地探针临时文件');
 		}
@@ -200,20 +225,45 @@ class RemotestorageAPI extends API
 		$redirect = $log === '' ? '' : ' >> ' . escapeshellarg($log) . ' 2>&1';
 		$msg .= '0 * * * * root ' . $cmd . $redirect . "\n";
 		/* 先写同目录临时文件再 rename：直接截断写入在磁盘满时会留下残缺 cron 行，
-		 * 而临时文件写满再原子替换则保留旧配置可用。 */
-		$tmp = EP_BACKUP_REMOTE_CRON_FILE . '.tmp.' . getmypid();
-		$fp = @fopen($tmp, 'wt');
+		 * 而临时文件写满再原子替换则保留旧配置可用。随机临时名 + 拒绝软链 +
+		 * 独占创建：防止低权进程预置符号链接把 root cron 内容写到任意文件。 */
+		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
+		$tmp = EP_BACKUP_REMOTE_CRON_FILE . '.tmp.' . getmypid() . '.' . $rand;
+
+		if (@is_link($tmp)) {
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
 
 		if ($fp === false) {
 			return false;
 		}
 
 		/* 短写（磁盘满）时 fwrite 返回字节数而非 false；原实现只写不校验，
-		 * 残缺的 cron 行会让远程备份永不执行却报告安装成功。 */
-		$written = @fwrite($fp, $msg);
+		 * 残缺的 cron 行会让远程备份永不执行却报告安装成功。分块写满后校验总字节数。 */
+		$ok = true;
+		$total = strlen($msg);
+		$off = 0;
+
+		while ($off < $total) {
+			$n = @fwrite($fp, substr($msg, $off, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$off += $n;
+		}
+
+		if ($ok && (!@fflush($fp) || $off !== strlen($msg))) {
+			$ok = false;
+		}
+
 		$closed = @fclose($fp);
 
-		if ($written !== strlen($msg) || !$closed || !@rename($tmp, EP_BACKUP_REMOTE_CRON_FILE)) {
+		if (!$ok || !$closed || !@rename($tmp, EP_BACKUP_REMOTE_CRON_FILE)) {
 			@unlink($tmp);
 			return false;
 		}
