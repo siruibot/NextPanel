@@ -219,7 +219,7 @@ document.addEventListener('DOMContentLoaded', function(){
 <body>
 <div id="script"></div>
 
-{{if $layout_type == 'login' || ($smarty.get.c == 'session' && ($smarty.get.a == 'loginForm' || $smarty.get.a == 'login'))}}
+{{if $layout_type == 'login' || ($smarty.get.c|default:'' == 'session' && ($smarty.get.a|default:'' == 'loginForm' || $smarty.get.a|default:'' == 'login'))}}
 <!-- 登录页：head.html 不输出外壳，由 login.html 自行提供 -->
 {{elseif $layout_type == 'install'}}
 <!-- 安装向导：简单外壳，无侧边栏 -->

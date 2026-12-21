@@ -7,6 +7,22 @@
 ## [Unreleased]
 
 ### Changed
+- 安全/可用性/渲染（第 142 轮）：CDN 边缘 Host 注入黑名单严格化、模板 PHP 8 告警消除、
+  过渡属性收敛与进度条 rAF 合帧：
+  - `framework/api/cdnpreset.api.php`：`Host` / `X-Forwarded-Host` /
+    `X-Forwarded-Server` 三类伪造 Host 头黑名单原使用宽松的
+    `[A-Za-z0-9._-]{0,251}` 标签与 `[0-9]{1,5}` 端口，可被 `a..b`、首尾连字符、
+    超长标签或 `:0` / `:65536+` 畸形 Host 绕过并污染绝对 URL/缓存键；现统一复用
+    Web 预设同款严格标签 `$cdnHostLabel`（`[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?`）
+    与 `$cdnPortNum`（仅 1-65535），与 `secpreset` 的 `hostGuard` 口径一致。
+  - `admin/view/default/common/head.html`：`$smarty.get.c` / `$smarty.get.a` 直接比较
+    在 PHP 8 访问无参数页面时触发 `Undefined array key` 告警，改为 `|default:''` 兜底。
+  - `style/ep-theme.css`：7 处 `transition: all 0.15s ease` 收敛为具体属性
+    （background-color / color / border-color / box-shadow），消除悬停/聚焦时全属性
+    过渡的样式重算与合成层抖动；减少低端设备滚动掉帧。
+  - `style/public.js`：顶部导航进度条由 180ms `setInterval` 改为 `requestAnimationFrame`
+    帧合批 + 120ms 节流，后台标签页自动暂停，降低 CPU 唤醒与主线程排队。
+  - 回归：新增 `tests/php/round142_audit_hardening_test.php`（13 PASS）。
 - 安全（第 141 轮）：站点可写目录内的 root 面板临时文件全面防软链写穿/防短写，日志与配置原子落盘，
   UI 文本注入与一次性随机密码残留修复：
   - 站点目录临时文件（站点用户可写，root 面板写入）：`cdnSlave.api.php` 的 CDN access 同步、

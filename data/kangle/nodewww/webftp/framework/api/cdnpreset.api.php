@@ -934,7 +934,12 @@ class CdnpresetAPI extends API
 				),
 			),
 		);
-		$cdnHostItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::[0-9]{1,5})?|\[[0-9A-Fa-f:]+\](?::[0-9]{1,5})?)';
+		/* 主机名标签严格校验（与 Web 预设对齐）：拒绝连续点、首尾连字符、超长标签等畸形
+		 * Host；端口仅允许 1-65535，拒绝 :0 / :65536+ 等非法端口（防止伪造端口污染
+		 * 绝对 URL / 缓存键 / Host 白名单判定）。 */
+		$cdnHostLabel = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
+		$cdnHostName = '(?:' . $cdnHostLabel . '\.)*' . $cdnHostLabel;
+		$cdnHostItem = '(?:' . $cdnHostName . '(?::' . $cdnPortNum . ')?|\[[0-9A-Fa-f:]+\](?::' . $cdnPortNum . ')?)';
 		$rules['xhost'] = array(
 			'chain' => self::CHAIN_POISON_XHOST,
 			'feature' => 'xorig',
@@ -1016,7 +1021,7 @@ class CdnpresetAPI extends API
 				),
 			),
 		);
-		$cdnSrvItem = '(?:[A-Za-z0-9](?:[A-Za-z0-9._-]{0,251}[A-Za-z0-9])?(?::' . $cdnPortNum . ')?|\[[0-9A-Fa-f:]+\](?::' . $cdnPortNum . ')?)';
+		$cdnSrvItem = '(?:' . $cdnHostName . '(?::' . $cdnPortNum . ')?|\[[0-9A-Fa-f:]+\](?::' . $cdnPortNum . ')?)';
 		$rules['xserver'] = array(
 			'chain' => self::CHAIN_POISON_XSERVER,
 			'feature' => 'xorig',

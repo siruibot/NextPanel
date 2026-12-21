@@ -649,7 +649,7 @@ function functoin_checkon(url,data)
 
 	/* ---- 导航进度：原生应用式的顶部加载反馈 ---- */
 	var progressEl = null;
-	var progressTimer = null;
+	var progressRaf = null;
 	var progressFallback = null;
 	var progressValue = 0;
 
@@ -669,13 +669,28 @@ function functoin_checkon(url,data)
 		progressEl.classList.remove('is-done');
 		progressValue = 8;
 		bar.style.transform = 'scaleX(' + (progressValue / 100) + ')';
-		if (progressTimer) {
-			window.clearInterval(progressTimer);
+		if (progressRaf) {
+			window.cancelAnimationFrame(progressRaf);
+			progressRaf = null;
 		}
-		progressTimer = window.setInterval(function () {
-			progressValue += (88 - progressValue) * 0.12;
-			bar.style.transform = 'scaleX(' + (progressValue / 100) + ')';
-		}, 180);
+		/* 进度条用 rAF 驱动并随帧合批：替代 180ms setInterval，避免后台标签页
+		 * 无意义唤醒与主线程样式重算排队，页面切走自动暂停。 */
+		var lastTick = window.performance && window.performance.now ? window.performance.now() : Date.now();
+		function tick(now) {
+			progressRaf = null;
+			if (!progressEl || !document.body.contains(progressEl) || document.hidden) {
+				progressRaf = window.requestAnimationFrame(tick);
+				return;
+			}
+			var ts = typeof now === 'number' ? now : (window.performance && window.performance.now ? window.performance.now() : Date.now());
+			if (ts - lastTick >= 120) {
+				lastTick = ts;
+				progressValue += (88 - progressValue) * 0.12;
+				bar.style.transform = 'scaleX(' + (progressValue / 100) + ')';
+			}
+			progressRaf = window.requestAnimationFrame(tick);
+		}
+		progressRaf = window.requestAnimationFrame(tick);
 		// 下载等不跳页的场景 10 秒后自动收尾，避免进度条卡住
 		if (progressFallback) {
 			window.clearTimeout(progressFallback);
@@ -684,9 +699,9 @@ function functoin_checkon(url,data)
 	}
 
 	function finishProgress() {
-		if (progressTimer) {
-			window.clearInterval(progressTimer);
-			progressTimer = null;
+		if (progressRaf) {
+			window.cancelAnimationFrame(progressRaf);
+			progressRaf = null;
 		}
 		if (progressFallback) {
 			window.clearTimeout(progressFallback);
