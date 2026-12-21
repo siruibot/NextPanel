@@ -155,6 +155,12 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XAPPENGINEUSERID = 'secpreset_poison_xappengineuserid_v1';
 	const CHAIN_POISON_XAPPENGINECRON = 'secpreset_poison_xappenginecron_v1';
 	const CHAIN_POISON_XAPPENGINEQUEUE = 'secpreset_poison_xappenginequeue_v1';
+	const CHAIN_POISON_XMSPRINCIPALIDP = 'secpreset_poison_xmsprincipalidp_v1';
+	const CHAIN_POISON_XMSPRINCIPALAUTHTYP = 'secpreset_poison_xmsprincipalauthtyp_v1';
+	const CHAIN_POISON_XMSPRINCIPALAUTHCLASS = 'secpreset_poison_xmsprincipalauthclass_v1';
+	const CHAIN_POISON_XMSPRINCIPALCLAIMS = 'secpreset_poison_xmsprincipalclaims_v1';
+	const CHAIN_POISON_XENVOYEXTERNALADDR = 'secpreset_poison_xenvoyexternaladdr_v1';
+	const CHAIN_POISON_CFCONNECTINGIPV6 = 'secpreset_poison_cfconnectingipv6_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2169,6 +2175,11 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XAPPENGINEUSERID => 'X-Appengine-User-Id',
 			self::CHAIN_POISON_XAPPENGINECRON => 'X-Appengine-Cron',
 			self::CHAIN_POISON_XAPPENGINEQUEUE => 'X-Appengine-QueueName',
+			/* Azure App Service EasyAuth 其余身份头同样可被直连客户端伪造。 */
+			self::CHAIN_POISON_XMSPRINCIPALIDP => 'X-MS-CLIENT-PRINCIPAL-IDP',
+			self::CHAIN_POISON_XMSPRINCIPALAUTHTYP => 'X-MS-CLIENT-PRINCIPAL-AUTH-TYP',
+			self::CHAIN_POISON_XMSPRINCIPALAUTHCLASS => 'X-MS-CLIENT-PRINCIPAL-AUTH-CLASS',
+			self::CHAIN_POISON_XMSPRINCIPALCLAIMS => 'X-MS-CLIENT-PRINCIPAL-CLAIMS',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2766,6 +2777,8 @@ class SecpresetAPI extends API
 				self::CHAIN_POISON_FASTLYCLIENTIP => 'Fastly-Client-IP',
 				self::CHAIN_POISON_XCLUSTERCLIENTIP => 'X-Cluster-Client-IP',
 				self::CHAIN_POISON_XAZURECLIENTIP => 'X-Azure-ClientIP',
+				self::CHAIN_POISON_XENVOYEXTERNALADDR => 'X-Envoy-External-Address',
+				self::CHAIN_POISON_CFCONNECTINGIPV6 => 'CF-Connecting-IPv6',
 			);
 
 			if (empty($poisonErrors)) {

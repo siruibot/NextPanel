@@ -144,7 +144,7 @@ function view_ftp(val)
               <span class="inline-item"><label>FTP主机地址:</label><input name="ftp_host" id='host' value="{{if $setting.ftp_host}}{{$setting.ftp_host|escape}}{{/if}}"></span>
               <span class="inline-item"><label>FTP端口:</label><input name="ftp_port" id='port' value="{{if $setting.ftp_port}}{{$setting.ftp_port}}{{else}}21{{/if}}"></span>
               <span class="inline-item"><label>FTP账号:</label><input name="ftp_user" id='user' value="{{if $setting.ftp_user}}{{$setting.ftp_user|escape}}{{/if}}"></span>
-              <span class="inline-item"><label>FTP密码:</label><input name="ftp_passwd" id='passwd' type="password" value="" placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}"></span>
+              <span class="inline-item"><label>FTP密码:</label><input name="ftp_passwd" id='passwd' type="password" value="" placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" autocomplete="new-password"></span>
               <span class="inline-item"><label>FTP目录:</label><input name="ftp_dir" id='dir' value="{{if $setting.ftp_dir}}{{$setting.ftp_dir|escape}}{{/if}}"></span>
               <button type="button" class="btn btn-sm" data-ep-call="test_ftp"><i data-lucide="activity"></i> 测试连接</button>
             </div>
@@ -187,7 +187,7 @@ function view_ftp(val)
           <div class="form-group">
             <label>加密密码</label>
     <div class="controls">
-    <input name="backup_passwd" type="password" value="" placeholder="{{if $setting.backup_passwd}}已保存（留空表示不修改）{{else}}留空则不加密{{/if}}" >
+    <input name="backup_passwd" type="password" value="" placeholder="{{if $setting.backup_passwd}}已保存（留空表示不修改）{{else}}留空则不加密{{/if}}" autocomplete="new-password">
   </div>
   </div>
         </div>

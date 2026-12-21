@@ -176,7 +176,7 @@ function backup_now_remote()
                 <span class="inline-item"><label>主机:</label><input id="ftp_host_ro" readonly value="{{if $setting.ftp_host}}{{$setting.ftp_host|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>端口:</label><input name="ftp_port" id="ftp_port" size="5" value="{{if $setting.ftp_port}}{{$setting.ftp_port}}{{else}}21{{/if}}"></span>
                 <span class="inline-item"><label>账号:</label><input id="ftp_user_ro" readonly value="{{if $setting.ftp_user}}{{$setting.ftp_user|escape}}{{/if}}"></span>
-                <span class="inline-item"><label>密码:</label><input id="ftp_passwd_ro" readonly type="password" value="" placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}"></span>
+                <span class="inline-item"><label>密码:</label><input id="ftp_passwd_ro" readonly type="password" value="" placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" autocomplete="new-password"></span>
                 <span class="inline-item"><label>目录:</label><input id="ftp_dir_ro" readonly value="{{if $setting.ftp_dir}}{{$setting.ftp_dir|escape}}{{/if}}"></span>
                 <button type="button" class="btn btn-sm" id="test-ftp" data-ep-call="test_remote" data-ep-arg0="ftp"><i data-lucide="activity"></i> 测试连接</button>
               </div>
@@ -190,7 +190,7 @@ function backup_now_remote()
                 <span class="inline-item"><label>主机地址:</label><input name="sftp_host" id="sftp_host" size="20" value="{{if $setting.sftp_host}}{{$setting.sftp_host|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>端口:</label><input name="sftp_port" id="sftp_port" size="5" value="{{if $setting.sftp_port}}{{$setting.sftp_port|escape}}{{else}}22{{/if}}"></span>
                 <span class="inline-item"><label>账号:</label><input name="sftp_user" id="sftp_user" size="12" value="{{if $setting.sftp_user}}{{$setting.sftp_user|escape}}{{/if}}"></span>
-                <span class="inline-item"><label>密码:</label><input name="sftp_passwd" id="sftp_passwd" type="password" size="12" value="" placeholder="{{if $setting.sftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}"></span>
+                <span class="inline-item"><label>密码:</label><input name="sftp_passwd" id="sftp_passwd" type="password" size="12" value="" placeholder="{{if $setting.sftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" autocomplete="new-password"></span>
                 <span class="inline-item"><label>私钥路径:</label><input name="sftp_key" id="sftp_key" size="24" value="{{if $setting.sftp_key}}{{$setting.sftp_key|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>远程目录:</label><input name="sftp_dir" id="sftp_dir" size="14" value="{{if $setting.sftp_dir}}{{$setting.sftp_dir|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>传输超时(秒):</label><input name="sftp_timeout" id="sftp_timeout" size="6" value="{{if $setting.sftp_timeout}}{{$setting.sftp_timeout|escape}}{{else}}3600{{/if}}"></span>
@@ -206,7 +206,7 @@ function backup_now_remote()
               <div class="controls">
                 <span class="inline-item"><label>地址:</label><input name="webdav_url" id="webdav_url" size="40" placeholder="http://host.docker.internal:8081" value="{{if $setting.webdav_url}}{{$setting.webdav_url|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>账号:</label><input name="webdav_user" id="webdav_user" size="12" value="{{if $setting.webdav_user}}{{$setting.webdav_user|escape}}{{/if}}"></span>
-                <span class="inline-item"><label>密码:</label><input name="webdav_passwd" id="webdav_passwd" type="password" size="12" value="" placeholder="{{if $setting.webdav_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}"></span>
+                <span class="inline-item"><label>密码:</label><input name="webdav_passwd" id="webdav_passwd" type="password" size="12" value="" placeholder="{{if $setting.webdav_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" autocomplete="new-password"></span>
                 <span class="inline-item"><label>远程目录:</label><input name="webdav_dir" id="webdav_dir" size="14" value="{{if $setting.webdav_dir}}{{$setting.webdav_dir|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>传输超时(秒):</label><input name="webdav_timeout" id="webdav_timeout" size="6" value="{{if $setting.webdav_timeout}}{{$setting.webdav_timeout|escape}}{{else}}3600{{/if}}"></span>
                 <span class="inline-item"><label for="webdav_insecure">允许自签证书:</label><input type="checkbox" name="webdav_insecure" id="webdav_insecure" value="1" {{if $setting.webdav_insecure==1}}checked{{/if}}></span>
@@ -224,7 +224,7 @@ function backup_now_remote()
                 <span class="inline-item"><label>Region:</label><input name="s3_region" id="s3_region" size="16" value="{{if $setting.s3_region}}{{$setting.s3_region|escape}}{{else}}auto{{/if}}"></span>
                 <span class="inline-item"><label>Bucket:</label><input name="s3_bucket" id="s3_bucket" size="18" value="{{if $setting.s3_bucket}}{{$setting.s3_bucket|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>AccessKey:</label><input name="s3_access_key" id="s3_access_key" size="18" value="" placeholder="{{if $setting.s3_access_key}}已保存（留空表示不修改）{{else}}请输入 AccessKey{{/if}}"></span>
-                <span class="inline-item"><label>SecretKey:</label><input name="s3_secret_key" id="s3_secret_key" type="password" size="18" value="" placeholder="{{if $setting.s3_secret_key}}已保存（留空表示不修改）{{else}}请输入 SecretKey{{/if}}"></span>
+                <span class="inline-item"><label>SecretKey:</label><input name="s3_secret_key" id="s3_secret_key" type="password" size="18" value="" placeholder="{{if $setting.s3_secret_key}}已保存（留空表示不修改）{{else}}请输入 SecretKey{{/if}}" autocomplete="new-password"></span>
                 <span class="inline-item"><label>Key 前缀:</label><input name="s3_dir" id="s3_dir" size="14" value="{{if $setting.s3_dir}}{{$setting.s3_dir|escape}}{{/if}}"></span>
                 <span class="inline-item"><label>传输超时(秒):</label><input name="s3_timeout" id="s3_timeout" size="6" value="{{if $setting.s3_timeout}}{{$setting.s3_timeout|escape}}{{else}}3600{{/if}}"></span>
                 <button type="button" class="btn btn-sm" id="test-s3" data-ep-call="test_remote" data-ep-arg0="s3"><i data-lucide="activity"></i> 测试连接</button>

@@ -701,6 +701,10 @@ class CdnpresetAPI extends API
 			'xappengineuserid' => array('secpreset_cdn_poison_xappengineuserid_v1', 'X-Appengine-User-Id', 'xorig'),
 			'xappenginecron' => array('secpreset_cdn_poison_xappenginecron_v1', 'X-Appengine-Cron', 'xorig'),
 			'xappenginequeue' => array('secpreset_cdn_poison_xappenginequeue_v1', 'X-Appengine-QueueName', 'xorig'),
+			'xmsprincipalidp' => array('secpreset_cdn_poison_xmsprincipalidp_v1', 'X-MS-CLIENT-PRINCIPAL-IDP', 'xorig'),
+			'xmsprincipalauthtyp' => array('secpreset_cdn_poison_xmsprincipalauthtyp_v1', 'X-MS-CLIENT-PRINCIPAL-AUTH-TYP', 'xorig'),
+			'xmsprincipalauthclass' => array('secpreset_cdn_poison_xmsprincipalauthclass_v1', 'X-MS-CLIENT-PRINCIPAL-AUTH-CLASS', 'xorig'),
+			'xmsprincipalclaims' => array('secpreset_cdn_poison_xmsprincipalclaims_v1', 'X-MS-CLIENT-PRINCIPAL-CLAIMS', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1014,6 +1018,8 @@ class CdnpresetAPI extends API
 			'fastlyclientip' => array('secpreset_cdn_poison_fastlyclientip_v1', 'Fastly-Client-IP'),
 			'xclusterclientip' => array('secpreset_cdn_poison_xclusterclientip_v1', 'X-Cluster-Client-IP'),
 			'xazureclientip' => array('secpreset_cdn_poison_xazureclientip_v1', 'X-Azure-ClientIP'),
+			'xenvoyexternaladdr' => array('secpreset_cdn_poison_xenvoyexternaladdr_v1', 'X-Envoy-External-Address'),
+			'cfconnectingipv6' => array('secpreset_cdn_poison_cfconnectingipv6_v1', 'CF-Connecting-IPv6'),
 		);
 
 		foreach ($cdnTrustedIpHeaders as $ruleKey => $def) {

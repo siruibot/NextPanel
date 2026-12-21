@@ -6545,8 +6545,9 @@ grep -Fq 'function delAll($vhost)' "$ROOT/data/kangle/nodewww/webftp/framework/d
   && ok "HTTP 认证 DAO 已实现 delAll，删除站点不再遗留认证行" \
   || bad "httpauth DAO 缺 delAll，daocall 静默返回 false，认证用户永久残留"
 
-grep -Fq '$written !== strlen($str)' "$ROOT/data/kangle/nodewww/webftp/framework/api/httpauth.api.php" \
-  && ok "htpasswd 写入校验字节数，短写不再报成功" \
+grep -Fq '$written !== $len' "$ROOT/data/kangle/nodewww/webftp/framework/api/httpauth.api.php" \
+  && grep -Fq 'while ($written < $len)' "$ROOT/data/kangle/nodewww/webftp/framework/api/httpauth.api.php" \
+  && ok "htpasswd 分块写入并校验字节数，短写不再报成功" \
   || bad ".htpasswd 短写被忽略，部分用户被锁且无告警"
 
 grep -Fq '删除 HTTP 认证用户失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/httpauth.api.php" \
@@ -14214,6 +14215,37 @@ fi
 grep -Fq 'php tests/php/round135_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 135 轮测试已注册到 Makefile" \
   || bad "第 135 轮测试未注册"
+
+# ── 第 136 轮：HTTP 认证文件原子写入、Permissions-Policy、预设新头与密码框 autocomplete ──
+R136_HTTPAUTH="$R134_WEB/framework/api/httpauth.api.php"
+grep -Fq "bin2hex(random_bytes(8))" "$R136_HTTPAUTH" \
+  && grep -Fq "\$old_umask = umask(0077);" "$R136_HTTPAUTH" \
+  && grep -Fq "@fopen(\$tmp, 'xb')" "$R136_HTTPAUTH" \
+  && grep -Fq 'if (is_link($tmp)) {' "$R136_HTTPAUTH" \
+  && grep -Fq 'while ($written < $len) {' "$R136_HTTPAUTH" \
+  && ! grep -Fq "\$tmp = \$filename . '.tmp.' . getmypid();" "$R136_HTTPAUTH" \
+  && ok "httpauth sync 临时文件随机后缀独占创建、写入窗口 0600、拒绝软链并校验完整写入" \
+  || bad "httpauth sync 仍使用可预测临时文件或缺少完整写入校验"
+grep -Fq 'private-state-token-issuance=()' "$R135_RT" \
+  && grep -Fq 'private-state-token-redemption=()' "$R135_RT" \
+  && ok "面板 Permissions-Policy 补齐 private-state-token 指令" \
+  || bad "面板 Permissions-Policy 未补齐 private-state-token 指令"
+R136_PRESET_BAD=0
+for h in X-MS-CLIENT-PRINCIPAL-IDP X-MS-CLIENT-PRINCIPAL-AUTH-TYP X-MS-CLIENT-PRINCIPAL-AUTH-CLASS X-MS-CLIENT-PRINCIPAL-CLAIMS X-Envoy-External-Address CF-Connecting-IPv6; do
+  grep -Fq "'$h'" "$R134_WEB/framework/api/secpreset.api.php" || { bad "安全预设缺少新头: $h"; R136_PRESET_BAD=1; }
+  grep -Fq "'$h'" "$R134_WEB/framework/api/cdnpreset.api.php" || { bad "CDN 预设缺少新头: $h"; R136_PRESET_BAD=1; }
+done
+[ "$R136_PRESET_BAD" -eq 0 ] \
+  && ok "Web/CDN 预设镜像新增 Azure EasyAuth 身份头与 Envoy/Cloudflare IPv6 来源头校验" \
+  || true
+grep -Fq 'autocomplete="new-password"' "$R134_WEB/admin/view/default/backup/index.html" \
+  && grep -Fq 'autocomplete="new-password"' "$R134_WEB/admin/view/default/host/index.html" \
+  && grep -Fq 'autocomplete="off"' "$R134_WEB/vhost/view/default/shell/index.html" \
+  && ok "备份/主机/数据库页密码输入框补充 autocomplete 声明" \
+  || bad "密码输入框仍缺少 autocomplete 声明"
+grep -Fq 'php tests/php/round136_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 136 轮测试已注册到 Makefile" \
+  || bad "第 136 轮测试未注册"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

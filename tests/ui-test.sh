@@ -2398,6 +2398,27 @@ for f in admin/view/default/common/head.html vhost/view/default/common/head.html
     || bad "$f 首屏主题脚本未捕获 localStorage 异常"
 done
 
+# ═══════════════════════════════════════════════════════════════════
+# 15) 第 136 轮：全部密码输入框声明 autocomplete（防误填充/凭据串用）
+# ═══════════════════════════════════════════════════════════════════
+if WEB="$WEB" python3 - <<'PY'
+import os, re, pathlib
+web = pathlib.Path(os.environ['WEB'])
+bad = []
+for root in ('admin/view', 'vhost/view'):
+    for p in (web / root).rglob('*.html'):
+        t = p.read_text(errors='replace')
+        for m in re.finditer(r'<input\b[^>]*\btype=["\']password["\'][^>]*>', t, re.I):
+            if 'autocomplete=' not in m.group(0).lower():
+                bad.append(str(p.relative_to(web)) + ':' + m.group(0)[:80])
+raise SystemExit(1 if bad else 0)
+PY
+then
+  ok "全部密码输入框均声明 autocomplete（防误自动填充与凭据串用）"
+else
+  bad "存在未声明 autocomplete 的密码输入框"
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

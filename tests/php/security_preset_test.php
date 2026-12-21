@@ -3054,5 +3054,41 @@ preset_check('新增 X-Azure-ClientIP 来源 IP 头合法性校验（Web）',
 	&& strpos($chains[$cname]['models']['acl_header#allow']['val'], '^') === 0
 	&& strpos($chains[$cname]['models']['acl_header#allow']['val'], '[[:space:]]*') !== false);
 
+$round136Poison = array(
+	'secpreset_poison_xmsprincipalidp_v1' => 'X-MS-CLIENT-PRINCIPAL-IDP',
+	'secpreset_poison_xmsprincipalauthtyp_v1' => 'X-MS-CLIENT-PRINCIPAL-AUTH-TYP',
+	'secpreset_poison_xmsprincipalauthclass_v1' => 'X-MS-CLIENT-PRINCIPAL-AUTH-CLASS',
+	'secpreset_poison_xmsprincipalclaims_v1' => 'X-MS-CLIENT-PRINCIPAL-CLAIMS',
+);
+$round136PoisonOk = true;
+foreach ($round136Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round136PoisonOk = false;
+	}
+}
+preset_check('新增 Azure EasyAuth 其余身份头拦截链（Web 请求侧）', $round136PoisonOk);
+
+$round136Ip = array(
+	'secpreset_poison_xenvoyexternaladdr_v1' => 'X-Envoy-External-Address',
+	'secpreset_poison_cfconnectingipv6_v1' => 'CF-Connecting-IPv6',
+);
+$round136IpOk = true;
+foreach ($round136Ip as $cname => $hname) {
+	if (!isset($chains[$cname])
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header#present'], $chains[$cname]['models']['acl_header#allow'])
+		|| $chains[$cname]['models']['acl_header#present']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header#allow']['header'] !== $hname
+		|| intval($chains[$cname]['models']['acl_header#allow']['revers']) !== 1
+		|| strpos($chains[$cname]['models']['acl_header#allow']['val'], '^') !== 0) {
+		$round136IpOk = false;
+	}
+}
+preset_check('新增 Envoy/Cloudflare IPv6 来源 IP 头合法性校验（Web）', $round136IpOk);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

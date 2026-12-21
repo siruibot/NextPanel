@@ -2352,5 +2352,40 @@ ext_check('安全页文案同步 IIS ARR/Cloudflare Access/GAE 与 X-Azure-Clien
 	&& strpos($tpl, 'X-Appengine-User-Email/X-Appengine-User-Id/X-Appengine-Cron/X-Appengine-QueueName') !== false
 	&& strpos($tpl, 'X-Cluster-Client-IP/X-Azure-ClientIP') !== false);
 
+$round136CdnPoison = array(
+	'secpreset_cdn_poison_xmsprincipalidp_v1' => 'X-MS-CLIENT-PRINCIPAL-IDP',
+	'secpreset_cdn_poison_xmsprincipalauthtyp_v1' => 'X-MS-CLIENT-PRINCIPAL-AUTH-TYP',
+	'secpreset_cdn_poison_xmsprincipalauthclass_v1' => 'X-MS-CLIENT-PRINCIPAL-AUTH-CLASS',
+	'secpreset_cdn_poison_xmsprincipalclaims_v1' => 'X-MS-CLIENT-PRINCIPAL-CLAIMS',
+);
+$round136CdnPoisonOk = true;
+foreach ($round136CdnPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname) {
+		$round136CdnPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增 Azure EasyAuth 其余身份头拦截链', $round136CdnPoisonOk);
+
+$round136CdnIp = array(
+	'secpreset_cdn_poison_xenvoyexternaladdr_v1' => 'X-Envoy-External-Address',
+	'secpreset_cdn_poison_cfconnectingipv6_v1' => 'CF-Connecting-IPv6',
+);
+$round136CdnIpOk = true;
+foreach ($round136CdnIp as $cname => $hname) {
+	if (!isset($edgeChains[$cname])
+		|| !isset($edgeChains[$cname]['models']['acl_header#present'], $edgeChains[$cname]['models']['acl_header#allow'])
+		|| $edgeChains[$cname]['models']['acl_header#allow']['header'] !== $hname
+		|| strpos($edgeChains[$cname]['models']['acl_header#allow']['val'], '^') !== 0) {
+		$round136CdnIpOk = false;
+	}
+}
+ext_check('CDN 边缘校验 Envoy/Cloudflare IPv6 来源 IP 头', $round136CdnIpOk);
+ext_check('安全页文案同步 Azure EasyAuth 与 Envoy/CF IPv6 来源头',
+	strpos($tpl, 'X-MS-CLIENT-PRINCIPAL-IDP/X-MS-CLIENT-PRINCIPAL-AUTH-TYP/X-MS-CLIENT-PRINCIPAL-AUTH-CLASS/X-MS-CLIENT-PRINCIPAL-CLAIMS') !== false
+	&& strpos($tpl, 'X-Azure-ClientIP/X-Envoy-External-Address/CF-Connecting-IPv6') !== false);
+
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

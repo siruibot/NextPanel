@@ -122,21 +122,54 @@ class HttpauthAPI extends API
 		}
 
 		/* 临时文件 + rename：直接 fopen('wb') 会先截断旧文件，写入中途失败
-		 * （磁盘满 / 进程被杀）会让该站点全部认证用户被锁在门外。 */
-		$tmp = $filename . '.tmp.' . getmypid();
-		$fp = @fopen($tmp, 'wb');
+		 * （磁盘满 / 进程被杀）会让该站点全部认证用户被锁在门外。
+		 * 临时文件使用随机后缀并以 'xb' 独占创建，且创建前把 umask 收紧为 0077，
+		 * 避免口令内容在写入窗口内以默认 0644 落到可预测路径或被预置软链劫持。 */
+		try {
+			$suffix = function_exists('random_bytes')
+				? bin2hex(random_bytes(8))
+				: str_replace('.', '', uniqid('', true));
+		}
+		catch (Throwable $e) {
+			$suffix = str_replace('.', '', uniqid('', true));
+		}
+
+		$tmp = $filename . '.tmp.' . getmypid() . '.' . $suffix;
+
+		if (is_link($tmp)) {
+			$GLOBALS['last_error'] = '无法写入 ' . $filename;
+			return false;
+		}
+
+		$old_umask = umask(0077);
+		$fp = @fopen($tmp, 'xb');
+		umask($old_umask);
 
 		if ($fp === false) {
 			$GLOBALS['last_error'] = '无法写入 ' . $filename;
 			return false;
 		}
 
-		$written = @fwrite($fp, $str);
+		$len = strlen($str);
+		$written = 0;
+		$ok = true;
+
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($str, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$written += $n;
+		}
+
 		$flushed = @fflush($fp);
 		$closed = @fclose($fp);
 
 		// 磁盘满时 fwrite 会短写但不会返回 false；必须校验完整写入。
-		if ($written !== strlen($str) || !$flushed || !$closed) {
+		if (!$ok || $written !== $len || !$flushed || !$closed) {
 			@unlink($tmp);
 			$GLOBALS['last_error'] = '写入 ' . $filename . ' 不完整';
 			return false;

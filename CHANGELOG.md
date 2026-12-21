@@ -186,6 +186,31 @@
 
 ### Changed
 
+- HTTP 认证文件写入权限与原子性加固、面板 Permissions-Policy 补齐、Azure EasyAuth/Envoy/Cloudflare IPv6 头防护与密码输入框 autocomplete 收口：
+  - 安全/可靠性：[httpauth.api.php](data/kangle/nodewww/webftp/framework/api/httpauth.api.php)
+    `sync()` 写 `.htpasswd` 的临时文件由可预测 `vhost.txt.tmp.<pid>` 改为随机后缀 +
+    `fopen(..., 'xb')` 独占创建，创建前 `umask(0077)` 让含口令内容的临时文件自始为 0600，
+    写入前拒绝预置软链，`fwrite` 改为分块循环并校验完整写入/刷新/关闭后才 `chmod 0644`
+    并 rename，避免写入失败留下半截认证文件或口令暴露窗口。
+  - 面板安全头：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) 的
+    `Permissions-Policy` 补齐 `private-state-token-issuance=()` 与
+    `private-state-token-redemption=()`，与安全预设反 CC 响应头保持同口径。
+  - 抗污染/抗劫持：Web/CDN 预设新增 4 类 Azure App Service EasyAuth 身份头拒绝
+    （`X-MS-CLIENT-PRINCIPAL-IDP`、`X-MS-CLIENT-PRINCIPAL-AUTH-TYP`、
+    `X-MS-CLIENT-PRINCIPAL-AUTH-CLASS`、`X-MS-CLIENT-PRINCIPAL-CLAIMS`），并新增
+    `X-Envoy-External-Address`、`CF-Connecting-IPv6` 来源 IP 头合法性与逗号列表校验；
+    安全页文案同步。
+  - UI：备份/远程备份/主机安全/套餐/数据库页密码输入框统一补充 `autocomplete`
+    （凭据类 `new-password`、数据库连接表单 `off`），减少浏览器误自动填充与凭据串用。
+  - 测试：新增 [round136_audit_hardening_test.php](tests/php/round136_audit_hardening_test.php)
+    （9 PASS，含 `.htpasswd` 落盘权限/内容/无残留行为验证）；
+    [security_preset_test.php](tests/php/security_preset_test.php) 302 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 217 PASS；
+    [ui-test.sh](tests/ui-test.sh) 522 PASS、[kangle-test.sh](tests/kangle-test.sh) 1778 PASS。
+  - 回归：`make php-test` 132 个单测文件全部通过、`kangle-test.sh` 1778 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 522 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - SSRF 特殊用途网段与 Host/商店主机校验加固、webapp 安装会话锁优化与 UI 主题脚本容错：
   - 安全/抗投毒：[urlguard.php](data/kangle/nodewww/webftp/framework/lib/urlguard.php)
     补齐 IETF 特殊用途 IPv4/IPv6 网段拒绝（组播 `224/4` 与 `ff00::/8`、基准测试
