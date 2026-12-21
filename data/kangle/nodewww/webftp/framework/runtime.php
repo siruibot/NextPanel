@@ -1143,13 +1143,22 @@ function ep_page_title($c, $a = '')
  */
 function ep_php_cli_binary()
 {
+	/* 低负载：同一请求内 cron / cert / backup 多处重复探测 PHP CLI，结果按请求缓存。 */
+	static $bin = null;
+
+	if ($bin !== null) {
+		return $bin;
+	}
+
 	foreach (array('/usr/bin/php74', '/usr/bin/php') as $candidate) {
 		if (is_file($candidate) && is_executable($candidate)) {
-			return $candidate;
+			$bin = $candidate;
+			return $bin;
 		}
 	}
 
-	return 'php';
+	$bin = 'php';
+	return $bin;
 }
 
 /**
@@ -1159,9 +1168,16 @@ function ep_php_cli_binary()
  */
 function ep_php_cli_ini()
 {
-	$ini = '/vhs/kangle/ext/tpl_php74/php-templete.ini';
+	static $ini = null;
 
-	return is_file($ini) ? $ini : '';
+	if ($ini !== null) {
+		return $ini;
+	}
+
+	$path = '/vhs/kangle/ext/tpl_php74/php-templete.ini';
+	$ini = is_file($path) ? $path : '';
+
+	return $ini;
 }
 
 function isEnt()
@@ -1528,6 +1544,16 @@ function registerRole($role, $user)
 	 * 会话未激活时跳过，由 session.use_strict_mode=1 兜底。 */
 	if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
 		@session_regenerate_id(true);
+	}
+
+	/* 权限提升（登录 / SSO / 模拟登录）同步轮换 CSRF token：预认证阶段下发的
+	 * token 在角色写入后立即失效，防止 token 固定/预取后被复用。 */
+	if (defined('CSRF_SESSION_KEY')) {
+		unset($_SESSION[CSRF_SESSION_KEY]);
+
+		if (function_exists('csrf_token')) {
+			csrf_token();
+		}
 	}
 
 	$_SESSION['janbao_role_ip'][$role] = isset($_SERVER['REMOTE_ADDR']) && is_scalar($_SERVER['REMOTE_ADDR']) ? strval($_SERVER['REMOTE_ADDR']) : '';

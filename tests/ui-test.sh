@@ -2277,6 +2277,12 @@ has vhost/view/default/webftp/ls.html 'DOMContentLoaded' \
 grep -Fq "indexOf('lucide-' + name) >= 0" "$WEB/style/lucide-subset.js" \
   && ok "已渲染的同名图标跳过重建（动态刷新不抖动）" \
   || bad "lucide 子集仍会在每次 createIcons 重建全部 SVG"
+grep -Fq 'lucide.createIcons(btn ? { root: btn } : undefined);' "$WEB/admin/view/default/common/head.html" \
+  && grep -Fq 'lucide.createIcons(btn ? { root: btn } : undefined);' "$WEB/vhost/view/default/common/head.html" \
+  && grep -Fq 'this._returnFocus = opener;' "$WEB/style/dialog.js" \
+  && grep -Fq 'returnFocus.focus({ preventScroll: true });' "$WEB/style/dialog.js" \
+  && ok "主题切换仅重绘按钮图标，弹层关闭后归还打开前焦点" \
+  || bad "主题切换仍全页扫描或弹层关闭丢失焦点"
 grep -Fq "setAttribute('scope', 'col')" "$WEB/style/public.js" \
   && grep -Fq "setAttribute('scope', 'row')" "$WEB/style/public.js" \
   && ok "表格表头自动补充 scope 语义" || bad "表格表头缺少 scope 语义"

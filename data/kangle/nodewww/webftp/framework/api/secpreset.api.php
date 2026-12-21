@@ -167,6 +167,15 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XCREDENTIALUSERNAME = 'secpreset_poison_xcredentialusername_v1';
 	const CHAIN_POISON_XCREDENTIALIDENTIFIER = 'secpreset_poison_xcredentialidentifier_v1';
 	const CHAIN_POISON_XANONYMOUSCONSUMER = 'secpreset_poison_xanonymousconsumer_v1';
+	const CHAIN_POISON_XMSTOKENAADACCESS = 'secpreset_poison_xmstokenaadaccess_v1';
+	const CHAIN_POISON_XMSTOKENAADID = 'secpreset_poison_xmstokenaadid_v1';
+	const CHAIN_POISON_XMSTOKENAADREFRESH = 'secpreset_poison_xmstokenaadrefresh_v1';
+	const CHAIN_POISON_XMSTOKENAADEXPIRES = 'secpreset_poison_xmstokenaadexpires_v1';
+	const CHAIN_POISON_XVOUCHUSER = 'secpreset_poison_xvouchuser_v1';
+	const CHAIN_POISON_XVOUCHEMAIL = 'secpreset_poison_xvouchemail_v1';
+	const CHAIN_POISON_XVOUCHGROUPS = 'secpreset_poison_xvouchgroups_v1';
+	const CHAIN_POISON_XVOUCHACCESS = 'secpreset_poison_xvouchaccess_v1';
+	const CHAIN_POISON_XVOUCHID = 'secpreset_poison_xvouchid_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2194,6 +2203,20 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XCREDENTIALUSERNAME => 'X-Credential-Username',
 			self::CHAIN_POISON_XCREDENTIALIDENTIFIER => 'X-Credential-Identifier',
 			self::CHAIN_POISON_XANONYMOUSCONSUMER => 'X-Anonymous-Consumer',
+			/* Azure App Service EasyAuth 令牌存储头：平台会把第三方身份提供方
+			 * 的 access/id/refresh token 通过请求头交给应用，直连客户端可任意
+			 * 伪造，后端若据此调用上游 API 或校验身份即可越权，统一拒绝。 */
+			self::CHAIN_POISON_XMSTOKENAADACCESS => 'X-MS-TOKEN-AAD-ACCESS-TOKEN',
+			self::CHAIN_POISON_XMSTOKENAADID => 'X-MS-TOKEN-AAD-ID-TOKEN',
+			self::CHAIN_POISON_XMSTOKENAADREFRESH => 'X-MS-TOKEN-AAD-REFRESH-TOKEN',
+			self::CHAIN_POISON_XMSTOKENAADEXPIRES => 'X-MS-TOKEN-AAD-EXPIRES-ON',
+			/* Vouch Proxy（oauth2 反向代理）身份头：应用信任 X-Vouch-User /
+			 * X-Vouch-IdP-Email / groups 时直连伪造即可冒充已登录用户。 */
+			self::CHAIN_POISON_XVOUCHUSER => 'X-Vouch-User',
+			self::CHAIN_POISON_XVOUCHEMAIL => 'X-Vouch-IdP-Email',
+			self::CHAIN_POISON_XVOUCHGROUPS => 'X-Vouch-IdP-Groups',
+			self::CHAIN_POISON_XVOUCHACCESS => 'X-Vouch-IdP-AccessToken',
+			self::CHAIN_POISON_XVOUCHID => 'X-Vouch-IdP-IdToken',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {

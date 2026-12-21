@@ -186,6 +186,35 @@
 
 ### Changed
 
+- 权限提升轮换 CSRF 令牌、php.ini/DNS 主密钥写入加固、Azure/Vouch 身份头防护与主题/弹层渲染优化：
+  - 安全：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) `registerRole()` 在轮换会话 ID
+    后同步作废旧 CSRF token 并生成新 token，登录 / SSO / 模拟登录等权限提升后预认证 token 立即失效，
+    防止 token 固定或预取复用。
+  - 安全/可靠性：[phpini.lib.php](data/kangle/nodewww/webftp/framework/lib/phpini.lib.php) `np_ini_write()`
+    与 [dnsapi.api.php](data/kangle/nodewww/webftp/framework/api/dnsapi.api.php) `credKey()` 补齐写入加固：
+    临时文件拒绝预置软链、`umask(0077)` 下 `fopen(..., 'xb')` 独占创建、分块循环写满并校验
+    `fflush`/`fclose` 后才 `chmod` 并 rename；DNS 凭据主密钥读取前同样拒绝目标软链。
+  - 高并发/低负载：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) `ep_php_cli_binary()` /
+    `ep_php_cli_ini()` 按请求静态缓存 CLI 路径探测结果，减少 cron / 证书 / 备份请求内重复 `is_file`/`is_executable`。
+  - 抗污染/抗投毒：Web/CDN 预设新增 9 类身份头硬拒绝——Azure App Service EasyAuth 令牌存储头
+    `X-MS-TOKEN-AAD-ACCESS-TOKEN`、`X-MS-TOKEN-AAD-ID-TOKEN`、`X-MS-TOKEN-AAD-REFRESH-TOKEN`、
+    `X-MS-TOKEN-AAD-EXPIRES-ON`，以及 Vouch Proxy 身份头 `X-Vouch-User`、`X-Vouch-IdP-Email`、
+    `X-Vouch-IdP-Groups`、`X-Vouch-IdP-AccessToken`、`X-Vouch-IdP-IdToken`；CDN 侧统一聚合到 `xorig`
+    特性并随旧规则再次应用自动补齐；[add.html](data/kangle/nodewww/webftp/admin/view/default/security/add.html)
+    三处文案同步。
+  - UI/渲染：[admin head.html](data/kangle/nodewww/webftp/admin/view/default/common/head.html) 与
+    [vhost head.html](data/kangle/nodewww/webftp/vhost/view/default/common/head.html) 主题切换只重绘按钮自身
+    图标（`lucide.createIcons({ root: btn })`），避免长页面切主题时全页扫描 SVG；[dialog.js](data/kangle/nodewww/webftp/style/dialog.js)
+    记录打开前焦点并在关闭后按条件归还，改善键盘与读屏操作流畅性；修复
+    [webapp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php) 中文注释双重编码乱码。
+  - 测试：新增 [round138_audit_hardening_test.php](tests/php/round138_audit_hardening_test.php)（11 PASS，含
+    registerRole 真实 token 轮换与 `np_ini_write` 落盘行为）；[security_preset_test.php](tests/php/security_preset_test.php)
+    304 PASS、[security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 221 PASS；
+    [ui-test.sh](tests/ui-test.sh) 523 PASS、[kangle-test.sh](tests/kangle-test.sh) 1794 PASS。
+  - 回归：`make php-test` 134 个单测文件全部通过、`kangle-test.sh` 1794 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 523 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 配置/凭据临时文件写入窗口收紧、验证码失败纳入登录节流、SSO 片段跳转修复与 Kong 网关身份头防护：
   - 安全/可靠性：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) `ep_write_file_atomic()` 与
     [utils.api.php](data/kangle/nodewww/webftp/framework/api/utils.api.php) `writeConfig()`（node/setting/product

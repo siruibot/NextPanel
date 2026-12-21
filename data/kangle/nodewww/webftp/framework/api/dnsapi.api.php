@@ -332,6 +332,12 @@ class DnsapiApi extends API
 		}
 		$k = false;
 		$f = rtrim($GLOBALS['safe_dir'], '/') . '/dns_cred.key';
+
+		/* 密钥文件被替换成软链时拒绝读取/创建，避免主密钥指向攻击者可控文件。 */
+		if (@is_link($f)) {
+			return $k;
+		}
+
 		if (!is_file($f)) {
 			if (!function_exists('random_bytes')) {
 				return $k;
@@ -346,12 +352,24 @@ class DnsapiApi extends API
 			$fh = @fopen($f, 'x');
 
 			if ($fh !== false) {
-				$written = @fwrite($fh, $secret);
+				$written = 0;
+				$slen = strlen($secret);
+
+				while ($written < $slen) {
+					$n = @fwrite($fh, substr($secret, $written, 8192));
+
+					if ($n === false || $n === 0) {
+						break;
+					}
+
+					$written += $n;
+				}
+
 				@fflush($fh);
-				@fclose($fh);
+				$closed = @fclose($fh);
 				@umask($old_umask);
 
-				if ($written === false || $written !== strlen($secret)) {
+				if ($written !== $slen || !$closed) {
 					@unlink($f);
 					return $k;
 				}

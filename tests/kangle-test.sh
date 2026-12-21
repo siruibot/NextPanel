@@ -14302,6 +14302,48 @@ grep -Fq 'php tests/php/round137_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 137 轮测试已注册到 Makefile" \
   || bad "第 137 轮测试未注册"
 
+# ── 第 138 轮：CSRF 令牌轮换、php.ini/DNS 密钥写入加固、Azure/Vouch 身份头与主题/弹层渲染优化 ──
+R138_RT="$ROOT/data/kangle/nodewww/webftp/framework/runtime.php"
+R138_INI="$ROOT/data/kangle/nodewww/webftp/framework/lib/phpini.lib.php"
+R138_DNS="$ROOT/data/kangle/nodewww/webftp/framework/api/dnsapi.api.php"
+grep -Fq "unset(\$_SESSION[CSRF_SESSION_KEY]);" "$R138_RT" \
+  && grep -Fq "csrf_token();" "$R138_RT" \
+  && grep -Fq 'static $bin = null;' "$R138_RT" \
+  && grep -Fq 'static $ini = null;' "$R138_RT" \
+  && ok "registerRole 权限提升轮换 CSRF 令牌，PHP CLI 路径按请求缓存" \
+  || bad "registerRole 未轮换 CSRF token 或 PHP CLI 路径未缓存"
+grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R138_INI" \
+  && grep -Fq 'while ($written < $len) {' "$R138_INI" \
+  && grep -Fq 'if (@is_link($tmp)) {' "$R138_INI" \
+  && ok "np_ini_write 临时文件拒绝软链、umask 收紧并分块校验写入" \
+  || bad "np_ini_write 仍存在软链/短写风险"
+grep -Fq 'if (@is_link($f)) {' "$R138_DNS" \
+  && grep -Fq 'while ($written < $slen) {' "$R138_DNS" \
+  && grep -Fq 'old_umask = @umask(0177)' "$R138_DNS" \
+  && ok "DNS 凭据主密钥拒绝软链并分块校验写入，保持独占创建与 umask 隔离" \
+  || bad "DNS 凭据主密钥仍可能跟随软链或短写"
+R138_PRESET_BAD=0
+for h in X-MS-TOKEN-AAD-ACCESS-TOKEN X-MS-TOKEN-AAD-ID-TOKEN X-MS-TOKEN-AAD-REFRESH-TOKEN X-MS-TOKEN-AAD-EXPIRES-ON X-Vouch-User X-Vouch-IdP-Email X-Vouch-IdP-Groups X-Vouch-IdP-AccessToken X-Vouch-IdP-IdToken; do
+  grep -Fq "'$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php" || { bad "安全预设缺少新头: $h"; R138_PRESET_BAD=1; }
+  grep -Fq "'$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php" || { bad "CDN 预设缺少新头: $h"; R138_PRESET_BAD=1; }
+done
+[ "$R138_PRESET_BAD" -eq 0 ] \
+  && ok "Web/CDN 预设镜像新增 Azure EasyAuth 令牌存储头与 Vouch Proxy 身份头拦截" \
+  || true
+grep -Fq 'X-MS-TOKEN-AAD-ACCESS-TOKEN/X-MS-TOKEN-AAD-ID-TOKEN' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html" \
+  && grep -Fq 'X-Vouch-IdP-AccessToken/X-Vouch-IdP-IdToken' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html" \
+  && ok "安全页文案同步 Azure 令牌存储头与 Vouch Proxy 身份头" \
+  || bad "安全页文案缺少 Azure 令牌/Vouch 身份头说明"
+grep -Fq 'lucide.createIcons(btn ? { root: btn } : undefined);' "$ROOT/data/kangle/nodewww/webftp/admin/view/default/common/head.html" \
+  && grep -Fq 'lucide.createIcons(btn ? { root: btn } : undefined);' "$ROOT/data/kangle/nodewww/webftp/vhost/view/default/common/head.html" \
+  && grep -Fq 'this._returnFocus = opener;' "$ROOT/data/kangle/nodewww/webftp/style/dialog.js" \
+  && grep -Fq 'returnFocus.focus({ preventScroll: true });' "$ROOT/data/kangle/nodewww/webftp/style/dialog.js" \
+  && ok "主题切换仅重绘按钮图标（低负载渲染），弹层关闭归还打开前焦点" \
+  || bad "主题渲染优化或弹层焦点归还未接线"
+grep -Fq 'php tests/php/round138_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 138 轮测试已注册到 Makefile" \
+  || bad "第 138 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

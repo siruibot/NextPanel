@@ -43,6 +43,7 @@
 		this.el.className = 'epdlg';
 		this.anchor = null;
 		this.anchorHandler = null;
+		this._returnFocus = null;
 		this.el.innerHTML =
 			'<div class="epdlg-bar">' +
 				'<span class="epdlg-icon" hidden></span>' +
@@ -274,6 +275,13 @@
 		}
 
 		if (!this.el.open) {
+			/* 记录打开前的焦点元素，关闭/销毁后归还，键盘与读屏用户不丢操作位置。 */
+			var opener = doc.activeElement;
+
+			if (opener && opener !== doc.body && opener !== doc.documentElement && opener !== this.el) {
+				this._returnFocus = opener;
+			}
+
 			if (this.modal && typeof this.el.showModal === 'function') {
 				this.el.showModal();
 			} else {
@@ -321,6 +329,11 @@
 	};
 
 	Dialog.prototype.destroy = function () {
+		var returnFocus = this._returnFocus;
+		var active = doc.activeElement;
+		var canRestore = !active || active === doc.body || active === doc.documentElement || this.el.contains(active);
+		this._returnFocus = null;
+
 		if (this.anchorHandler) {
 			window.removeEventListener('resize', this.anchorHandler);
 			window.removeEventListener('scroll', this.anchorHandler, true);
@@ -336,6 +349,18 @@
 		}
 		if (dialogs[this.id] === this) {
 			delete dialogs[this.id];
+		}
+		if (canRestore && returnFocus && typeof returnFocus.focus === 'function'
+			&& doc.documentElement.contains(returnFocus)) {
+			try {
+				returnFocus.focus({ preventScroll: true });
+			} catch (e) {
+				try {
+					returnFocus.focus();
+				} catch (e2) {
+					/* 不可聚焦元素：保持当前焦点 */
+				}
+			}
 		}
 	};
 

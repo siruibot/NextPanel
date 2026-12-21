@@ -142,14 +142,44 @@ if (!function_exists('np_ini_write')) {
 		$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 999999);
 		$tmp = $file.'.tmp.'.getmypid().'.'.$rand;
 
-		if (@file_put_contents($tmp, $content, LOCK_EX) !== strlen($content)) {
+		/* 临时文件同样拒绝预置软链；创建时 umask(0077) 收紧到 0600，写满后再设 0644。 */
+		if (@is_link($tmp)) {
+			return false;
+		}
+
+		$old_umask = umask(0077);
+		$fp = @fopen($tmp, 'xb');
+		umask($old_umask);
+
+		if (!$fp) {
+			return false;
+		}
+
+		$written = 0;
+		$len = strlen($content);
+		$ok = true;
+
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($content, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$written += $n;
+		}
+
+		if ($ok && !@fflush($fp)) {
+			$ok = false;
+		}
+
+		if (!@fclose($fp)) {
 			@unlink($tmp);
 			return false;
 		}
 
-		@chmod($tmp, 0644);
-
-		if (!@rename($tmp, $file)) {
+		if (!$ok || !@chmod($tmp, 0644) || !@rename($tmp, $file)) {
 			@unlink($tmp);
 			return false;
 		}

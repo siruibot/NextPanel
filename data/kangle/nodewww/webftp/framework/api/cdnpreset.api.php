@@ -130,6 +130,15 @@ class CdnpresetAPI extends API
 	const CHAIN_POISON_XCREDENTIALUSERNAME = 'secpreset_cdn_poison_xcredentialusername_v1';
 	const CHAIN_POISON_XCREDENTIALIDENTIFIER = 'secpreset_cdn_poison_xcredentialidentifier_v1';
 	const CHAIN_POISON_XANONYMOUSCONSUMER = 'secpreset_cdn_poison_xanonymousconsumer_v1';
+	const CHAIN_POISON_XMSTOKENAADACCESS = 'secpreset_cdn_poison_xmstokenaadaccess_v1';
+	const CHAIN_POISON_XMSTOKENAADID = 'secpreset_cdn_poison_xmstokenaadid_v1';
+	const CHAIN_POISON_XMSTOKENAADREFRESH = 'secpreset_cdn_poison_xmstokenaadrefresh_v1';
+	const CHAIN_POISON_XMSTOKENAADEXPIRES = 'secpreset_cdn_poison_xmstokenaadexpires_v1';
+	const CHAIN_POISON_XVOUCHUSER = 'secpreset_cdn_poison_xvouchuser_v1';
+	const CHAIN_POISON_XVOUCHEMAIL = 'secpreset_cdn_poison_xvouchemail_v1';
+	const CHAIN_POISON_XVOUCHGROUPS = 'secpreset_cdn_poison_xvouchgroups_v1';
+	const CHAIN_POISON_XVOUCHACCESS = 'secpreset_cdn_poison_xvouchaccess_v1';
+	const CHAIN_POISON_XVOUCHID = 'secpreset_cdn_poison_xvouchid_v1';
 
 	public function rulesFingerprint()
 	{
@@ -717,6 +726,15 @@ class CdnpresetAPI extends API
 			'xcredentialusername' => array('secpreset_cdn_poison_xcredentialusername_v1', 'X-Credential-Username', 'xorig'),
 			'xcredentialidentifier' => array('secpreset_cdn_poison_xcredentialidentifier_v1', 'X-Credential-Identifier', 'xorig'),
 			'xanonymousconsumer' => array('secpreset_cdn_poison_xanonymousconsumer_v1', 'X-Anonymous-Consumer', 'xorig'),
+			'xmstokenaadaccess' => array('secpreset_cdn_poison_xmstokenaadaccess_v1', 'X-MS-TOKEN-AAD-ACCESS-TOKEN', 'xorig'),
+			'xmstokenaadid' => array('secpreset_cdn_poison_xmstokenaadid_v1', 'X-MS-TOKEN-AAD-ID-TOKEN', 'xorig'),
+			'xmstokenaadrefresh' => array('secpreset_cdn_poison_xmstokenaadrefresh_v1', 'X-MS-TOKEN-AAD-REFRESH-TOKEN', 'xorig'),
+			'xmstokenaadexpires' => array('secpreset_cdn_poison_xmstokenaadexpires_v1', 'X-MS-TOKEN-AAD-EXPIRES-ON', 'xorig'),
+			'xvouchuser' => array('secpreset_cdn_poison_xvouchuser_v1', 'X-Vouch-User', 'xorig'),
+			'xvouchemail' => array('secpreset_cdn_poison_xvouchemail_v1', 'X-Vouch-IdP-Email', 'xorig'),
+			'xvouchgroups' => array('secpreset_cdn_poison_xvouchgroups_v1', 'X-Vouch-IdP-Groups', 'xorig'),
+			'xvouchaccess' => array('secpreset_cdn_poison_xvouchaccess_v1', 'X-Vouch-IdP-AccessToken', 'xorig'),
+			'xvouchid' => array('secpreset_cdn_poison_xvouchid_v1', 'X-Vouch-IdP-IdToken', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

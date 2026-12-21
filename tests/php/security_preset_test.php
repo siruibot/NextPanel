@@ -3110,5 +3110,28 @@ foreach ($round137Poison as $cname => $hname) {
 }
 preset_check('新增 Kong 网关消费者身份头拦截链（Web 请求侧）', $round137PoisonOk);
 
+$round138Poison = array(
+	'secpreset_poison_xmstokenaadaccess_v1' => 'X-MS-TOKEN-AAD-ACCESS-TOKEN',
+	'secpreset_poison_xmstokenaadid_v1' => 'X-MS-TOKEN-AAD-ID-TOKEN',
+	'secpreset_poison_xmstokenaadrefresh_v1' => 'X-MS-TOKEN-AAD-REFRESH-TOKEN',
+	'secpreset_poison_xmstokenaadexpires_v1' => 'X-MS-TOKEN-AAD-EXPIRES-ON',
+	'secpreset_poison_xvouchuser_v1' => 'X-Vouch-User',
+	'secpreset_poison_xvouchemail_v1' => 'X-Vouch-IdP-Email',
+	'secpreset_poison_xvouchgroups_v1' => 'X-Vouch-IdP-Groups',
+	'secpreset_poison_xvouchaccess_v1' => 'X-Vouch-IdP-AccessToken',
+	'secpreset_poison_xvouchid_v1' => 'X-Vouch-IdP-IdToken',
+);
+$round138PoisonOk = true;
+foreach ($round138Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round138PoisonOk = false;
+	}
+}
+preset_check('新增 Azure EasyAuth 令牌存储头与 Vouch Proxy 身份头拦截链（Web 请求侧）', $round138PoisonOk);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

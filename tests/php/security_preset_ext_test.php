@@ -2409,5 +2409,31 @@ ext_check('安全页文案同步 Kong 网关消费者身份头',
 	strpos($tpl, 'X-Consumer-Username/X-Consumer-ID/X-Consumer-Custom-ID') !== false
 	&& strpos($tpl, 'X-Credential-Username/X-Credential-Identifier/X-Anonymous-Consumer') !== false);
 
+$round138CdnPoison = array(
+	'secpreset_cdn_poison_xmstokenaadaccess_v1' => 'X-MS-TOKEN-AAD-ACCESS-TOKEN',
+	'secpreset_cdn_poison_xmstokenaadid_v1' => 'X-MS-TOKEN-AAD-ID-TOKEN',
+	'secpreset_cdn_poison_xmstokenaadrefresh_v1' => 'X-MS-TOKEN-AAD-REFRESH-TOKEN',
+	'secpreset_cdn_poison_xmstokenaadexpires_v1' => 'X-MS-TOKEN-AAD-EXPIRES-ON',
+	'secpreset_cdn_poison_xvouchuser_v1' => 'X-Vouch-User',
+	'secpreset_cdn_poison_xvouchemail_v1' => 'X-Vouch-IdP-Email',
+	'secpreset_cdn_poison_xvouchgroups_v1' => 'X-Vouch-IdP-Groups',
+	'secpreset_cdn_poison_xvouchaccess_v1' => 'X-Vouch-IdP-AccessToken',
+	'secpreset_cdn_poison_xvouchid_v1' => 'X-Vouch-IdP-IdToken',
+);
+$round138CdnPoisonOk = true;
+foreach ($round138CdnPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname) {
+		$round138CdnPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增 Azure EasyAuth 令牌存储头与 Vouch Proxy 身份头拦截链', $round138CdnPoisonOk);
+ext_check('安全页文案同步 Azure 令牌存储头与 Vouch Proxy 身份头',
+	strpos($tpl, 'X-MS-TOKEN-AAD-ACCESS-TOKEN/X-MS-TOKEN-AAD-ID-TOKEN') !== false
+	&& strpos($tpl, 'X-Vouch-User/X-Vouch-IdP-Email/X-Vouch-IdP-Groups') !== false
+	&& strpos($tpl, 'X-Vouch-IdP-AccessToken/X-Vouch-IdP-IdToken') !== false);
+
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

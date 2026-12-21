@@ -149,7 +149,10 @@ document.addEventListener('DOMContentLoaded', function(){
     if (label) {
       label.textContent = themeLabels[theme] || themeLabels['light'];
     }
-    if (typeof lucide !== 'undefined') lucide.createIcons();
+    if (typeof lucide !== 'undefined') {
+      /* 只重绘主题按钮自身图标：切主题时无须全页扫描所有已渲染图标。 */
+      lucide.createIcons(btn ? { root: btn } : undefined);
+    }
   }
   var themeBtn = document.getElementById('epThemeToggle');
   if (themeBtn) {
