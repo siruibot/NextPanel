@@ -6480,7 +6480,9 @@ grep -Fq '计划任务文件写入不完整' "$ROOT/data/kangle/nodewww/webftp/f
 
 grep -Fq '该站点全部计划任务停摆' "$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php" \
   && grep -Fq "rename(\$tmpfile, \$file)" "$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php" \
-  && ok "站点 cron XML 原子替换，短写不再留下半截文件" \
+  && grep -Fq "\$written !== \$len" "$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php" \
+  && grep -Fq "fopen(\$tmpfile, 'xb')" "$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php" \
+  && ok "站点 cron XML 独占创建并分块写满后原子替换" \
   || bad "cron XML 仍直接截断写入，短写会留下无法解析的文件"
 
 grep -Fq '无法删除系统计划任务 ' "$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php" \
@@ -6719,7 +6721,7 @@ grep -Fq '从节点同步失败' "$ROOT/data/kangle/nodewww/webftp/framework/api
   || bad "bind 的 reload 或主从同步失败仍返回成功"
 
 grep -Fq '合并文件落盘失败' "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" \
-  && grep -Fq '$n !== strlen($buf)' "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" \
+  && grep -Fq '$off !== $blen' "$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php" \
   && ok "分片合并短写/落盘失败会中止上传" \
   || bad "分片合并短写仍提示上传完成"
 
@@ -13984,7 +13986,8 @@ grep -Fq "=> 'X-Auth-Request-Access-Token'" "$R129_SEC" \
   && ok "Web/CDN 预设新增访问令牌/mTLS 补充/邮箱身份伪造头拦截并同步文案" \
   || bad "安全预设缺少访问令牌/mTLS 补充/邮箱身份伪造头或文案未同步"
 grep -Fq "function_exists('random_int') ? random_int(1000, 999999)" "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
-  && grep -Fq '@file_put_contents($tmp, $payload, LOCK_EX)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
+  && grep -Fq "fopen(\$tmp, 'xb')" "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
+  && grep -Fq '$written !== $len' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
   && grep -Fq '@chmod($tmp, 0600)' "$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php" \
   && grep -Fq "getmypid().'.'.(function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999))" "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
   && grep -Fq 'if(!@rename($tmp, $ini_file)) @unlink($tmp);' "$ROOT/data/kangle/nodewww/webftp/vhost/control/phpset.ctl.php" \
@@ -14406,6 +14409,86 @@ grep -Fq "this.titleId = this.id + '-title';" "$R139_DLG" \
 grep -Fq 'php tests/php/round139_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 139 轮测试已注册到 Makefile" \
   || bad "第 139 轮测试未注册"
+
+# ═══════════════════════════════════════════════════════════════════
+# 第 140 轮：远程下载/缓存/计划任务/节点配置独占写入与内部重定向头防护
+# ═══════════════════════════════════════════════════════════════════
+R140_REMOTE="$ROOT/data/kangle/nodewww/webftp/framework/api/remotestorage.api.php"
+R140_ASSET="$ROOT/data/kangle/nodewww/webftp/framework/lib/assetver.php"
+R140_CRON="$ROOT/data/kangle/nodewww/webftp/framework/api/cron.api.php"
+R140_NODES="$ROOT/data/kangle/nodewww/webftp/framework/api/nodes.api.php"
+R140_FM="$ROOT/data/kangle/nodewww/webftp/framework/api/filemanager.api.php"
+R140_DLG="$ROOT/data/kangle/nodewww/webftp/style/dialog.js"
+R140_ADD="$ROOT/data/kangle/nodewww/webftp/admin/view/default/security/add.html"
+
+# 远程下载临时落点：随机生成但仍可能被站点用户预置同名软链，'wb' 会写穿。
+grep -Fq 'if (is_link($download_to) || file_exists($download_to))' "$R140_REMOTE" \
+  && grep -Fq "\$fp = @fopen(\$download_to, 'xb');" "$R140_REMOTE" \
+  && grep -Fq 'if (is_link($download) || file_exists($download))' "$R140_REMOTE" \
+  && grep -Fq '@chmod($tmp, 0600);' "$R140_REMOTE" \
+  && ok "远程下载拒绝预置软链/已存在落点并独占创建，提交前收紧 0600" \
+  || bad "远程下载仍可能被预置软链写穿或权限过宽"
+grep -Fq "fopen(\$download_to, 'xb')" "$R140_REMOTE" && ! grep -Fq ", 'wb')" "$R140_REMOTE" \
+  && ok "远程下载不再以 wb 截断写入" \
+  || bad "远程下载仍存在 wb 截断写入"
+
+# 资源版本缓存：预测 pid 临时名 + file_put_contents 可被预置软链写穿。
+grep -Fq 'if (is_link($tmp))' "$R140_ASSET" \
+  && grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R140_ASSET" \
+  && grep -Fq '@umask(0077)' "$R140_ASSET" \
+  && grep -Fq '$written !== $len' "$R140_ASSET" \
+  && ! grep -Fq 'file_put_contents' "$R140_ASSET" \
+  && ok "资源版本缓存拒绝预置软链、独占创建分块写满并收紧 0600" \
+  || bad "资源版本缓存仍存在软链写穿或短写风险"
+
+# cron 站点 XML 与 /etc/cron.d：预置软链诱导 root 写穿 + 直接 wb 截断。
+grep -Fq "'.tmp.' . getmypid() . '.' . (function_exists('random_int')" "$R140_CRON" \
+  && grep -Fq 'if (is_link($tmpfile))' "$R140_CRON" \
+  && grep -Fq "\$fp = @fopen(\$tmpfile, 'xb');" "$R140_CRON" \
+  && grep -Fq '$written !== $len || !$flushed || !$closed' "$R140_CRON" \
+  && ! grep -Fq ", 'wb')" "$R140_CRON" \
+  && ok "站点与系统 cron 临时名随机化、拒绝软链、独占创建并分块写满校验" \
+  || bad "cron 临时文件仍可被预置软链写穿或短写残留"
+
+# 节点配置由 config.php 每请求 include，短写会截断旧配置。
+grep -Fq "'.tmp.' . getmypid() . '.' . (function_exists('random_int')" "$R140_NODES" \
+  && grep -Fq 'if (is_link($tmp))' "$R140_NODES" \
+  && grep -Fq "\$fp = @fopen(\$tmp, 'xb');" "$R140_NODES" \
+  && grep -Fq '$written !== $len || !$flushed || !$closed' "$R140_NODES" \
+  && ! grep -Fq ", 'wb')" "$R140_NODES" \
+  && ok "节点配置临时名随机化、拒绝软链、独占创建并分块写满校验" \
+  || bad "节点配置仍存在软链写穿或短写截断风险"
+
+# 分片合并：磁盘满时 fwrite 返回字节数而非 false，单次写入会静默截断。
+grep -Fq 'while ($off < $blen)' "$R140_FM" \
+  && grep -Fq '$off !== $blen' "$R140_FM" \
+  && ok "分片合并按偏移循环写满并校验，短写中止上传" \
+  || bad "分片合并单次 fwrite 短写仍被静默接受"
+
+# 新增防污染头：内部重定向/发送文件 + Vercel/转发来源/脚本路径 + Istio。
+R140_PRESET_BAD=0
+for h in X-Accel-Redirect X-Sendfile X-Lighttpd-Scheme X-Vercel-Forwarded-For X-Vercel-Proxied-For X-Forwarded-For-Original X-Forwarded-Proxy X-Forwarded-By X-Forwarded-IP X-Forwarded-Script-Name X-Forwarded-Server-Name X-Istio-Attributes; do
+  grep -Fq "=> '$h'" "$ROOT/data/kangle/nodewww/webftp/framework/api/secpreset.api.php" || { bad "Web 预设缺少新头: $h"; R140_PRESET_BAD=1; }
+  grep -Fq "', '$h', 'xorig')" "$ROOT/data/kangle/nodewww/webftp/framework/api/cdnpreset.api.php" || { bad "CDN 预设缺少新头: $h"; R140_PRESET_BAD=1; }
+done
+[ "$R140_PRESET_BAD" -eq 0 ] \
+  && ok "Web/CDN 预设新增内部重定向、Vercel/转发来源与 Istio 伪造头拦截" \
+  || true
+grep -Fq 'X-Accel-Redirect/X-Sendfile/X-Lighttpd-Scheme' "$R140_ADD" \
+  && grep -Fq 'X-Vercel-Forwarded-For/X-Vercel-Proxied-For' "$R140_ADD" \
+  && [ "$(grep -Fo 'X-Accel-Redirect/X-Sendfile/X-Lighttpd-Scheme' "$R140_ADD" | wc -l | tr -d ' ')" -eq 3 ] \
+  && ok "安全页三处文案同步新增拦截头说明" \
+  || bad "安全页文案缺少内部重定向头或 Vercel/Istio 转发头说明"
+
+# 弹层 showModal 抛错时若不撤回滚动锁，页面将永久无法滚动。
+grep -Fq "doc.documentElement.classList.remove('ep-dialog-open');" "$R140_DLG" \
+  && grep -Fq 'this.el.showModal();' "$R140_DLG" \
+  && ok "showModal 抛错时撤回滚动锁并回退非模态显示" \
+  || bad "showModal 失败后滚动锁残留，页面永久无法滚动"
+
+grep -Fq 'php tests/php/round140_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 140 轮测试已注册到 Makefile" \
+  || bad "第 140 轮测试未注册"
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

@@ -3163,5 +3163,31 @@ foreach ($round139Poison as $cname => $hname) {
 }
 preset_check('新增 Azure 其它 IdP 令牌与 authentik/Pomerium 代理身份头拦截链（Web 请求侧）', $round139PoisonOk);
 
+$round140Poison = array(
+	'secpreset_poison_xaccelredirect_v1' => 'X-Accel-Redirect',
+	'secpreset_poison_xsendfile_v1' => 'X-Sendfile',
+	'secpreset_poison_xlighttpdscheme_v1' => 'X-Lighttpd-Scheme',
+	'secpreset_poison_xvercelforwarded_v1' => 'X-Vercel-Forwarded-For',
+	'secpreset_poison_xvercelproxied_v1' => 'X-Vercel-Proxied-For',
+	'secpreset_poison_xfwdfororiginal_v1' => 'X-Forwarded-For-Original',
+	'secpreset_poison_xfwdproxy_v1' => 'X-Forwarded-Proxy',
+	'secpreset_poison_xfwdby_v1' => 'X-Forwarded-By',
+	'secpreset_poison_xfwdip_v1' => 'X-Forwarded-IP',
+	'secpreset_poison_xfwdscriptname_v1' => 'X-Forwarded-Script-Name',
+	'secpreset_poison_xfwdservername_v1' => 'X-Forwarded-Server-Name',
+	'secpreset_poison_xistioattrs_v1' => 'X-Istio-Attributes',
+);
+$round140PoisonOk = true;
+foreach ($round140Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round140PoisonOk = false;
+	}
+}
+preset_check('新增内部重定向/发送文件与 Vercel/转发来源伪造头拦截链（Web 请求侧）', $round140PoisonOk);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

@@ -767,6 +767,18 @@ class CdnpresetAPI extends API
 			'xpomeriumgroups' => array('secpreset_cdn_poison_xpomeriumgroups_v1', 'X-Pomerium-Authenticated-User-Groups', 'xorig'),
 			'xpomeriumid' => array('secpreset_cdn_poison_xpomeriumid_v1', 'X-Pomerium-Authenticated-User-Id', 'xorig'),
 			'xpomeriumjwt' => array('secpreset_cdn_poison_xpomeriumjwt_v1', 'X-Pomerium-Jwt-Assertion', 'xorig'),
+			'xaccelredirect' => array('secpreset_cdn_poison_xaccelredirect_v1', 'X-Accel-Redirect', 'xorig'),
+			'xsendfile' => array('secpreset_cdn_poison_xsendfile_v1', 'X-Sendfile', 'xorig'),
+			'xlighttpdscheme' => array('secpreset_cdn_poison_xlighttpdscheme_v1', 'X-Lighttpd-Scheme', 'xorig'),
+			'xvercelforwarded' => array('secpreset_cdn_poison_xvercelforwarded_v1', 'X-Vercel-Forwarded-For', 'xorig'),
+			'xvercelproxied' => array('secpreset_cdn_poison_xvercelproxied_v1', 'X-Vercel-Proxied-For', 'xorig'),
+			'xfwdfororiginal' => array('secpreset_cdn_poison_xfwdfororiginal_v1', 'X-Forwarded-For-Original', 'xorig'),
+			'xfwdproxy' => array('secpreset_cdn_poison_xfwdproxy_v1', 'X-Forwarded-Proxy', 'xorig'),
+			'xfwdby' => array('secpreset_cdn_poison_xfwdby_v1', 'X-Forwarded-By', 'xorig'),
+			'xfwdip' => array('secpreset_cdn_poison_xfwdip_v1', 'X-Forwarded-IP', 'xorig'),
+			'xfwdscriptname' => array('secpreset_cdn_poison_xfwdscriptname_v1', 'X-Forwarded-Script-Name', 'xorig'),
+			'xfwdservername' => array('secpreset_cdn_poison_xfwdservername_v1', 'X-Forwarded-Server-Name', 'xorig'),
+			'xistioattrs' => array('secpreset_cdn_poison_xistioattrs_v1', 'X-Istio-Attributes', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {

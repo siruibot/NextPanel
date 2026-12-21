@@ -554,18 +554,39 @@ class NodesAPI extends API
 	private function writeCfgFile($filename, $content)
 	{
 		/* 节点配置文件由 config.php 每请求 include：先写临时文件再 rename，
-		 * 避免短写/中断把旧配置截断成无法解析的 PHP。 */
-		$tmp = $filename . '.tmp.' . getmypid();
-		$fp = @fopen($tmp, 'wb');
+		 * 避免短写/中断把旧配置截断成无法解析的 PHP。临时名带随机后缀并
+		 * 独占创建，拒绝预置软链诱导 root 写穿任意路径。 */
+		$tmp = $filename . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+
+		if (is_link($tmp)) {
+			return false;
+		}
+
+		$fp = @fopen($tmp, 'xb');
 
 		if (!$fp) {
 			return false;
 		}
 
-		$ok = (@fwrite($fp, $content) === strlen($content));
+		$len = strlen($content);
+		$written = 0;
+		$ok = true;
+
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($content, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$written += $n;
+		}
+
+		$flushed = @fflush($fp);
 		$closed = @fclose($fp);
 
-		if (!$ok || !$closed || !@rename($tmp, $filename)) {
+		if (!$ok || $written !== $len || !$flushed || !$closed || !@rename($tmp, $filename)) {
 			@unlink($tmp);
 			return false;
 		}

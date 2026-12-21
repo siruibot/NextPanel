@@ -294,9 +294,20 @@
 			}
 
 			if (this.modal && typeof this.el.showModal === 'function') {
-				/* 模态弹层打开时锁住底层页面滚动，避免滚轮/触摸穿透到背景。 */
+				/* 模态弹层打开时锁住底层页面滚动，避免滚轮/触摸穿透到背景。
+				   showModal 在弹层已在顶层/浏览器受限环境可能抛错，失败时
+				   必须撤回滚动锁，否则页面永久无法滚动。 */
 				doc.documentElement.classList.add('ep-dialog-open');
-				this.el.showModal();
+
+				try {
+					this.el.showModal();
+				} catch (e) {
+					doc.documentElement.classList.remove('ep-dialog-open');
+
+					if (typeof this.el.show === 'function') {
+						this.el.show();
+					}
+				}
 			} else {
 				this.el.show();
 			}

@@ -96,9 +96,10 @@ r129_check('certpair 写入前拒绝临时路径符号链接',
 	&& strpos($certpair_src, "return 'write_crt';") !== false);
 
 $assetver_src = (string) @file_get_contents($web . '/framework/lib/assetver.php');
-r129_check('assetver 缓存随机临时名 + LOCK_EX + 0600',
+r129_check('assetver 缓存随机临时名 + 独占创建分块写满 + 0600',
 	strpos($assetver_src, "function_exists('random_int') ? random_int(1000, 999999)") !== false
-	&& strpos($assetver_src, '@file_put_contents($tmp, $payload, LOCK_EX)') !== false
+	&& strpos($assetver_src, "fopen(\$tmp, 'xb')") !== false
+	&& strpos($assetver_src, '$written !== $len') !== false
 	&& strpos($assetver_src, '@chmod($tmp, 0600)') !== false);
 
 echo 'PHP round129_temp_cache_test: PASS=' . $pass . ' FAIL=' . $fail . "\n";

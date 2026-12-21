@@ -536,6 +536,10 @@ abstract class RemoteStorage
 
 	protected function commitDownload($tmp, $local)
 	{
+		/* 备份/恢复文件含数据库与站点数据：落盘前收紧为 0600，避免默认 umask
+		 * 生成的 0644 让同机其他用户读到备份内容。 */
+		@chmod($tmp, 0600);
+
 		if (!@rename($tmp, $local)) {
 			@unlink($tmp);
 			$this->error = '下载文件落盘失败：' . $local;
@@ -893,7 +897,14 @@ class SftpStorage extends RemoteStorage
 			/* 实测坑：CURLOPT_FILE 之后再设 CURLOPT_RETURNTRANSFER=false 会把
 			 * write 回调重置回 stdout、本地文件保持 0 字节；所以下载模式必须
 			 * 先 RETURNTRANSFER=false、最后再挂 CURLOPT_FILE。 */
-			$fp = @fopen($download_to, 'wb');
+			/* 临时落点由 downloadTempPath 生成（随机后缀），但站点目录对站点用户
+			 * 可写：若攻击者抢先预置同名软链，'wb' 会跟随链接把下载内容写穿到任意
+			 * 路径。这里拒绝已存在的路径（含悬空软链）并以 'xb' 独占创建。 */
+			if (is_link($download_to) || file_exists($download_to)) {
+				return array('ok' => false, 'content' => '', 'errno' => -2, 'errmsg' => '下载临时文件已存在：' . $download_to, 'http' => 0);
+			}
+
+			$fp = @fopen($download_to, 'xb');
 
 			if (!$fp) {
 				return array('ok' => false, 'content' => '', 'errno' => -2, 'errmsg' => '本地文件无法写入：' . $download_to, 'http' => 0);
@@ -1420,7 +1431,15 @@ class WebdavStorage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_WRITEFUNCTION, $collect_body);
 		}
 		else if ($download !== null) {
-			$fp = @fopen($download, 'wb');
+			/* 同 SFTP 下载：临时落点随机生成但仍可能被预置软链，'wb' 会跟随
+			 * 链接写穿到任意路径；先拒绝已存在（含悬空链接）再独占创建。 */
+			if (is_link($download) || file_exists($download)) {
+				$this->error = '下载临时文件已存在：' . $download;
+				curl_close_safe($ch);
+				return array('code' => 0, 'body' => '', 'error' => $this->error);
+			}
+
+			$fp = @fopen($download, 'xb');
 
 			if (!$fp) {
 				$this->error = '本地文件无法写入：' . $download;
@@ -2124,7 +2143,15 @@ class S3Storage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_WRITEFUNCTION, $collect_body);
 		}
 		else if ($download !== null) {
-			$fp = @fopen($download, 'wb');
+			/* 同 SFTP/WebDAV 下载：临时落点随机生成但仍可能被预置软链，
+			 * 'wb' 会跟随链接写穿到任意路径；先拒绝已存在再独占创建。 */
+			if (is_link($download) || file_exists($download)) {
+				$this->error = '下载临时文件已存在：' . $download;
+				curl_close_safe($ch);
+				return array('code' => 0, 'body' => '', 'error' => $this->error);
+			}
+
+			$fp = @fopen($download, 'xb');
 
 			if (!$fp) {
 				$this->error = '本地文件无法写入：' . $download;

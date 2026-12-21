@@ -105,15 +105,46 @@ function ep_asset_version_cached($cache_file, array $dirs, array $files = array(
 		if ($payload !== false) {
 			$rand = function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999);
 			$tmp = $cache_file . '.tmp.' . getmypid() . '.' . $rand;
+			/* 缓存目录可能被站点用户写入：预置同名软链可诱导面板把内容写穿到
+			 * 任意路径，且默认权限会让版本缓存可被他人构造。拒绝软链并独占
+			 * 创建、收紧到 0600。 */
+			if (is_link($tmp)) {
+				return $ver;
+			}
 
-			if (@file_put_contents($tmp, $payload, LOCK_EX) === strlen($payload)) {
+			$old_umask = @umask(0077);
+			$fp = @fopen($tmp, 'xb');
+			@umask($old_umask);
+
+			if (!$fp) {
+				return $ver;
+			}
+
+			$len = strlen($payload);
+			$written = 0;
+
+			while ($written < $len) {
+				$n = @fwrite($fp, substr($payload, $written, 4096));
+
+				if ($n === false || $n === 0) {
+					break;
+				}
+
+				$written += $n;
+			}
+
+			$flushed = @fflush($fp);
+			$closed = @fclose($fp);
+
+			if ($written !== $len || !$flushed || !$closed) {
+				@unlink($tmp);
+			}
+			else {
 				@chmod($tmp, 0600);
+
 				if (!@rename($tmp, $cache_file)) {
 					@unlink($tmp);
 				}
-			}
-			else {
-				@unlink($tmp);
 			}
 		}
 	}

@@ -264,15 +264,21 @@ class CronAPI extends API
 		}
 
 		$str .= "</config>\r\n<!--cron_file_is_ok-->";
-		/* 先写同目录临时文件再 rename：直接 'wb' 截断后若短写（磁盘满），
-		 * cron.d 会留下半截 XML，kangle 无法解析，该站点全部计划任务停摆；
-		 * 原子替换失败时旧文件原样保留。 */
-		$tmpfile = $file . '.tmp.' . getmypid();
-		$fp = @fopen($tmpfile, 'wb');
+		/* 临时名带随机后缀并独占创建：cron.d 目录对站点用户可写，可预测的
+		 * pid 命名可被预置同名软链，诱导 kangle（root）把内容写穿到任意路径；
+		 * 写失败保留旧文件，避免该站点全部计划任务停摆。 */
+		$tmpfile = $file . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+
+		if (is_link($tmpfile)) {
+			setLastError('计划任务临时文件是符号链接 ' . $tmpfile);
+			return false;
+		}
+
+		$fp = @fopen($tmpfile, 'xb');
 
 		if ($fp === false) {
 			@mkdir($GLOBALS['safe_dir'] . 'cron.d');
-			$fp = @fopen($tmpfile, 'wb');
+			$fp = @fopen($tmpfile, 'xb');
 		}
 
 		if ($fp === false) {
@@ -281,11 +287,26 @@ class CronAPI extends API
 			return false;
 		}
 
-		$written = @fwrite($fp, $str);
+		$len = strlen($str);
+		$written = 0;
+		$ok = true;
+
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($str, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$written += $n;
+		}
+
+		$flushed = @fflush($fp);
 		$closed = @fclose($fp);
 
 		// 短写（磁盘满）时 fwrite 返回字节数而非 false，必须比对长度。
-		if ($written !== strlen($str) || !$closed || !@rename($tmpfile, $file)) {
+		if (!$ok || $written !== $len || !$flushed || !$closed || !@rename($tmpfile, $file)) {
 			@unlink($tmpfile);
 			setLastError('计划任务文件写入不完整 ' . $file);
 			return false;
@@ -440,9 +461,16 @@ class CronAPI extends API
 
 		$cronfile = $cron_dir . $name;
 		/* 先写同目录临时文件再 rename：直接 'wt' 截断后若短写，/etc/cron.d
-		 * 会留下半截文件，cron 仍可能按残缺行执行或漏执行。 */
-		$tmpfile = $cronfile . '.tmp.' . getmypid();
-		$fp = @fopen($tmpfile, 'wb');
+		 * 会留下半截文件，cron 仍可能按残缺行执行或漏执行。临时名带随机
+		 * 后缀并拒绝预置软链，避免 /etc 下被写穿到任意路径。 */
+		$tmpfile = $cronfile . '.tmp.' . getmypid() . '.' . (function_exists('random_int') ? random_int(1000, 999999) : mt_rand(1000, 9999));
+
+		if (is_link($tmpfile)) {
+			setLastError('系统计划任务临时文件是符号链接 ' . $tmpfile);
+			return false;
+		}
+
+		$fp = @fopen($tmpfile, 'xb');
 
 		if ($fp === false) {
 			setLastError('无法写入系统计划任务 ' . $cronfile);
@@ -462,10 +490,25 @@ class CronAPI extends API
 		$msg .= '*/' . $cron['step'] . ' * * * * root ' . $php_cmd . ' ' . $cron['cmd'];
 		$msg .= "\n";
 		// 短写同样要让调用方知道：残缺的 cron 行不会执行任务。
-		$written = @fwrite($fp, $msg);
+		$len = strlen($msg);
+		$written = 0;
+		$ok = true;
+
+		while ($written < $len) {
+			$n = @fwrite($fp, substr($msg, $written, 8192));
+
+			if ($n === false || $n === 0) {
+				$ok = false;
+				break;
+			}
+
+			$written += $n;
+		}
+
+		$flushed = @fflush($fp);
 		$closed = @fclose($fp);
 
-		if ($written !== strlen($msg) || !$closed || !@rename($tmpfile, $cronfile)) {
+		if (!$ok || $written !== $len || !$flushed || !$closed || !@rename($tmpfile, $cronfile)) {
 			@unlink($tmpfile);
 			setLastError('系统计划任务写入不完整 ' . $cronfile);
 			return false;

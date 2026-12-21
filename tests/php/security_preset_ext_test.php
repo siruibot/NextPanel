@@ -2463,6 +2463,35 @@ foreach ($round139CdnPoison as $cname => $hname) {
 	}
 }
 ext_check('CDN 边缘新增 Azure 其它 IdP 令牌与 authentik/Pomerium 代理身份头拦截链', $round139CdnPoisonOk);
+
+$round140CdnPoison = array(
+	'secpreset_cdn_poison_xaccelredirect_v1' => 'X-Accel-Redirect',
+	'secpreset_cdn_poison_xsendfile_v1' => 'X-Sendfile',
+	'secpreset_cdn_poison_xlighttpdscheme_v1' => 'X-Lighttpd-Scheme',
+	'secpreset_cdn_poison_xvercelforwarded_v1' => 'X-Vercel-Forwarded-For',
+	'secpreset_cdn_poison_xvercelproxied_v1' => 'X-Vercel-Proxied-For',
+	'secpreset_cdn_poison_xfwdfororiginal_v1' => 'X-Forwarded-For-Original',
+	'secpreset_cdn_poison_xfwdproxy_v1' => 'X-Forwarded-Proxy',
+	'secpreset_cdn_poison_xfwdby_v1' => 'X-Forwarded-By',
+	'secpreset_cdn_poison_xfwdip_v1' => 'X-Forwarded-IP',
+	'secpreset_cdn_poison_xfwdscriptname_v1' => 'X-Forwarded-Script-Name',
+	'secpreset_cdn_poison_xfwdservername_v1' => 'X-Forwarded-Server-Name',
+	'secpreset_cdn_poison_xistioattrs_v1' => 'X-Istio-Attributes',
+);
+$round140CdnPoisonOk = true;
+foreach ($round140CdnPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $edgeChains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round140CdnPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增内部重定向/发送文件与 Vercel/转发来源伪造头拦截链', $round140CdnPoisonOk);
+ext_check('安全页文案同步内部重定向头与 Vercel/Istio 转发头',
+	strpos($tpl, 'X-Accel-Redirect/X-Sendfile/X-Lighttpd-Scheme') !== false
+	&& strpos($tpl, 'X-Vercel-Forwarded-For/X-Vercel-Proxied-For') !== false);
 ext_check('安全页文案同步 Azure 其它 IdP 令牌与 authentik/Pomerium 身份头',
 	strpos($tpl, 'X-MS-TOKEN-FACEBOOK-ACCESS-TOKEN') !== false
 	&& strpos($tpl, 'X-Authentik-Username/X-Authentik-Email/X-Authentik-Groups') !== false

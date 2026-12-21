@@ -2440,6 +2440,17 @@ grep -Fq "doc.documentElement.classList.add('ep-dialog-open');" "$WEB/style/dial
   && ok "模态弹层打开锁住底层滚动且内容滚动不穿透" \
   || bad "模态弹层缺少滚动锁或滚动穿透未收敛"
 
+# ═══════════════════════════════════════════════════════════════════
+# 17) 第 140 轮：showModal 失败回退并撤回滚动锁
+# ═══════════════════════════════════════════════════════════════════
+if grep -Fq "doc.documentElement.classList.remove('ep-dialog-open');" "$WEB/style/dialog.js" \
+  && grep -Fq "this.el.showModal();" "$WEB/style/dialog.js" \
+  && grep -Fq "this.el.show();" "$WEB/style/dialog.js"; then
+  ok "showModal 抛错时撤回滚动锁并回退非模态显示"
+else
+  bad "showModal 失败未撤回 ep-dialog-open，页面滚动会被永久锁死"
+fi
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

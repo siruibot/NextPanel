@@ -843,9 +843,22 @@ class FilemanagerApi extends API
 
 				// 磁盘满时 fwrite 返回已写字节数而非 false，原实现只判 false，
 				// 合并出的文件被静默截断，rename 后仍提示「上传完成」。
-				$n = @fwrite($out, $buf);
+				$off = 0;
+				$blen = strlen($buf);
+				$write_failed = false;
 
-				if ($n === false || $n !== strlen($buf)) {
+				while ($off < $blen) {
+					$n = @fwrite($out, $off === 0 ? $buf : substr($buf, $off, 8192));
+
+					if ($n === false || $n === 0) {
+						$write_failed = true;
+						break;
+					}
+
+					$off += $n;
+				}
+
+				if ($write_failed || $off !== $blen) {
 					fclose($in);
 					fclose($out);
 					@unlink($tmpOut);
@@ -853,7 +866,7 @@ class FilemanagerApi extends API
 					return $this->fail('分片合并写入失败（磁盘空间不足？）');
 				}
 
-				$bytes += $n;
+				$bytes += $off;
 			}
 
 			fclose($in);

@@ -186,6 +186,30 @@
 
 ### Changed
 
+- 远程下载/缓存/计划任务/节点配置独占创建与内部重定向头防护：
+  - 安全（符号链接写穿）：[remotestorage.api.php](data/kangle/nodewww/webftp/framework/api/remotestorage.api.php)
+    SFTP/WebDAV/S3 下载临时落点（`downloadTempPath` 随机名但在站点用户可写目录）与
+    [assetver.php](data/kangle/nodewww/webftp/framework/lib/assetver.php) 资源版本缓存临时文件（可预测 `pid` 命名）
+    统一拒绝已存在路径（含悬空软链）并以 `fopen(..., 'xb')` 独占创建，缓存写入改分块写满 + `fflush`/`fclose` 校验并
+    在创建瞬间 `umask(0077)` 收紧为 0600；远程下载 `commitDownload()` 落盘前 `chmod 0600`，避免备份/数据库文件被
+    同机其他用户读取。
+  - 安全（root 写穿）：[cron.api.php](data/kangle/nodewww/webftp/framework/api/cron.api.php) 站点 cron XML 与
+    `/etc/cron.d` 系统计划任务、[nodes.api.php](data/kangle/nodewww/webftp/framework/api/nodes.api.php) `writeCfgFile()`
+    节点配置统一改为随机临时名（`.tmp.<pid>.<随机>`）+ 拒绝预置软链 + 独占创建 + 分块写满校验，防止 cron.d / 节点
+    配置目录被预置同名软链诱导 kangle（root）写穿任意路径，并保证磁盘满短写时保留旧配置而非发布半截文件。
+  - 可靠性（短写截断）：[filemanager.api.php](data/kangle/nodewww/webftp/framework/api/filemanager.api.php) 分片合并
+    上传改为按偏移循环写满并比对总长度（磁盘满时 `fwrite` 返回已写字节数而非 `false`，原单次写入会静默截断后仍
+    提示上传完成）。
+  - 抗污染/抗投毒：Web/CDN 预设新增 12 类伪造头硬拒绝——内部重定向/发送文件与协议伪造 `X-Accel-Redirect`、
+    `X-Sendfile`、`X-Lighttpd-Scheme`（直连客户端伪造即可让前端服务器读取内部受保护文件或跳转）；代理/平台
+    转发客户端地址与脚本路径 `X-Vercel-Forwarded-For`、`X-Vercel-Proxied-For`、`X-Forwarded-For-Original`、
+    `X-Forwarded-Proxy`、`X-Forwarded-By`、`X-Forwarded-IP`、`X-Forwarded-Script-Name`、
+    `X-Forwarded-Server-Name`、`X-Istio-Attributes`；安全页三处文案同步说明。
+  - UI/渲染：[dialog.js](data/kangle/nodewww/webftp/style/dialog.js) 模态弹层 `showModal()` 包入 `try/catch`，
+    浏览器受限或在顶层二次打开抛错时立即撤回 `ep-dialog-open` 滚动锁并回退 `show()`，避免整页永久无法滚动。
+  - 回归：新增 `tests/php/round140_audit_hardening_test.php`（64 PASS）；`security_preset_test` 306 PASS、
+    `security_preset_ext_test` 225 PASS、`tests/ui-test.sh` 526 PASS、`tests/kangle-test.sh` 1813 PASS。
+
 - 证书/配置/伪静态临时文件独占创建分块写满、健康探测锁目录属性校验与 Azure/authentik/Pomerium 身份头防护：
   - 安全/可靠性：[certpair.php](data/kangle/nodewww/webftp/framework/lib/certpair.php) `ep_replace_cert_pair()`、
     [security.ctl.php](data/kangle/nodewww/webftp/admin/control/security.ctl.php) 面板证书保存、

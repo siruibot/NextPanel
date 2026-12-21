@@ -192,6 +192,23 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XPOMERIUMGROUPS = 'secpreset_poison_xpomeriumgroups_v1';
 	const CHAIN_POISON_XPOMERIUMID = 'secpreset_poison_xpomeriumid_v1';
 	const CHAIN_POISON_XPOMERIUMJWT = 'secpreset_poison_xpomeriumjwt_v1';
+	/* 内部重定向/路径重写头：nginx X-Accel-Redirect、Apache mod_xsendfile X-Sendfile
+	 * 会让前端服务器把响应体换成内部文件或触发任意跳转，直连客户端伪造即可读取
+	 * 内部受保护路径（如 .php 源码、备份文件）。X-Lighttpd-Scheme 可伪造协议。 */
+	const CHAIN_POISON_XACCELREDIRECT = 'secpreset_poison_xaccelredirect_v1';
+	const CHAIN_POISON_XSENDFILE = 'secpreset_poison_xsendfile_v1';
+	const CHAIN_POISON_XLIGHTTPDSCHEME = 'secpreset_poison_xlighttpdscheme_v1';
+	/* 其余代理/平台转发客户端 IP 与协议头：与已拦截的 X-Forwarded-For 系列同类，
+	 * 应用按这些头取客户端地址或协议即可被伪造绕过限流与安全判断。 */
+	const CHAIN_POISON_XVERCELFORWARDED = 'secpreset_poison_xvercelforwarded_v1';
+	const CHAIN_POISON_XVERCELPROXIED = 'secpreset_poison_xvercelproxied_v1';
+	const CHAIN_POISON_XFWDFORORIGINAL = 'secpreset_poison_xfwdfororiginal_v1';
+	const CHAIN_POISON_XFWDPROXY = 'secpreset_poison_xfwdproxy_v1';
+	const CHAIN_POISON_XFWDBY = 'secpreset_poison_xfwdby_v1';
+	const CHAIN_POISON_XFWDIP = 'secpreset_poison_xfwdip_v1';
+	const CHAIN_POISON_XFWDSCRIPTNAME = 'secpreset_poison_xfwdscriptname_v1';
+	const CHAIN_POISON_XFWDSERVERNAME = 'secpreset_poison_xfwdservername_v1';
+	const CHAIN_POISON_XISTIOATTRS = 'secpreset_poison_xistioattrs_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2253,6 +2270,21 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XPOMERIUMGROUPS => 'X-Pomerium-Authenticated-User-Groups',
 			self::CHAIN_POISON_XPOMERIUMID => 'X-Pomerium-Authenticated-User-Id',
 			self::CHAIN_POISON_XPOMERIUMJWT => 'X-Pomerium-Jwt-Assertion',
+			/* 内部重定向/发送文件头：前端 nginx/Apache/lighttpd 会据此替换响应体或
+			 * 重定向，客户端直连站点伪造即可绕过路径保护读取内部文件。 */
+			self::CHAIN_POISON_XACCELREDIRECT => 'X-Accel-Redirect',
+			self::CHAIN_POISON_XSENDFILE => 'X-Sendfile',
+			self::CHAIN_POISON_XLIGHTTPDSCHEME => 'X-Lighttpd-Scheme',
+			/* 其余代理/平台转发客户端地址与脚本路径头：伪造即可绕过 IP 限流与安全判定。 */
+			self::CHAIN_POISON_XVERCELFORWARDED => 'X-Vercel-Forwarded-For',
+			self::CHAIN_POISON_XVERCELPROXIED => 'X-Vercel-Proxied-For',
+			self::CHAIN_POISON_XFWDFORORIGINAL => 'X-Forwarded-For-Original',
+			self::CHAIN_POISON_XFWDPROXY => 'X-Forwarded-Proxy',
+			self::CHAIN_POISON_XFWDBY => 'X-Forwarded-By',
+			self::CHAIN_POISON_XFWDIP => 'X-Forwarded-IP',
+			self::CHAIN_POISON_XFWDSCRIPTNAME => 'X-Forwarded-Script-Name',
+			self::CHAIN_POISON_XFWDSERVERNAME => 'X-Forwarded-Server-Name',
+			self::CHAIN_POISON_XISTIOATTRS => 'X-Istio-Attributes',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
