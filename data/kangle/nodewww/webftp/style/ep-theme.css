@@ -4369,12 +4369,16 @@ table.table > tbody > tr:hover > td,
 
 /* ---- 30.1 离屏渲染跳过（content-visibility） ---- */
 .ep-card,
-.ep-chart-stage {
+.ep-chart-stage,
+.ep-stat-card {
   content-visibility: auto;
   contain-intrinsic-size: auto 240px;
 }
 .ep-card {
   contain-intrinsic-size: auto 180px;
+}
+.ep-stat-card {
+  contain-intrinsic-size: auto 120px;
 }
 .ep-chart-stage {
   contain: layout paint;
@@ -4407,6 +4411,23 @@ table.table > tbody > tr:hover > td,
 @media (prefers-reduced-motion: reduce) {
   .ep-progress > span {
     transition: none;
+  }
+  /* 降级合成成本：无动画偏好下关闭顶栏/浮层毛玻璃与离屏卡片跳过，
+   * 避免大列表滚动时每帧重新模糊合成。 */
+  .ep-header,
+  .ep-sidebar,
+  .ep-lang-panel,
+  .login-card,
+  .modal-overlay,
+  .btn-secondary,
+  .ep-toast,
+  .ep-lang-menu--floating .ep-lang-trigger {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ep-card,
+  .ep-chart-stage {
+    content-visibility: visible;
   }
 }
 

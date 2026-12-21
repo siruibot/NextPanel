@@ -846,9 +846,32 @@ function functoin_checkon(url,data)
 			}, { threshold: 0 });
 			io.observe(sentinel);
 		} else {
-			// 旧浏览器回退：被动滚动监听只切换显隐，不触发布局读取
+			// 旧浏览器回退：被动滚动监听只切换显隐，不触发布局读取；
+			// 用 rAF 合批，滚动事件每帧最多同步一次，降低长页面滚动开销。
+			var syncQueued = false;
+			var syncVisible = null;
+			var applyScrollVisible = function () {
+				var vis = (window.pageYOffset || 0) > 240;
+				if (vis !== syncVisible) {
+					syncVisible = vis;
+					setVisible(vis);
+				}
+			};
 			var sync = function () {
-				setVisible((window.pageYOffset || 0) > 240);
+				if (syncQueued) {
+					return;
+				}
+				syncQueued = true;
+				if (typeof window.requestAnimationFrame === 'function') {
+					window.requestAnimationFrame(function () {
+						syncQueued = false;
+						applyScrollVisible();
+					});
+				}
+				else {
+					syncQueued = false;
+					applyScrollVisible();
+				}
 			};
 			window.addEventListener('scroll', sync, { passive: true });
 			sync();

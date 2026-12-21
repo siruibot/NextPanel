@@ -7,6 +7,19 @@
 ## [Unreleased]
 
 ### Changed
+- 安全/稳定/渲染（第 143 轮）：对外请求与探测边界主机名校验、协议收敛与低端设备渲染降载：
+  - `framework/api/notify.api.php` 与 `framework/api/healthprobe.api.php`：
+    Webhook / Telegram API Base / HTTP 健康探测 URL 在配置校验与执行前均新增严格主机名校验
+    （IPv6 字面量须为合法地址、IPv4 用 `FILTER_VALIDATE_IP`、域名按长度 ≤253 与 RFC1123
+    标签正则逐段校验），拒绝畸形/含非法字符主机；curl 分支显式限定
+    `CURLOPT_PROTOCOLS`/`CURLOPT_REDIR_PROTOCOLS` 为 HTTP|HTTPS（不可用时关闭重定向），
+    沿用流式回退重定向上限 3；移除 PHP 8.5 已弃用的 `curl_close()` 调用。
+  - `style/ep-theme.css`：`.ep-stat-card` 加入 `content-visibility: auto` 与
+    `contain-intrinsic-size: auto 120px`，屏幕外卡片跳过渲染；`prefers-reduced-motion`
+    下关闭头部/侧栏/弹层/吐司等 `backdrop-filter` 并放开内容可见性。
+  - `style/public.js`：旧浏览器无 IntersectionObserver 分支的滚动显隐监听改为
+    `requestAnimationFrame` 合帧 + 状态缓存，保持 passive 监听。
+  - 回归：新增 `tests/php/round143_audit_hardening_test.php`（13 PASS）。
 - 安全/可用性/渲染（第 142 轮）：CDN 边缘 Host 注入黑名单严格化、模板 PHP 8 告警消除、
   过渡属性收敛与进度条 rAF 合帧：
   - `framework/api/cdnpreset.api.php`：`Host` / `X-Forwarded-Host` /

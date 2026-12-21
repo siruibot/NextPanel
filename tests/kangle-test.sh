@@ -14498,6 +14498,41 @@ grep -Fq 'php tests/php/round140_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 140 轮测试已注册到 Makefile" \
   || bad "第 140 轮测试未注册"
 
+# ═══════════════════════════════════════════════════════════════════
+# 第 143 轮：对外请求/探测主机名校验、协议收敛与低端设备渲染降载
+# ═══════════════════════════════════════════════════════════════════
+R143_NOTIFY="$ROOT/data/kangle/nodewww/webftp/framework/api/notify.api.php"
+R143_HP="$ROOT/data/kangle/nodewww/webftp/framework/api/healthprobe.api.php"
+R143_CSS="$ROOT/data/kangle/nodewww/webftp/style/ep-theme.css"
+R143_PUB="$ROOT/data/kangle/nodewww/webftp/style/public.js"
+
+grep -Fq "filter_var(\$m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false)" "$R143_NOTIFY" \
+  && grep -Fq "if (strlen(\$host) > 253 || !preg_match('/^(?:[A-Za-z0-9]" "$R143_NOTIFY" \
+  && grep -Fq "filter_var(\$hp_bare, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false)" "$R143_HP" \
+  && grep -Fq "if (strlen(\$hp_url_host) > 253" "$R143_HP" \
+  && grep -Fq "if (strlen(\$check_host) > 253" "$R143_HP" \
+  && grep -Fq "filter_var(\$check_bare, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false)" "$R143_HP" \
+  && ok "通知与健康探测 URL 配置校验/执行前均严格校验 IPv6/IPv4/域名标签" \
+  || bad "通知或健康探测仍接受畸形主机名"
+grep -Fq 'curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);' "$R143_NOTIFY" \
+  && grep -Fq 'curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);' "$R143_NOTIFY" \
+  && grep -Fq 'curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);' "$R143_HP" \
+  && grep -Fq 'curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);' "$R143_HP" \
+  && ! grep -Fq 'curl_close($ch)' "$R143_NOTIFY" \
+  && ! grep -Fq 'curl_close($ch)' "$R143_HP" \
+  && ok "通知与健康探测 curl 收敛 HTTP/HTTPS 协议并移除已弃用 curl_close" \
+  || bad "通知或健康探测缺少协议限制或仍调用 curl_close"
+grep -Fq 'content-visibility: auto;' "$R143_CSS" \
+  && grep -Fq 'contain-intrinsic-size: auto 120px;' "$R143_CSS" \
+  && grep -Fq 'backdrop-filter: none;' "$R143_CSS" \
+  && grep -Fq 'syncQueued' "$R143_PUB" \
+  && grep -Fq 'applyScrollVisible' "$R143_PUB" \
+  && ok "统计卡片 content-visibility、reduced-motion 关闭模糊与滚动显隐 rAF 合帧" \
+  || bad "渲染降载 CSS/JS 缺失"
+grep -Fq 'php tests/php/round143_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 143 轮测试已注册到 Makefile" \
+  || bad "第 143 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

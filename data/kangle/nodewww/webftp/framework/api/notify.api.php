@@ -1432,10 +1432,21 @@ class NotifyApi extends API
 			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
 			// 跟随重定向时显式限定主协议与跳转协议为 HTTP/HTTPS：防止被控
-			// 远端 30x 到 gopher:// / dict:// 等非预期协议。
-			if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+			// 远端 30x 到 gopher:// / dict:// 等非预期协议。PHP 7.4+ 同时提供
+			// 两个选项；旧 libcurl 缺 REDIR_PROTOCOLS 时关闭自动跟随，避免跳转绕过限制。
+			if (defined('CURLOPT_PROTOCOLS')
+				&& defined('CURLPROTO_HTTP')
+				&& defined('CURLPROTO_HTTPS')) {
 				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+					curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				}
+				else {
+					curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+				}
+			}
+			else {
+				curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
 			}
 			curl_setopt($ch, CURLOPT_HEADER, false);
 			curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
@@ -1451,6 +1462,8 @@ class NotifyApi extends API
 			$exec_ok = curl_exec($ch);
 			$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
 			$err = curl_error($ch);
+			/* 不显式调用 curl_close()：PHP 8.5 已弃用；PHP 7.4/8.x 下句柄随
+			 * 变量作用域结束自动释放。 */
 
 			if ($exec_ok === false) {
 				return array('ok' => false, 'code' => $code, 'body' => '', 'error' => $err !== '' ? $err : 'curl 失败');
@@ -1463,6 +1476,9 @@ class NotifyApi extends API
 		$opts = array('http' => array(
 			'method'        => $method,
 			'timeout'       => $timeout,
+			/* 退路分支自动跟随重定向并限制次数（与主分支 3 次语义一致）；流封装
+			 * 无协议白名单，无法像 curl 那样限定 REDIR_PROTOCOLS，因此这里同样
+			 * 显式设置上限，避免无限跳转/超大跳转链拖死 FPM。 */
 			'follow_location' => 1,
 			'max_redirects' => 3,
 			'ignore_errors' => true,
@@ -1529,6 +1545,24 @@ class NotifyApi extends API
 
 		if (!preg_match('/^[A-Za-z0-9._\-\[\]:]+$/', $p['host'])) {
 			return array('ok' => false, 'msg' => '主机名含非法字符');
+		}
+
+		$host = $p['host'];
+		/* 主机强校验：仅放行合法域名标签（RFC 1123：1-63 字符、字母数字起止、
+		 * 中间允许连字符，允许单标签内网主机如 host.docker.internal）、IPv4
+		 * 字面量，或方括号包裹的 IPv6 字面量。旧字符集允许 `[]`、`....`、
+		 * 首尾连字符/点等畸形值，可能绕过上游路由/解析器口径差异。 */
+		if (substr($host, 0, 1) === '[' || substr($host, -1) === ']') {
+			if (!preg_match('/^\[([0-9A-Fa-f:.]+)\]$/', $host, $m) || filter_var($m[1], FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+				return array('ok' => false, 'msg' => '主机名含非法字符');
+			}
+		}
+		else {
+			if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+				if (strlen($host) > 253 || !preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $host)) {
+					return array('ok' => false, 'msg' => '主机名含非法字符');
+				}
+			}
 		}
 
 		return array('ok' => true, 'msg' => '', 'url' => $url);

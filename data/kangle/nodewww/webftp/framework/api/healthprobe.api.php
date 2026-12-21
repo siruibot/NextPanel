@@ -680,6 +680,30 @@ class HealthprobeApi extends API
 			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
 		}
 
+		/* 执行边界主机强校验（与 notify::checkUrl 同口径）：历史数据/直接改库可绕过
+		 * normalize，拒绝 `-` 开头主机、畸形标签、非 IPv6 方括号字面量；私有网段
+		 * 仍允许（探测常见于内网/回环服务）。 */
+		$hp_url_host = parse_url($url, PHP_URL_HOST);
+
+		if (!is_string($hp_url_host) || $hp_url_host === '') {
+			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
+		}
+
+		if (substr($hp_url_host, 0, 1) === '[' || substr($hp_url_host, -1) === ']') {
+			$hp_bare = trim($hp_url_host, '[]');
+
+			if (!preg_match('/^[0-9A-Fa-f:.]+$/', $hp_bare)
+				|| filter_var($hp_bare, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+				return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
+			}
+		}
+		else if (filter_var($hp_url_host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+			if (strlen($hp_url_host) > 253
+				|| !preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $hp_url_host)) {
+				return array('ok' => false, 'latency' => 0, 'reason' => 'invalid url');
+			}
+		}
+
 		$expect = isset($t['expect']) ? trim(strval($t['expect'])) : '';
 		$start = microtime(true);
 		$code = 0;
@@ -707,11 +731,21 @@ class HealthprobeApi extends API
 			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
 			/* 跟随 30x 时只允许 HTTP/HTTPS，防止被探测站把探针重定向到
-			 * file:// / gopher:// 等协议读取容器本地文件（与 notify 同口径）。 */
-			if (defined('CURLOPT_PROTOCOLS') && defined('CURLOPT_REDIR_PROTOCOLS')
-				&& defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
+			 * file:// / gopher:// 等协议读取容器本地文件（与 notify 同口径）。
+			 * 旧 libcurl 缺 REDIR_PROTOCOLS 时关闭自动跟随，避免跳转绕过限制。 */
+			if (defined('CURLOPT_PROTOCOLS')
+				&& defined('CURLPROTO_HTTP')
+				&& defined('CURLPROTO_HTTPS')) {
 				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+					curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				}
+				else {
+					curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+				}
+			}
+			else {
+				curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
 			}
 			curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
@@ -731,12 +765,16 @@ class HealthprobeApi extends API
 			}
 
 			$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
+			/* 不显式调用 curl_close()：PHP 8.5 已弃用；句柄随作用域自动释放。 */
 		}
 		else {
 			$ctx = stream_context_create(array(
 				'http' => array(
 					'method' => 'GET',
 					'timeout' => $timeout,
+					/* 流封装无协议白名单：限制跟随次数上限为 3，避免被探测站
+					 * 返回长跳转链/循环跳转拖死探针；同时目标 URL 已在上方边界
+					 * 强校验为 http(s)。 */
 					'follow_location' => 1,
 					'max_redirects' => 3,
 					'user_agent' => 'NextPanel-HealthProbe/1.0',
@@ -782,7 +820,7 @@ class HealthprobeApi extends API
 			return array('ok' => false, 'latency' => $ms, 'reason' => 'http code=' . $code);
 		}
 
-		if ($expect !== '' && stripos($body, $expect) === false) {
+		if ($expect !== '' && (stripos($body, $expect) === false)) {
 			return array('ok' => false, 'latency' => $ms, 'reason' => 'body missing expect "' . $expect . '"');
 		}
 
@@ -797,8 +835,9 @@ class HealthprobeApi extends API
 			return array('ok' => false, 'latency' => 0, 'reason' => 'empty host');
 		}
 
-		/* 拒绝以 '-' 开头的 host：即使 escapeshellarg 包成单参数，ping 的 getopt
-		 * 仍会把它当选项解析（如 -f 泛洪/改变行为），必须从字符边界挡掉。 */
+		/* 拒绝以 '-' 开头的 host（即使 escapeshellarg 包成单参数，ping 的 getopt
+		 * 仍会把 '-' 开头参数当选项解析，如 -f 泛洪/改变行为），其余字符集仍
+		 * 仅放行字母/数字/._-:，非法字符一律从字符边界挡掉。 */
 		if ($host[0] === '-' || !preg_match('/^[A-Za-z0-9_.:\-]+$/', $host)) {
 			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid host chars');
 		}
@@ -909,6 +948,33 @@ class HealthprobeApi extends API
 			if (!preg_match('#^https?://[^/?\#\s]+#i', $check_url)) {
 				setLastError('url 格式非法（仅支持 http/https 且需包含主机）');
 				return false;
+			}
+
+			/* 入库边界同样强校验主机（与 probeHttp 执行边界一致）：拒绝 '-'
+			 * 开头主机、畸形域名标签、非 IPv6 方括号字面量，避免入库后被
+			 * 探针直接使用。私有网段仍允许（内网/回环健康检查是常见用法）。 */
+			$check_host = parse_url($check_url, PHP_URL_HOST);
+
+			if (!is_string($check_host) || $check_host === '') {
+				setLastError('url 主机非法');
+				return false;
+			}
+
+			if (substr($check_host, 0, 1) === '[' || substr($check_host, -1) === ']') {
+				$check_bare = trim($check_host, '[]');
+
+				if (!preg_match('/^[0-9A-Fa-f:.]+$/', $check_bare)
+					|| filter_var($check_bare, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+					setLastError('url 主机非法');
+					return false;
+				}
+			}
+			else if (filter_var($check_host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+				if (strlen($check_host) > 253
+					|| !preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)*[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/', $check_host)) {
+					setLastError('url 主机非法');
+					return false;
+				}
 			}
 		}
 
