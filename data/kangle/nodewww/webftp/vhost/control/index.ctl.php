@@ -548,6 +548,7 @@ class IndexControl extends Control
 		$vhost = getRole('vhost');
 		$user = ep_vhost_user($vhost);
 		$this->_tpl->assign('user', $user);
+		$this->_tpl->assign('server_ip', ep_server_ip_for_display());
 		return $this->_tpl->fetch('ftp.html');
 	}
 

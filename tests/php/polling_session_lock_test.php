@@ -37,8 +37,9 @@
  *     （fpm 容器探测最长 10s、重启最长 30s）、webftp::upsave / rm / parse / compress /
  *     decompress（大文件/大目录/节点打包）、ssl::sslForm / ssl（check_ssl/重载引擎）
  *
- * 反例：webapp::ajaxCheckDownload 完成时会 unset $_SESSION['webapp_download']，
- * 释放过早会把这次写入丢掉，因此明确不应在该动作内释放；
+ * 特例：webapp::ajaxCheckDownload 在下载期间每 2 秒轮询、单次远程查询最长 10 秒，
+ * 必须在远程查询前释放会话锁避免阻塞同浏览器其它请求；完成时短暂重开会话清理
+ * 下载标记后立即关闭，因此不能简单按「不释放」处理。
  * webapp::install 只有 step=0 分支不写会话，step>=1 仍会写下载会话，不能整体释放。
  */
 $root = dirname(__DIR__, 2);
@@ -334,8 +335,14 @@ foreach ($cases as $case) {
 
 $dl_src = (string) @file_get_contents($web . '/vhost/control/webapp.ctl.php');
 $dl_body = polling_extract_body($dl_src, 'ajaxCheckDownload');
-polling_check('webapp::ajaxCheckDownload 不提前释放（完成后仍需写会话）',
-	$dl_body !== null && strpos($dl_body, 'ep_session_release_lock()') === false);
+$dl_rel = $dl_body !== null ? strpos($dl_body, 'ep_session_release_lock()') : false;
+$dl_call = $dl_body !== null ? strpos($dl_body, "new WhmCall('shell.whm', 'query')") : false;
+$dl_reopen = $dl_body !== null ? strpos($dl_body, "if (function_exists('ep_session_start') && ep_session_start()) {") : false;
+$dl_close = $dl_body !== null ? strpos($dl_body, 'session_write_close();') : false;
+polling_check('webapp::ajaxCheckDownload 远程查询前释放锁、完成后短暂重开会话清理下载标记',
+	$dl_body !== null && $dl_rel !== false && $dl_call !== false && $dl_rel < $dl_call
+	&& strpos($dl_body, 'ep_session_release_lock()') !== false
+	&& $dl_reopen !== false && $dl_close !== false);
 
 $inst_body = polling_extract_body($dl_src, 'install');
 $inst_step0 = $inst_body !== null ? strpos($inst_body, 'if ($step == 0)') : false;

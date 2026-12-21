@@ -228,6 +228,13 @@ function functoin_checkon(url,data)
 		}
 	}
 
+	/* 无障碍辅助文案由 common/head.html 在 <html> 的 data-a11y-* 属性注入；未注入或为空时回退中文兜底。 */
+	function epA11yLabel(attr, fallback) {
+		var root = document.documentElement;
+		var val = root && root.getAttribute ? root.getAttribute(attr) : '';
+		return val ? val : fallback;
+	}
+
 	/* ---- 轻提示 ---- */
 	var toastHost = null;
 
@@ -615,7 +622,7 @@ function functoin_checkon(url,data)
 					box.__epTableA11y = true;
 					box.setAttribute('tabindex', '0');
 					box.setAttribute('role', 'region');
-					box.setAttribute('aria-label', '数据表格，可左右滚动查看');
+					box.setAttribute('aria-label', epA11yLabel('data-a11y-table', '数据表格，可左右滚动查看'));
 				}
 			} else if (box.__epTableA11y) {
 				box.__epTableA11y = false;
@@ -759,7 +766,7 @@ function functoin_checkon(url,data)
 				var skip = document.createElement('a');
 				skip.className = 'ep-skip-link';
 				skip.href = '#' + main.id;
-				skip.textContent = '跳到主要内容';
+				skip.textContent = epA11yLabel('data-a11y-skip', '跳到主要内容');
 				document.body.insertBefore(skip, document.body.firstChild);
 			}
 		}
@@ -795,8 +802,9 @@ function functoin_checkon(url,data)
 		btn.className = 'ep-backtop';
 		btn.tabIndex = -1;
 		btn.setAttribute('aria-hidden', 'true');
-		btn.setAttribute('aria-label', '返回顶部');
-		btn.setAttribute('title', '返回顶部');
+		var backTopLabel = epA11yLabel('data-a11y-backtop', '返回顶部');
+		btn.setAttribute('aria-label', backTopLabel);
+		btn.setAttribute('title', backTopLabel);
 		btn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg>';
 		document.body.appendChild(btn);
 		function setVisible(visible) {

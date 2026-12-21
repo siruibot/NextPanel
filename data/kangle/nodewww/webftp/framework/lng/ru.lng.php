@@ -68,6 +68,11 @@ $GLOBALS['lang']['ru'] = array(
 	'header_current' => 'Текущая страница',
 	'header_theme' => 'Сменить тему',
 	'header_theme_title' => 'Сменить тему (авто / светлая / тёмная)',
+	/* Accessibility labels consumed by /style/public.js via <html data-ep-a11y-*> */
+	'a11y_skip' => 'Перейти к основному содержимому',
+	'a11y_table_scroll' => 'Таблица данных, прокрутите по горизонтали',
+	'a11y_backtop' => 'Наверх',
+
 	'theme_auto' => 'Авто',
 	'theme_light' => 'Светлая',
 	'theme_dark' => 'Тёмная',

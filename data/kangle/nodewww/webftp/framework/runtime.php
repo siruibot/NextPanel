@@ -278,12 +278,20 @@ function ep_lang_switch_url($locale)
 		$want = 'en';
 	}
 
-	$uri = isset($_SERVER['REQUEST_URI']) ? strval($_SERVER['REQUEST_URI']) : '/';
-	$uri = preg_replace('/([?&])lang=[^&]*&?/', '$1', $uri);
-	$uri = rtrim($uri, '?&');
-	$sep = (strpos($uri, '?') === false) ? '?' : '&';
+	/* 低负载：ep_lang_options() 每次渲染会为 10 种语言各拼一次切换链接，
+	 * 同一请求内 REQUEST_URI 不变，参数清理只做一次并按键缓存。 */
+	static $base_cache = array();
+	$raw_uri = isset($_SERVER['REQUEST_URI']) && is_scalar($_SERVER['REQUEST_URI']) ? strval($_SERVER['REQUEST_URI']) : '/';
 
-	return $uri . $sep . 'lang=' . $want;
+	if (!isset($base_cache[$raw_uri])) {
+		$uri = preg_replace('/([?&])lang=[^&]*&?/', '$1', $raw_uri);
+		$base_cache[$raw_uri] = rtrim($uri, '?&');
+	}
+
+	$base = $base_cache[$raw_uri];
+	$sep = (strpos($base, '?') === false) ? '?' : '&';
+
+	return $base . $sep . 'lang=' . $want;
 }
 
 /**
@@ -293,7 +301,17 @@ function ep_lang_switch_url($locale)
  */
 function ep_lang_options()
 {
+	/* 低负载：Control 构造函数与 fetch() 会对同一请求各取一次语言选项；
+	 * 当前语言与 REQUEST_URI 相同时复用上次结果，避免重复拼 10 个切换链接。 */
+	static $cache = array();
 	$current = ep_locale();
+	$raw_uri = isset($_SERVER['REQUEST_URI']) && is_scalar($_SERVER['REQUEST_URI']) ? strval($_SERVER['REQUEST_URI']) : '';
+	$key = $current . '|' . $raw_uri;
+
+	if (isset($cache[$key])) {
+		return $cache[$key];
+	}
+
 	$options = array();
 
 	foreach (ep_locale_registry() as $code => $meta) {
@@ -308,6 +326,8 @@ function ep_lang_options()
 			'active' => $code === $current,
 		);
 	}
+
+	$cache[$key] = $options;
 
 	return $options;
 }
@@ -351,51 +371,65 @@ function get_number_version()
 
 function is_mobile_request()
 {
-	$_SERVER['ALL_HTTP'] = isset($_SERVER['ALL_HTTP']) ? $_SERVER['ALL_HTTP'] : '';
-	// CLI / 内部调用可能没有 UA，统一兜底为空串，避免未定义索引告警
-	$_SERVER['HTTP_USER_AGENT'] = isset($_SERVER['HTTP_USER_AGENT']) ? $_SERVER['HTTP_USER_AGENT'] : '';
+	/* 低负载：UA / Accept / WAP 头在同一请求内不变，原实现每次调用都重复
+	 * strtolower 与正则、并在 tpl::singleton() 等路径多次触发。按输入缓存结果。 */
+	static $cache = array();
+	$_SERVER['ALL_HTTP'] = isset($_SERVER['ALL_HTTP']) && is_scalar($_SERVER['ALL_HTTP']) ? strval($_SERVER['ALL_HTTP']) : '';
+	/* CLI / 内部调用可能没有 UA，统一兜底为空串，避免未定义索引告警 */
+	$_SERVER['HTTP_USER_AGENT'] = isset($_SERVER['HTTP_USER_AGENT']) && is_scalar($_SERVER['HTTP_USER_AGENT']) ? strval($_SERVER['HTTP_USER_AGENT']) : '';
+	$ua = $_SERVER['HTTP_USER_AGENT'];
+	$accept = isset($_SERVER['HTTP_ACCEPT']) && is_scalar($_SERVER['HTTP_ACCEPT']) ? strval($_SERVER['HTTP_ACCEPT']) : '';
+	$all_http = $_SERVER['ALL_HTTP'];
+	$wap = isset($_SERVER['HTTP_X_WAP_PROFILE']) ? 1 : 0;
+	$profile = isset($_SERVER['HTTP_PROFILE']) ? 1 : 0;
+	$key = $ua . "\n" . $accept . "\n" . $all_http . '|' . $wap . $profile;
+
+	if (isset($cache[$key])) {
+		return $cache[$key];
+	}
+
+	$ua_lower = strtolower($ua);
+	$accept_lower = strtolower($accept);
 	$mobile_browser = 0;
 
-	if (preg_match('/(up.browser|up.link|mmp|symbian|smartphone|midp|wap|phone|iphone|ipad|ipod|android|xoom)/i', strtolower($_SERVER['HTTP_USER_AGENT']))) {
+	if (preg_match('/(up.browser|up.link|mmp|symbian|smartphone|midp|wap|phone|iphone|ipad|ipod|android|xoom)/i', $ua_lower)) {
 		++$mobile_browser;
 	}
 
-	if (isset($_SERVER['HTTP_ACCEPT']) && strpos(strtolower($_SERVER['HTTP_ACCEPT']), 'application/vnd.wap.xhtml+xml') !== false) {
+	if (strpos($accept_lower, 'application/vnd.wap.xhtml+xml') !== false) {
 		++$mobile_browser;
 	}
 
-	if (isset($_SERVER['HTTP_X_WAP_PROFILE'])) {
+	if ($wap) {
 		++$mobile_browser;
 	}
 
-	if (isset($_SERVER['HTTP_PROFILE'])) {
+	if ($profile) {
 		++$mobile_browser;
 	}
 
-	$mobile_ua = strtolower(substr($_SERVER['HTTP_USER_AGENT'], 0, 4));
+	$mobile_ua = substr($ua_lower, 0, 4);
 	$mobile_agents = array('w3c ', 'acs-', 'alav', 'alca', 'amoi', 'audi', 'avan', 'benq', 'bird', 'blac', 'blaz', 'brew', 'cell', 'cldc', 'cmd-', 'dang', 'doco', 'eric', 'hipt', 'inno', 'ipaq', 'java', 'jigs', 'kddi', 'keji', 'leno', 'lg-c', 'lg-d', 'lg-g', 'lge-', 'maui', 'maxo', 'midp', 'mits', 'mmef', 'mobi', 'mot-', 'moto', 'mwbp', 'nec-', 'newt', 'noki', 'oper', 'palm', 'pana', 'pant', 'phil', 'play', 'port', 'prox', 'qwap', 'sage', 'sams', 'sany', 'sch-', 'sec-', 'send', 'seri', 'sgh-', 'shar', 'sie-', 'siem', 'smal', 'smar', 'sony', 'sph-', 'symb', 't-mo', 'teli', 'tim-', 'tosh', 'tsm-', 'upg1', 'upsi', 'vk-v', 'voda', 'wap-', 'wapa', 'wapi', 'wapp', 'wapr', 'webc', 'winw', 'winw', 'xda', 'xda-');
 
 	if (in_array($mobile_ua, $mobile_agents)) {
 		++$mobile_browser;
 	}
 
-	if (strpos(strtolower($_SERVER['ALL_HTTP']), 'operamini') !== false) {
+	if (strpos(strtolower($all_http), 'operamini') !== false) {
 		++$mobile_browser;
 	}
 
-	if (strpos(strtolower($_SERVER['HTTP_USER_AGENT']), 'windows') !== false) {
+	if (strpos($ua_lower, 'windows') !== false) {
 		$mobile_browser = 0;
 	}
 
-	if (strpos(strtolower($_SERVER['HTTP_USER_AGENT']), 'windows phone') !== false) {
+	if (strpos($ua_lower, 'windows phone') !== false) {
 		++$mobile_browser;
 	}
 
-	if (0 < $mobile_browser) {
-		return true;
-	}
+	$cache[$key] = (0 < $mobile_browser);
 
-	return false;
+	return $cache[$key];
 }
 
 /**
@@ -1496,7 +1530,7 @@ function registerRole($role, $user)
 		@session_regenerate_id(true);
 	}
 
-	$_SESSION['janbao_role_ip'][$role] = $_SERVER['REMOTE_ADDR'];
+	$_SESSION['janbao_role_ip'][$role] = isset($_SERVER['REMOTE_ADDR']) && is_scalar($_SERVER['REMOTE_ADDR']) ? strval($_SERVER['REMOTE_ADDR']) : '';
 	$_SESSION['janbao_role'][$role] = $user;
 
 	// M5 / HARD-25：原实现为 `assert(isRole($role))`。
@@ -2334,6 +2368,40 @@ function ep_request_hostname()
 }
 
 /**
+ * 面板显示用的服务器地址：基于已过滤的 Host 推导，避免模板直接调用
+ * gethostbyname($smarty.server.SERVER_NAME) 把任意 Host 头原样回显成 XSS。
+ *
+ * 解析失败时 gethostbyname() 会原样返回输入，因此输入必须先经
+ * ep_request_hostname() 白名单过滤；最终结果再做一次字符集合收敛。
+ *
+ * @return string
+ */
+function ep_server_ip_for_display()
+{
+	static $cache = array();
+
+	$host = ep_request_hostname();
+
+	if ($host === '') {
+		return '';
+	}
+
+	if (isset($cache[$host])) {
+		return $cache[$host];
+	}
+
+	if ($host[0] === '[') {
+		$cache[$host] = $host;
+		return $cache[$host];
+	}
+
+	$resolved = gethostbyname($host);
+	$cache[$host] = preg_replace('/[^A-Za-z0-9.:-]/', '', is_string($resolved) ? $resolved : '');
+
+	return $cache[$host];
+}
+
+/**
  * 解析主机名为全部 IP（A + AAAA），IP 字面量归一后原样返回。
  *
  * 为什么不用 gethostbyname()：解析失败时它会把输入原样返回，IPv6 字面量、
@@ -3037,20 +3105,27 @@ function csrf_origin_host($url)
  */
 function csrf_same_origin()
 {
-	$host = isset($_SERVER['HTTP_HOST']) ? strtolower(strval($_SERVER['HTTP_HOST'])) : '';
+	$host_raw = isset($_SERVER['HTTP_HOST']) && is_scalar($_SERVER['HTTP_HOST']) ? trim(strval($_SERVER['HTTP_HOST'])) : '';
 
 	// 拿不到 Host（CLI / 内部调用）时不额外收紧，避免误伤
-	if ($host === '') {
+	if ($host_raw === '') {
 		return true;
 	}
 
-	// Origin 优先：规范上跨站与同站的 POST 都会带
-	if (isset($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN'] !== '') {
-		return csrf_origin_host($_SERVER['HTTP_ORIGIN']) === $host;
+	/* 归一化当前 Host：浏览器 Origin 对默认端口不带 :80/:443，而 Host 可能带，
+	 * 直接用原始 Host 比较会把同源请求误判为跨源。 */
+	$host = csrf_origin_host((is_https() ? 'https' : 'http') . '://' . $host_raw);
+	if ($host === '') {
+		$host = strtolower($host_raw);
 	}
 
-	if (isset($_SERVER['HTTP_REFERER']) && $_SERVER['HTTP_REFERER'] !== '') {
-		return csrf_origin_host($_SERVER['HTTP_REFERER']) === $host;
+	// Origin 优先：规范上跨站与同站的 POST 都会带
+	if (isset($_SERVER['HTTP_ORIGIN']) && is_scalar($_SERVER['HTTP_ORIGIN']) && $_SERVER['HTTP_ORIGIN'] !== '') {
+		return csrf_origin_host(strval($_SERVER['HTTP_ORIGIN'])) === $host;
+	}
+
+	if (isset($_SERVER['HTTP_REFERER']) && is_scalar($_SERVER['HTTP_REFERER']) && $_SERVER['HTTP_REFERER'] !== '') {
+		return csrf_origin_host(strval($_SERVER['HTTP_REFERER'])) === $host;
 	}
 
 	// 两者都不带：多为 curl 等自动化客户端，放行（它们本来也能直接带 token）
@@ -3777,13 +3852,21 @@ function ep_request_id()
 
 function ep_log_dir()
 {
+	static $cached = null;
+
+	if ($cached !== null) {
+		return $cached === '' ? null : $cached;
+	}
+
 	$dir = dirname(SYS_ROOT) . '/../../var/log';
 
 	if (!is_dir($dir)) {
 		@mkdir($dir, 0700, true);
 	}
 
-	return is_dir($dir) ? $dir : null;
+	$cached = is_dir($dir) ? $dir : '';
+
+	return $cached === '' ? null : $cached;
 }
 
 /**
@@ -3824,8 +3907,11 @@ function ep_log_error($message)
 	if ($dir !== null && is_writable($dir)) {
 		$file = $dir . '/php-error.log';
 		@error_log($line, 3, $file);
-		// 日志可能含文件路径/请求参数，只允许属主读取
-		@chmod($file, 0600);
+		// 日志可能含文件路径/请求参数，只允许属主读取；权限已收紧时不再重复 chmod。
+		$log_perms = @fileperms($file);
+		if ($log_perms === false || ($log_perms & 07777) !== 0600) {
+			@chmod($file, 0600);
+		}
 		return;
 	}
 

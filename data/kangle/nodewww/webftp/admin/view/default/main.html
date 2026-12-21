@@ -119,7 +119,7 @@
         <div class="ep-table-responsive">
         <table class="table ep-table-plain">
           <tbody>
-            <tr><td class="ep-muted">{{$lang.main_server_ip|default:'Server IP'}}</td><td>{{gethostbyname($smarty.server.SERVER_NAME)}}</td></tr>
+            <tr><td class="ep-muted">{{$lang.main_server_ip|default:'Server IP'}}</td><td>{{$server_ip|escape}}</td></tr>
             <tr><td class="ep-muted">{{$lang.main_kangle_version|default:'Engine Core Version'}}</td><td>{{$kangle_type}} {{$kangle_version}}</td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory|default:'Memory'}}</td><td id="mem"><span class="skeleton ep-skeleton-line"></span></td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory_usage|default:'Memory Usage'}}</td><td>
@@ -146,7 +146,7 @@
         <ul class="ep-status-list">
           <li><span>{{$lang.main_web_mysql|default:'Web / MySQL Service'}}</span><span id="node-status" aria-live="polite"><span class="badge badge-warning">{{$lang.main_status_checking|default:'Checking'}}</span></span></li>
           <li><span>{{$lang.main_dns|default:'Intelligent DNS Service'}}</span><span id="dns-status" aria-live="polite"><span class="badge badge-warning">{{$lang.main_status_checking|default:'Checking'}}</span></span></li>
-          <li><span>{{$lang.main_admin|default:'Administrator'}}</span><span class="ep-muted">{{$role.admin}}</span></li>
+          <li><span>{{$lang.main_admin|default:'Administrator'}}</span><span class="ep-muted">{{$role.admin|escape}}</span></li>
         </ul>
 
         <div class="ep-section-title">{{$lang.main_quick_actions|default:'Quick Actions'}}</div>

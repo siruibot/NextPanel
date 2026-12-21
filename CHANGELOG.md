@@ -186,6 +186,46 @@
 
 ### Changed
 
+- 模板 Host/角色 XSS 收口、运行时低负载缓存、下载轮询会话锁与安全预设抗污染扩展：
+  - 模板输出安全：[main.html](data/kangle/nodewww/webftp/admin/view/default/main.html)、
+    [showVhost.html](data/kangle/nodewww/webftp/admin/view/default/vhostproduct/showVhost.html)、
+    [ftp.html](data/kangle/nodewww/webftp/vhost/view/default/ftp.html) 移除
+    `gethostbyname($smarty.server.SERVER_NAME)` 裸回显，改由控制器调用
+    [runtime.php](data/kangle/nodewww/webftp/framework/runtime.php) 新增
+    `ep_server_ip_for_display()`（基于已过滤 Host 推导并按 Host 缓存）后以 `|escape` 输出；
+    `main.html` 管理员名补 `|escape`；备份恢复页命令不再由控制器拼 HTML 标签，
+    [restore.html](data/kangle/nodewww/webftp/admin/view/default/backup/restore.html)
+    改用 `{{$cmd|escape}}` 展示并修复未闭合 `<span>`/`</font>` 标记。
+  - 低负载/高并发：`ep_lang_switch_url()` 与 `ep_lang_options()` 按请求 URI 缓存，
+    避免同请求重复拼接 10 语种链接；`is_mobile_request()` 结果按输入缓存且只做一次
+    小写转换；`ep_log_dir()` 进程内缓存、`ep_log_error()` 权限已 0600 时不再重复 chmod；
+    `registerRole()` 写客户端 IP 前补 `REMOTE_ADDR` 存在性守卫；
+    `csrf_same_origin()` 归一化当前 Host 默认端口（修复 Host 带 `:80`/`:443` 时同源请求误判）；
+    [webapp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php) 应用下载状态轮询
+    在远程 WHM 查询前释放文件会话锁，完成后短暂重开会话清理下载标记，避免 2 秒一次轮询
+    在慢响应期间阻塞同浏览器其它请求。
+  - 可靠性：[hsts.api.php](data/kangle/nodewww/webftp/framework/api/hsts.api.php) 修改既有策略时
+    先记录旧头值，新链写入失败按原值回滚，避免一次失败的修改把站点原有 HSTS 保护静默删除。
+  - 抗污染/抗劫持：Web/CDN 预设新增 `Remote-User`/`Remote-Email`/`Remote-Groups`/
+    `X-Auth-Request-Refresh-Token`/`X-Forwarded-Refresh-Token` 认证代理与刷新令牌伪造头拒绝，
+    新增 `True-Client-IP`/`CF-Connecting-IP`/`Fastly-Client-IP`/`X-Cluster-Client-IP`
+    来源 IP 头语法校验（防日志/ACL/缓存键污染），响应加固新增剥离 `X-Debug-Info`、
+    `X-Debug-Id`、`X-Debug-Data`、`X-Php-Version`、`X-Php-Sapi`、`X-Exception-File`、
+    `X-Exception-Line`；安全页文案同步。
+  - UI/渲染：无障碍跳转主内容、宽表滚动、返回顶部文案改由 `common/head.html` 按语言
+    通过 `<html data-a11y-*>` 注入（10 个语言包补齐 `a11y_skip`/`a11y_table_scroll`/
+    `a11y_backtop` 键），[public.js](data/kangle/nodewww/webftp/style/public.js) 读取并保留
+    中文兜底，非中文界面不再出现中文读屏文案；
+    [ep-chart.js](data/kangle/nodewww/webftp/style/js/ep-chart.js) 在 ResizeObserver 可用时
+    不再额外挂 `window.resize` 重复重绘。
+  - 测试：新增 [round134_ui_security_runtime_test.php](tests/php/round134_ui_security_runtime_test.php)
+    （28 PASS）；[security_preset_test.php](tests/php/security_preset_test.php) 298 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 211 PASS；
+    [ui-test.sh](tests/ui-test.sh) 517 PASS、[kangle-test.sh](tests/kangle-test.sh) 1766 PASS。
+  - 回归：`make php-test` 130 个单测文件全部通过、`kangle-test.sh` 1766 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 517 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 修复安全补丁归档链接校验 pipefail 漏判，安全开关原子写入与 mTLS 指纹/调试详情头防护：
   - [security-patch-sync.sh](tools/security-patch-sync.sh)：修复 phpMyAdmin 归档校验中
     `tar -tvzf | grep -qE` 在 `set -o pipefail` 下因 grep 提前退出触发 tar SIGPIPE（141）

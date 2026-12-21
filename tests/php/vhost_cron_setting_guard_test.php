@@ -251,6 +251,13 @@ if (!function_exists('ep_request_hostname')) {
 	}
 }
 
+if (!function_exists('ep_server_ip_for_display')) {
+	function ep_server_ip_for_display()
+	{
+		return '127.0.0.1';
+	}
+}
+
 if (!function_exists('ep_write_file_atomic')) {
 	function ep_write_file_atomic($file, $content, $mode = 0600)
 	{

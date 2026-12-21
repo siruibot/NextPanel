@@ -63,6 +63,15 @@ function show_vhost()
       {{/if}}
     </div>
   </div>
-  <div id='cmd'>{{$cmd}}</div>
+  {{if $cmd}}
+  <div class="ep-card">
+    <div class="ep-card-body">
+      <p class="ep-text-danger">由于恢复数据时运行时间超过PHP限制，请在命令行下运行以下命令来恢复
+        <button type="button" class="ep-linklike" data-ep-call="show_vhost">恢复单个网站</button>
+      </p>
+      <pre class="ep-code-panel"><code>{{$cmd|escape}}</code></pre>
+    </div>
+  </div>
+  {{/if}}
 </div>
 {{include file='common/foot.html'}}

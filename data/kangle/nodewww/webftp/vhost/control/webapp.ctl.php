@@ -412,6 +412,11 @@ class WebappControl extends Control
 			$this->exitJson(array('code' => 500, 'appid' => $appid));
 		}
 
+		/* 高并发：该接口在下载期间每 2 秒轮询一次，WHM 查询最长 10 秒。
+		 * 先释放文件会话锁，避免慢响应期间阻塞同一浏览器其它标签页/请求；
+		 * 仅在确认结束后短暂重开会话清理下载标记。 */
+		ep_session_release_lock();
+
 		$whmcall = new WhmCall('shell.whm', 'query');
 		$whmcall->addParam('session', $download['session']);
 		$result = $whm->call($whmcall, 10);
@@ -424,7 +429,12 @@ class WebappControl extends Control
 			$ret['finished'] = 0;
 		}
 		elseif ($code === 200) {
-			unset($_SESSION['webapp_download'][$key]);
+			if (function_exists('ep_session_start') && ep_session_start()) {
+				if (isset($_SESSION['webapp_download'][$key])) {
+					unset($_SESSION['webapp_download'][$key]);
+				}
+				session_write_close();
+			}
 		}
 
 		$this->exitJson($ret);

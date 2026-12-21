@@ -136,6 +136,15 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_XFWDCERTFPR = 'secpreset_poison_xfwdcertfpr_v1';
 	const CHAIN_POISON_XSSLCLIENTSAN = 'secpreset_poison_xsslclientsan_v1';
 	const CHAIN_POISON_XCLIENTCERTDN = 'secpreset_poison_xclientcertdn_v1';
+	const CHAIN_POISON_REMOTEUSER = 'secpreset_poison_remoteuser_v1';
+	const CHAIN_POISON_REMOTEEMAIL = 'secpreset_poison_remoteemail_v1';
+	const CHAIN_POISON_REMOTEGROUPS = 'secpreset_poison_remotegroups_v1';
+	const CHAIN_POISON_XAUTHREQREFRESH = 'secpreset_poison_xauthreqrefresh_v1';
+	const CHAIN_POISON_XFWDREFRESH = 'secpreset_poison_xfwdrefresh_v1';
+	const CHAIN_POISON_TRUECLIENTIP = 'secpreset_poison_trueclientip_v1';
+	const CHAIN_POISON_CFCONNECTINGIP = 'secpreset_poison_cfconnectingip_v1';
+	const CHAIN_POISON_FASTLYCLIENTIP = 'secpreset_poison_fastlyclientip_v1';
+	const CHAIN_POISON_XCLUSTERCLIENTIP = 'secpreset_poison_xclusterclientip_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2131,6 +2140,13 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_XFWDCERTFPR => 'X-Forwarded-Client-Cert-Fingerprint',
 			self::CHAIN_POISON_XSSLCLIENTSAN => 'X-SSL-Client-San',
 			self::CHAIN_POISON_XCLIENTCERTDN => 'X-Client-Cert-DN',
+			/* 认证代理身份头（Authelia/oauth2-proxy 体系）与刷新令牌头：应用若信任这些头
+			 * 即可伪造登录身份或续期令牌，统一拒绝。 */
+			self::CHAIN_POISON_REMOTEUSER => 'Remote-User',
+			self::CHAIN_POISON_REMOTEEMAIL => 'Remote-Email',
+			self::CHAIN_POISON_REMOTEGROUPS => 'Remote-Groups',
+			self::CHAIN_POISON_XAUTHREQREFRESH => 'X-Auth-Request-Refresh-Token',
+			self::CHAIN_POISON_XFWDREFRESH => 'X-Forwarded-Refresh-Token',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2718,6 +2734,61 @@ class SecpresetAPI extends API
 				}
 			}
 
+			/* CDN/云网关客户端 IP 头污染校验：True-Client-IP / CF-Connecting-IP /
+			 * Fastly-Client-IP / X-Cluster-Client-IP 常被应用用于来源 IP 判定，
+			 * 缺头放行，存在时仅允许合法 IPv4/IPv6（支持代理逗号列表），拒绝任意
+			 * 字符串污染日志、ACL、限速键与缓存键。 */
+			$cdnIpHeaders = array(
+				self::CHAIN_POISON_TRUECLIENTIP => 'True-Client-IP',
+				self::CHAIN_POISON_CFCONNECTINGIP => 'CF-Connecting-IP',
+				self::CHAIN_POISON_FASTLYCLIENTIP => 'Fastly-Client-IP',
+				self::CHAIN_POISON_XCLUSTERCLIENTIP => 'X-Cluster-Client-IP',
+			);
+
+			if (empty($poisonErrors)) {
+				$cdnIpItem = '(?:' . $cipIpv4 . '|' . $cipIpv6 . ')';
+				$cdnIpVal = '^' . $cdnIpItem . '(?:[[:space:]]*,[[:space:]]*' . $cdnIpItem . ')*$';
+
+				foreach ($cdnIpHeaders as $cdnChain => $cdnHeader) {
+					$cdnArr = array('action' => 'deny', 'name' => $cdnChain);
+					$cdnModels = array(
+						'acl_header#present' => array(
+							'header' => $cdnHeader,
+							'regex' => 1,
+							'nc' => 1,
+							'val' => '.*',
+						),
+						'acl_header#allow' => array(
+							'header' => $cdnHeader,
+							'revers' => 1,
+							'regex' => 1,
+							'nc' => 1,
+							'val' => $cdnIpVal,
+						),
+					);
+					$cdnExists = $access->findChain(self::TABLE_DENY, $cdnChain);
+
+					if (!$cdnExists) {
+						if ($access->addChain(self::TABLE_DENY, $cdnArr, $cdnModels)) {
+							$poisonAdded = true;
+						}
+						else {
+							$poisonErrors[] = $cdnHeader . ' 污染校验规则写入失败';
+							break;
+						}
+					}
+					else if ($needRefresh) {
+						if ($access->editChain(self::TABLE_DENY, $cdnArr, $cdnModels)) {
+							$poisonAdded = true;
+						}
+						else {
+							$poisonErrors[] = $cdnHeader . ' 污染校验规则更新失败';
+							break;
+						}
+					}
+				}
+			}
+
 			/* Forwarded（RFC 7239）转发头污染校验：仅允许标准主机/协议/IPv6/端口与
 			 * 引号包裹值的字符集，拒绝尖括号、斜杠、花括号、百分号编码等载荷污染
 			 * 路由、绝对 URL 与缓存键。 */
@@ -3066,6 +3137,13 @@ class SecpresetAPI extends API
 			'mark_remove_header#xphperrormsg' => array('attr' => 'X-Php-Error-Message', 'val' => '.*'),
 			'mark_remove_header#xphperrorfile' => array('attr' => 'X-Php-Error-File', 'val' => '.*'),
 			'mark_remove_header#xphperrorline' => array('attr' => 'X-Php-Error-Line', 'val' => '.*'),
+			'mark_remove_header#xdebuginfo' => array('attr' => 'X-Debug-Info', 'val' => '.*'),
+			'mark_remove_header#xdebugid' => array('attr' => 'X-Debug-Id', 'val' => '.*'),
+			'mark_remove_header#xdebugdata' => array('attr' => 'X-Debug-Data', 'val' => '.*'),
+			'mark_remove_header#xphpversion' => array('attr' => 'X-Php-Version', 'val' => '.*'),
+			'mark_remove_header#xphpsapi' => array('attr' => 'X-Php-Sapi', 'val' => '.*'),
+			'mark_remove_header#xexceptionfile' => array('attr' => 'X-Exception-File', 'val' => '.*'),
+			'mark_remove_header#xexceptionline' => array('attr' => 'X-Exception-Line', 'val' => '.*'),
 		);
 
 		if (empty($blockErrors) && !$respAccess->findChain('BEGIN', self::CHAIN_RESP_HARDENING)) {

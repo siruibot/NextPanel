@@ -2958,5 +2958,66 @@ foreach ($round133Hard as $key => $attr) {
 }
 preset_check('响应链剥离调试堆栈/PHP 错误详情补充头', $round133HardOk);
 
+$round134Poison = array(
+	'secpreset_poison_remoteuser_v1' => 'Remote-User',
+	'secpreset_poison_remoteemail_v1' => 'Remote-Email',
+	'secpreset_poison_remotegroups_v1' => 'Remote-Groups',
+	'secpreset_poison_xauthreqrefresh_v1' => 'X-Auth-Request-Refresh-Token',
+	'secpreset_poison_xfwdrefresh_v1' => 'X-Forwarded-Refresh-Token',
+);
+$round134PoisonOk = true;
+foreach ($round134Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| intval($chains[$cname]['models']['acl_header']['regex']) !== 1
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round134PoisonOk = false;
+	}
+}
+preset_check('新增认证代理身份/刷新令牌伪造头拦截链（Web 请求侧）', $round134PoisonOk);
+
+$round134IpHeaders = array(
+	'secpreset_poison_trueclientip_v1' => 'True-Client-IP',
+	'secpreset_poison_cfconnectingip_v1' => 'CF-Connecting-IP',
+	'secpreset_poison_fastlyclientip_v1' => 'Fastly-Client-IP',
+	'secpreset_poison_xclusterclientip_v1' => 'X-Cluster-Client-IP',
+);
+$round134IpOk = true;
+foreach ($round134IpHeaders as $cname => $hname) {
+	if (!isset($chains[$cname])
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header#present'], $chains[$cname]['models']['acl_header#allow'])
+		|| $chains[$cname]['models']['acl_header#present']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header#allow']['header'] !== $hname
+		|| intval($chains[$cname]['models']['acl_header#allow']['revers']) !== 1
+		|| strpos($chains[$cname]['models']['acl_header#allow']['val'], '^') !== 0
+		|| strpos($chains[$cname]['models']['acl_header#allow']['val'], '[[:space:]]*') === false) {
+		$round134IpOk = false;
+	}
+}
+preset_check('CDN/云网关客户端 IP 头（True-Client-IP/CF-Connecting-IP/Fastly-Client-IP/X-Cluster-Client-IP）合法性校验', $round134IpOk);
+
+$round134Hard = array(
+	'mark_remove_header#xdebuginfo' => 'X-Debug-Info',
+	'mark_remove_header#xdebugid' => 'X-Debug-Id',
+	'mark_remove_header#xdebugdata' => 'X-Debug-Data',
+	'mark_remove_header#xphpversion' => 'X-Php-Version',
+	'mark_remove_header#xphpsapi' => 'X-Php-Sapi',
+	'mark_remove_header#xexceptionfile' => 'X-Exception-File',
+	'mark_remove_header#xexceptionline' => 'X-Exception-Line',
+);
+$round134HardOk = is_array($hardChain);
+foreach ($round134Hard as $key => $attr) {
+	if (!$round134HardOk
+		|| !isset($hardChain['models'][$key])
+		|| $hardChain['models'][$key]['attr'] !== $attr
+		|| $hardChain['models'][$key]['val'] !== '.*') {
+		$round134HardOk = false;
+	}
+}
+preset_check('响应链补充剥离调试信息/PHP 版本/异常文件行号头', $round134HardOk);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

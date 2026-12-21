@@ -90,10 +90,12 @@
     ];
     this._resize = this._debounce(this.render.bind(this), 120);
     this._onResize = this.render.bind(this);
-    window.addEventListener('resize', this._resize, { passive: true });
     if (window.ResizeObserver) {
+      /* 低负载：ResizeObserver 已覆盖容器尺寸变化，不再额外挂 window.resize 重复触发重绘。 */
       this._ro = new ResizeObserver(this._resize);
       this._ro.observe(this.el);
+    } else {
+      window.addEventListener('resize', this._resize, { passive: true });
     }
     this._visible = true;
     this._dirty = false;

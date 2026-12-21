@@ -68,6 +68,11 @@ $GLOBALS['lang']['ko'] = array(
 	'header_current' => '현재 페이지',
 	'header_theme' => '테마 전환',
 	'header_theme_title' => '테마 전환(자동 / 라이트 / 다크)',
+	/* Accessibility labels consumed by /style/public.js via <html data-ep-a11y-*> */
+	'a11y_skip' => '본문으로 건너뛰기',
+	'a11y_table_scroll' => '데이터 표, 가로로 스크롤하여 보기',
+	'a11y_backtop' => '맨 위로',
+
 	'theme_auto' => '자동',
 	'theme_light' => '라이트',
 	'theme_dark' => '다크',

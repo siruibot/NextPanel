@@ -72,6 +72,11 @@ $GLOBALS['lang']['en'] = array(
 	'header_current' => 'Current Page',
 	'header_theme' => 'Toggle theme',
 	'header_theme_title' => 'Toggle theme (auto / light / dark)',
+	/* Accessibility labels consumed by /style/public.js via <html data-ep-a11y-*> */
+	'a11y_skip' => 'Skip to main content',
+	'a11y_table_scroll' => 'Data table, scroll horizontally to view',
+	'a11y_backtop' => 'Back to top',
+
 	'theme_auto' => 'Auto',
 	'theme_light' => 'Light',
 	'theme_dark' => 'Dark',

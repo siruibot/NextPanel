@@ -121,7 +121,8 @@ class HstsAPI extends API
 		$domain = $this->normalizeDomain($domain);
 		$access = $this->makeAccess();
 		$name = $this->chainName($domain);
-		$found = $this->chainFound($access->findChain('BEGIN', $name));
+		$found_raw = $access->findChain('BEGIN', $name);
+		$found = $this->chainFound($found_raw);
 
 		if (!$enable) {
 			if (!$found) {
@@ -150,7 +151,14 @@ class HstsAPI extends API
 
 		$models['mark_add_header'] = array('attr' => self::HEADER_NAME, 'val' => $val);
 
+		/* 修改既有策略采用「先删旧链再挂新链」：先记下旧头值，若新链写入失败
+		 * 立即按原值回滚，避免一次失败的修改把站点已有的 HSTS 保护静默删掉。 */
+		$old_value = '';
+
 		if ($found) {
+			$old_nodes = $this->chainNodes($found_raw);
+			$old_value = count($old_nodes) > 0 ? $this->chainMarkValue($old_nodes[0]) : '';
+
 			if (!$access->delChainByName('BEGIN', $name)) {
 				return array('success' => false, 'msg' => '修改失败：内核拒绝删除旧链');
 			}
@@ -161,6 +169,21 @@ class HstsAPI extends API
 		if (!$access->addChain('BEGIN', $arr, $models)) {
 			// 防御：重挂失败可能留下半链，按名清一次（不存在时 500→false，无副作用）
 			$access->delChainByName('BEGIN', $name);
+
+			if ($found && $old_value !== '') {
+				$restore = array();
+
+				if ($domain !== '') {
+					$restore['acl_wide_host'] = array('v' => $domain . '|');
+				}
+
+				$restore['mark_add_header'] = array('attr' => self::HEADER_NAME, 'val' => $old_value);
+
+				if ($access->addChain('BEGIN', $arr, $restore)) {
+					return array('success' => false, 'msg' => '开启失败：内核拒绝写入新链节点，已回滚原 HSTS 配置');
+				}
+			}
+
 			return array('success' => false, 'msg' => '开启失败：内核拒绝写入链节点');
 		}
 

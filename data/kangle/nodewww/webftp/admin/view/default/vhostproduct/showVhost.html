@@ -38,7 +38,7 @@
       <table class="table" cellpadding="0" cellspacing="0">
         <tbody>
           <tr><td class="ep-w-200 ep-fw-500">UID：</td><td>{{$row.uid}}</td></tr>
-          <tr><td class="ep-w-200 ep-fw-500">服务器IP</td><td>{{gethostbyname($smarty.server.SERVER_NAME)}}</td></tr>
+          <tr><td class="ep-w-200 ep-fw-500">服务器IP</td><td>{{$server_ip|escape}}</td></tr>
           <tr><td class="ep-w-200 ep-fw-500">模板</td><td>{{$row.templete|escape}}:{{$row.subtemplete|escape}}</td></tr>
           <tr><td class="ep-w-200 ep-fw-500">服务器路径</td><td>{{$row.doc_root|escape}}</td></tr>
           <tr><td class="ep-w-200 ep-fw-500">创建时间</td><td>{{date("Y-m-d H:i:s",$row.create_time)}}</td></tr>

@@ -88,7 +88,8 @@ class BackupControl extends control
 				$vhost_arg = ' ' . escapeshellarg($vhost_req);
 			}
 
-			$cmd = '<span class="ep-text-danger">由于恢复数据时运行时间超过PHP限制，请在命令行下运行以下命令来恢复<button type="button" class="ep-linklike" data-ep-call="show_vhost">恢复单个网站</button></span><br>';
+			/* 恢复命令不再携带 HTML 标签：由模板输出按钮与提示，命令本身经 |escape 后只读展示。 */
+			$cmd = '';
 
 		if (strncasecmp(PHP_OS, 'WIN', 3) != 0) {
 			$cmd .= 'nohup ';
@@ -113,7 +114,6 @@ class BackupControl extends control
 			$cmd .= ' -f "';
 			$cmd .= dirname(dirname(dirname(__FILE__))) . '/framework/shell.php"' . ' restore ' . escapeshellarg($dir) . $vhost_arg;
 
-			$cmd .= '</font>';
 			$this->_tpl->assign('dir', $dir);
 			$this->_tpl->assign('cmd', $cmd);
 		}

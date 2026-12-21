@@ -72,6 +72,11 @@ $GLOBALS['lang']['zh'] = array(
 	'header_current' => '当前页面',
 	'header_theme' => '切换主题',
 	'header_theme_title' => '切换主题（自动 / 明亮 / 暗黑）',
+	/* Accessibility labels consumed by /style/public.js via <html data-ep-a11y-*> */
+	'a11y_skip' => '跳到主要内容',
+	'a11y_table_scroll' => '数据表格，可左右滚动查看',
+	'a11y_backtop' => '返回顶部',
+
 	'theme_auto' => '自动',
 	'theme_light' => '明亮',
 	'theme_dark' => '暗黑',

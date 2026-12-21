@@ -68,6 +68,11 @@ $GLOBALS['lang']['de'] = array(
 	'header_current' => 'Aktuelle Seite',
 	'header_theme' => 'Design wechseln',
 	'header_theme_title' => 'Design wechseln (automatisch / hell / dunkel)',
+	/* Accessibility labels consumed by /style/public.js via <html data-ep-a11y-*> */
+	'a11y_skip' => 'Zum Hauptinhalt springen',
+	'a11y_table_scroll' => 'Datentabelle, horizontal scrollen zum Anzeigen',
+	'a11y_backtop' => 'Nach oben',
+
 	'theme_auto' => 'Automatisch',
 	'theme_light' => 'Hell',
 	'theme_dark' => 'Dunkel',

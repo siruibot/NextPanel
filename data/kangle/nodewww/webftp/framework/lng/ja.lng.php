@@ -68,6 +68,11 @@ $GLOBALS['lang']['ja'] = array(
 	'header_current' => '現在のページ',
 	'header_theme' => 'テーマ切替',
 	'header_theme_title' => 'テーマ切替（自動 / ライト / ダーク）',
+	/* Accessibility labels consumed by /style/public.js via <html data-ep-a11y-*> */
+	'a11y_skip' => 'メインコンテンツへスキップ',
+	'a11y_table_scroll' => 'データテーブル（横スクロールで表示）',
+	'a11y_backtop' => 'トップへ戻る',
+
 	'theme_auto' => '自動',
 	'theme_light' => 'ライト',
 	'theme_dark' => 'ダーク',

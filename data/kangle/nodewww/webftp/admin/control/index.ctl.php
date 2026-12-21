@@ -227,6 +227,7 @@ class IndexControl extends Control
 		$request_host = ep_request_hostname();
 		$kangle_console_url = 'http://' . ($request_host === '' ? 'localhost' : $request_host) . ':3311/';
 		$this->assign('kangle_console_url', $kangle_console_url);
+		$this->assign('server_ip', ep_server_ip_for_display());
 
 		load_lib('pub:sysinfo');
 		$sysinfo = sys_info();

@@ -687,6 +687,11 @@ class CdnpresetAPI extends API
 			'xfwdcertfpr' => array('secpreset_cdn_poison_xfwdcertfpr_v1', 'X-Forwarded-Client-Cert-Fingerprint', 'xorig'),
 			'xsslclientsan' => array('secpreset_cdn_poison_xsslclientsan_v1', 'X-SSL-Client-San', 'xorig'),
 			'xclientcertdn' => array('secpreset_cdn_poison_xclientcertdn_v1', 'X-Client-Cert-DN', 'xorig'),
+			'remoteuser' => array('secpreset_cdn_poison_remoteuser_v1', 'Remote-User', 'xorig'),
+			'remoteemail' => array('secpreset_cdn_poison_remoteemail_v1', 'Remote-Email', 'xorig'),
+			'remotegroups' => array('secpreset_cdn_poison_remotegroups_v1', 'Remote-Groups', 'xorig'),
+			'xauthreqrefresh' => array('secpreset_cdn_poison_xauthreqrefresh_v1', 'X-Auth-Request-Refresh-Token', 'xorig'),
+			'xfwdrefresh' => array('secpreset_cdn_poison_xfwdrefresh_v1', 'X-Forwarded-Refresh-Token', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -989,6 +994,35 @@ class CdnpresetAPI extends API
 						'regex' => 1,
 						'nc' => 1,
 						'val' => '^' . $cdnXffItem . '(?:[[:space:]]*,[[:space:]]*' . $cdnXffItem . ')*$',
+					),
+				),
+			);
+		}
+
+		$cdnTrustedIpHeaders = array(
+			'trueclientip' => array('secpreset_cdn_poison_trueclientip_v1', 'True-Client-IP'),
+			'cfconnectingip' => array('secpreset_cdn_poison_cfconnectingip_v1', 'CF-Connecting-IP'),
+			'fastlyclientip' => array('secpreset_cdn_poison_fastlyclientip_v1', 'Fastly-Client-IP'),
+			'xclusterclientip' => array('secpreset_cdn_poison_xclusterclientip_v1', 'X-Cluster-Client-IP'),
+		);
+
+		foreach ($cdnTrustedIpHeaders as $ruleKey => $def) {
+			$rules[$ruleKey] = array(
+				'chain' => $def[0],
+				'feature' => 'xorig',
+				'models' => array(
+					'acl_header#present' => array(
+						'header' => $def[1],
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '.*',
+					),
+					'acl_header#allow' => array(
+						'header' => $def[1],
+						'revers' => 1,
+						'regex' => 1,
+						'nc' => 1,
+						'val' => '^' . $cdnRealIpItem . '(?:[[:space:]]*,[[:space:]]*' . $cdnRealIpItem . ')*$',
 					),
 				),
 			);
@@ -1375,6 +1409,13 @@ class CdnpresetAPI extends API
 						'mark_remove_header#xphperrormsg' => array('attr' => 'X-Php-Error-Message', 'val' => '.*'),
 						'mark_remove_header#xphperrorfile' => array('attr' => 'X-Php-Error-File', 'val' => '.*'),
 						'mark_remove_header#xphperrorline' => array('attr' => 'X-Php-Error-Line', 'val' => '.*'),
+						'mark_remove_header#xdebuginfo' => array('attr' => 'X-Debug-Info', 'val' => '.*'),
+						'mark_remove_header#xdebugid' => array('attr' => 'X-Debug-Id', 'val' => '.*'),
+						'mark_remove_header#xdebugdata' => array('attr' => 'X-Debug-Data', 'val' => '.*'),
+						'mark_remove_header#xphpversion' => array('attr' => 'X-Php-Version', 'val' => '.*'),
+						'mark_remove_header#xphpsapi' => array('attr' => 'X-Php-Sapi', 'val' => '.*'),
+						'mark_remove_header#xexceptionfile' => array('attr' => 'X-Exception-File', 'val' => '.*'),
+						'mark_remove_header#xexceptionline' => array('attr' => 'X-Exception-Line', 'val' => '.*'),
 						'mark_add_header#hsts' => array(
 							'attr' => 'Strict-Transport-Security',
 							'val' => 'max-age=31536000',

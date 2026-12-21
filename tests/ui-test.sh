@@ -650,7 +650,7 @@ if grep -rnE "href=javascript:|action=javascript:|location='javascript:" \
 else
   ok "控制器输出无 javascript: 伪协议"
 fi
-has admin/control/backup.ctl.php 'data-ep-call="show_vhost"' \
+has admin/view/default/backup/restore.html 'data-ep-call="show_vhost"' \
   && ok "备份恢复页「恢复单个网站」改走公共委托" || bad "备份恢复页仍用伪协议链接"
 
 # 2.29) 死函数总闸：页面脚本里定义的函数至少要有一处引用（模板、其它脚本或
@@ -1448,7 +1448,7 @@ skip_re = re.compile(r'^(if |elseif |/if|else\b|assign |foreach |/foreach|sectio
                      r'literal|/literal|strip|capture|/capture|config_load|break|continue|'
                      r'php|/php|for |/for|\*)')
 prefixes = {'row', 'file', 'setting', 'user', 'task', 'node', 'nd', 'vhost',
-            'channel', 'cron', 'b', 'creds', 'quota', 'flow', 'db'}
+            'channel', 'cron', 'b', 'creds', 'quota', 'flow', 'db', 'role'}
 numeric_field = re.compile(
     r'(id|uid|gid|port|status|prio|ttl|version|cycle|timeout|errcount|latency|retry|'
     r'wait|count|quota|pct|total|used|left|limit|time|days?|date|hour|size|max|min|'
@@ -2329,6 +2329,11 @@ has style/js/ep-chart.js 'IntersectionObserver' \
   && has style/js/ep-chart.js '_onVisibility' \
   && ok "图表离屏时跳过 SVG 重绘、回到视口再补绘" \
   || bad "图表仍在离屏时持续重绘"
+grep -Fq '低负载：ResizeObserver 已覆盖容器尺寸变化' "$WEB/style/js/ep-chart.js" \
+  && grep -Fq '} else {' "$WEB/style/js/ep-chart.js" \
+  && [ "$(grep -c "window.addEventListener('resize', this._resize" "$WEB/style/js/ep-chart.js")" -eq 1 ] \
+  && ok "图表在 ResizeObserver 可用时不再额外挂 window.resize 重复重绘" \
+  || bad "图表仍无条件监听 window.resize"
 grep -Fq '.ep-alert-danger:not([role])' "$WEB/style/public.js" \
   && grep -Fq '.ep-alert-success:not([role])' "$WEB/style/public.js" \
   && grep -Fq "setAttribute('role', box.classList.contains('ep-alert-danger') ? 'alert' : 'status')" "$WEB/style/public.js" \
@@ -2346,6 +2351,36 @@ grep -Fq 'prefers-color-scheme:dark' "$WEB/$anticc_ctl" \
   && grep -Fq '@media (max-width:480px)' "$WEB/$anticc_ctl" \
   && ok "CC 验证挑战页具备统一响应式卡片、深色与减少动效降级" \
   || bad "CC 验证挑战页仍为固定宽度旧样式"
+
+# ═══════════════════════════════════════════════════════════════════
+# 13) 第 134 轮：Host/角色输出 XSS 收口、恢复页转义与无障碍文案本地化
+# ═══════════════════════════════════════════════════════════════════
+if grep -rq 'gethostbyname($smarty.server.SERVER_NAME)' "$WEB/admin/view" "$WEB/vhost/view" 2>/dev/null; then
+  bad "模板仍直接对 SERVER_NAME 调用 gethostbyname（Host 头 XSS）"
+else
+  ok "模板不再直接对 SERVER_NAME 调用 gethostbyname"
+fi
+has admin/view/default/main.html '{{$role.admin|escape}}' \
+  && ok "主页面管理员名输出已转义" || bad "主页面管理员名仍原样输出"
+has admin/view/default/backup/restore.html '{{$cmd|escape}}' \
+  && not_has admin/view/default/backup/restore.html '{{$cmd}}' \
+  && ok "恢复页命令经模板转义输出" || bad "恢复页命令仍原样输出"
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  has "$f" 'data-a11y-skip="{{$lang.a11y_skip|' \
+    && has "$f" 'data-a11y-table="{{$lang.a11y_table_scroll|' \
+    && has "$f" 'data-a11y-backtop="{{$lang.a11y_backtop|' \
+    && ok "$f 注入无障碍文案本地化属性" || bad "$f 缺无障碍文案属性"
+done
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  grep -q 'data-a11y-skip="{{$lang.a11y_skip|default:.*|escape}}"' "$WEB/$f" \
+    && ok "$f 无障碍默认文案经 escape 输出" || bad "$f 无障碍文案未转义"
+done
+has style/public.js 'function epA11yLabel(attr, fallback)' \
+  && ok "公共脚本按页面语言读取无障碍文案" || bad "公共脚本无障碍文案未本地化"
+if command -v node >/dev/null 2>&1; then
+  node --check "$WEB/style/public.js" >/dev/null 2>&1 \
+    && ok "public.js 语法通过" || bad "public.js 语法错误"
+fi
 
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"

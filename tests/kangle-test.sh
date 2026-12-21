@@ -14119,6 +14119,61 @@ grep -Fq 'php tests/php/round133_patch_stability_test.php' "$ROOT/Makefile" \
   && ok "第 133 轮新增 round133_patch_stability_test 与大归档链接拒绝夹具已接线" \
   || bad "第 133 轮测试未注册或大归档夹具缺失"
 
+# ── 第 134 轮：模板 Host/角色 XSS 收口、运行时低负载缓存、并发会话锁与 HSTS 回滚 ──
+R134_WEB="$ROOT/data/kangle/nodewww/webftp"
+R134_RT="$R134_WEB/framework/runtime.php"
+grep -Fq 'function ep_server_ip_for_display()' "$R134_RT" \
+  && grep -Fq "assign('server_ip', ep_server_ip_for_display())" "$R134_WEB/admin/control/index.ctl.php" \
+  && grep -Fq "assign('server_ip', ep_server_ip_for_display())" "$R134_WEB/admin/control/vhost.ctl.php" \
+  && grep -Fq "assign('server_ip', ep_server_ip_for_display())" "$R134_WEB/vhost/control/index.ctl.php" \
+  && grep -Fq '{{$server_ip|escape}}' "$R134_WEB/admin/view/default/main.html" \
+  && grep -Fq '{{$server_ip|escape}}' "$R134_WEB/admin/view/default/vhostproduct/showVhost.html" \
+  && grep -Fq '{{$server_ip|escape}}' "$R134_WEB/vhost/view/default/ftp.html" \
+  && ! grep -rq 'gethostbyname($smarty.server.SERVER_NAME)' "$R134_WEB/admin/view" "$R134_WEB/vhost/view" \
+  && grep -Fq '{{$role.admin|escape}}' "$R134_WEB/admin/view/default/main.html" \
+  && ok "服务器 IP 由过滤后的 Host 推导并经模板 escape，管理员名输出同步转义（低风险 XSS 收口）" \
+  || bad "模板 Host/角色输出仍存在未转义路径"
+R134_BK="$R134_WEB/admin/control/backup.ctl.php"
+R134_RESTORE="$R134_WEB/admin/view/default/backup/restore.html"
+! grep -Fq "ep-text-danger\">由于恢复数据" "$R134_BK" \
+  && ! grep -Fq "\$cmd .= '</font>';" "$R134_BK" \
+  && grep -Fq 'escapeshellarg($dir)' "$R134_BK" \
+  && grep -Fq '{{$cmd|escape}}' "$R134_RESTORE" \
+  && ! grep -Fq '{{$cmd}}' "$R134_RESTORE" \
+  && grep -Fq 'data-ep-call="show_vhost"' "$R134_RESTORE" \
+  && ok "恢复页命令不再由控制器拼标签，模板按纯文本转义输出并闭合提示结构" \
+  || bad "恢复页命令仍拼接 HTML 或未转义"
+grep -Fq "static \$base_cache = array();" "$R134_RT" \
+  && grep -Fq "\$key = \$current . '|' . \$raw_uri;" "$R134_RT" \
+  && grep -Fq 'function epA11yLabel' "$R134_WEB/style/public.js" \
+  && grep -Fq "\$log_perms = @fileperms(\$file);" "$R134_RT" \
+  && grep -Fq "\$ua_lower = strtolower(\$ua);" "$R134_RT" \
+  && ok "语言链接/移动端判定/错误日志权限低负载缓存补齐" \
+  || bad "低负载缓存优化缺失"
+grep -Fq "isset(\$_SERVER['REMOTE_ADDR']) && is_scalar(\$_SERVER['REMOTE_ADDR'])" "$R134_RT" \
+  && grep -Fq "\$host = csrf_origin_host((is_https() ? 'https' : 'http') . '://' . \$host_raw);" "$R134_RT" \
+  && ok "角色 IP 写入守卫与 CSRF 同源默认端口归一化完成" \
+  || bad "CSRF 同源端口归一化或 REMOTE_ADDR 守卫缺失"
+R134_WEBAPP="$R134_WEB/vhost/control/webapp.ctl.php"
+grep -Fq "ep_session_release_lock();" "$R134_WEBAPP" \
+  && grep -Fq "if (function_exists('ep_session_start') && ep_session_start()) {" "$R134_WEBAPP" \
+  && ok "应用下载状态轮询远程查询前释放会话锁，避免长轮询阻塞同浏览器其他请求" \
+  || bad "下载轮询仍长时间持有会话锁"
+R134_HSTS="$R134_WEB/framework/api/hsts.api.php"
+grep -Fq "\$old_nodes = \$this->chainNodes(\$found_raw);" "$R134_HSTS" \
+  && grep -Fq "已回滚原 HSTS 配置" "$R134_HSTS" \
+  && ok "HSTS 修改失败按原值回滚，避免已有策略被静默删除" \
+  || bad "HSTS 修改失败缺少回滚"
+grep -Fq 'data-a11y-skip="{{$lang.a11y_skip|' "$R134_WEB/admin/view/default/common/head.html" \
+  && grep -Fq 'data-a11y-backtop="{{$lang.a11y_backtop|' "$R134_WEB/vhost/view/default/common/head.html" \
+  && grep -Fq "epA11yLabel('data-a11y-skip'" "$R134_WEB/style/public.js" \
+  && ok "无障碍跳转/宽表/返回顶部文案改为按页面语言注入，支持 10 语种" \
+  || bad "无障碍文案本地化缺失"
+grep -Fq 'php tests/php/round134_ui_security_runtime_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'PHP round134_ui_security_runtime_test: PASS=' "$ROOT/tests/php/round134_ui_security_runtime_test.php" \
+  && ok "第 134 轮新增 round134_ui_security_runtime_test 已注册到 Makefile" \
+  || bad "第 134 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

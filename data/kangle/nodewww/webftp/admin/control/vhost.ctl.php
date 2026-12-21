@@ -167,6 +167,7 @@ class VhostControl extends Control
 		$this->assign('row', array());
 
 		$this->assign('user', $user);
+		$this->assign('server_ip', ep_server_ip_for_display());
 
 		if ($user === '') {
 			$this->assign('msg', '请输入 FTP 用户名、#uid 或域名');
