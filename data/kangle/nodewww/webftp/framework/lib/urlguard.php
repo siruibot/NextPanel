@@ -71,6 +71,23 @@ function ep_ip_is_public($ip)
 		return false;
 	}
 
+	/* 特殊用途 IPv6 前缀（PHP FILTER_FLAG_NO_RES_RANGE 在部分版本未覆盖）：
+	 *   ff00::/8    组播（可被用于组播/放大探测）
+	 *   2001:db8::/32 文档示例地址（不可达但常被误配）
+	 *   100::/64    丢弃前缀（RFC 6666，不可路由）
+	 * 直接拒绝，避免 SSRF 校验把非公网地址当公网放行。 */
+	if ($bin[0] === "\xff") {
+		return false;
+	}
+
+	if (substr($bin, 0, 4) === "\x20\x01\x0d\xb8") {
+		return false;
+	}
+
+	if (substr($bin, 0, 8) === "\x01" . str_repeat("\0", 7)) {
+		return false;
+	}
+
 	$embedded = ep_ipv6_embedded_ipv4($bin);
 
 	// false = 不含内嵌 IPv4，普通公网 IPv6；null = 无法安全解码，直接拒绝。
@@ -161,6 +178,32 @@ function ep_ipv4_bin_is_public($bin)
 	// 100.64.0.0/10（运营商级 NAT）与 0.0.0.0/8 不在 PHP 的私有/保留段判定内。
 	if (($long & 0xFFC00000) === 0x64400000 || ($long & 0xFF000000) === 0) {
 		return false;
+	}
+
+	/* IETF 特殊用途网段（PHP 过滤器在部分版本未覆盖）：
+	 *   192.0.0.0/24    协议分配
+	 *   192.0.2.0/24    文档示例
+	 *   192.88.99.0/24  6to4 中继（已废弃）
+	 *   198.18.0.0/15   基准测试（RFC 2544，不可路由）
+	 *   198.51.100.0/24 文档示例
+	 *   203.0.113.0/24  文档示例
+	 *   224.0.0.0/4     组播
+	 *   240.0.0.0/4     保留（含广播） */
+	$special_ranges = array(
+		array(0xFFFFFF00, 0xC0000000),
+		array(0xFFFFFF00, 0xC0000200),
+		array(0xFFFFFF00, 0xC0586300),
+		array(0xFFFE0000, 0xC6120000),
+		array(0xFFFFFF00, 0xC6336400),
+		array(0xFFFFFF00, 0xCB007100),
+		array(0xF0000000, 0xE0000000),
+		array(0xF0000000, 0xF0000000),
+	);
+
+	foreach ($special_ranges as $range) {
+		if (($long & $range[0]) === $range[1]) {
+			return false;
+		}
 	}
 
 	return true;
@@ -344,12 +387,30 @@ function ep_webapp_store_host($raw)
 		return '';
 	}
 
-	if (preg_match('#[/\\\\?#@\s]#', $host)) {
+	/* 定界符 # 出现在字符组内也必须转义，否则 PCRE 报
+	 * “Unknown modifier '@'”并返回 false，等于整条快速拒绝正则失效。 */
+	if (preg_match('~[/\\\\?#@\s]~', $host)) {
 		return '';
 	}
 
-	if (!preg_match('/^[A-Za-z0-9.\-]+(:[0-9]{1,5})?$/', $host)) {
+	if (!preg_match('/^([A-Za-z0-9.\-]+)(?::([0-9]{1,5}))?$/', $host, $m)) {
 		return '';
+	}
+
+	if (isset($m[2]) && $m[2] !== '' && (intval($m[2]) < 1 || intval($m[2]) > 65535)) {
+		return '';
+	}
+
+	$name = $m[1];
+
+	if (strlen($name) > 253 || strpos($name, '..') !== false) {
+		return '';
+	}
+
+	foreach (explode('.', $name) as $label) {
+		if ($label === '' || strlen($label) > 63 || $label[0] === '-' || substr($label, -1) === '-') {
+			return '';
+		}
 	}
 
 	return $host;

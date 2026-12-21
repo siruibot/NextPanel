@@ -59,6 +59,10 @@ class WebappControl extends Control
 		// 必须 POST，避免 <img src="…a=install&step=1…"> 借会话安装应用。
 		if ($step !== 0) {
 			$this->require_post();
+			/* 安装/下载步骤会先访问应用商店元数据、再等待远端 WHM（最长 10s），
+			 * 只读会话：先释放文件会话锁，避免阻塞同浏览器其它请求；真正写入
+			 * webapp_download 标记前再短暂重开会话。 */
+			ep_session_release_lock();
 		}
 		$this->_tpl->assign('id', filterParam(isset($_REQUEST['id']) ? $_REQUEST['id'] : '', 'int'));
 
@@ -163,13 +167,22 @@ class WebappControl extends Control
 				exit('不能下载程序，请联系管理员。');
 			}
 
-			if (!isset($_SESSION['webapp_download']) || !is_array($_SESSION['webapp_download'])) {
-				$_SESSION['webapp_download'] = array();
+			/* è¿ç¨è°ç¨æé´ä¼è¯å·²å³é­ï¼åå¥ä¸è½½æ è®°åéå¼ä¼è¯ï¼ååç«å³å³é­ï¼
+			 * å¼é¡¾ç¶ææä¹åä¸å¹¶åä¸é»å¡ãéå¼å¤±è´¥ï¼ä¼è¯è¿æ/ç®å½ä¸å¯åï¼æ¶
+			 * æç¡®æ¥éï¼é¿åé¡µé¢ç»§ç»­è½®è¯¢ä¸ä¸ªæ°¸è¿æ¥ä¸å°çä¸è½½ä»»å¡ã */
+			if (function_exists('ep_session_start') && ep_session_start()) {
+				if (!isset($_SESSION['webapp_download']) || !is_array($_SESSION['webapp_download'])) {
+					$_SESSION['webapp_download'] = array();
+				}
+				$_SESSION['webapp_download'][getRole('vhost') . ':' . $appid] = array(
+					'session' => strval($session), 'node' => strval($node_name),
+				);
+				session_write_close();
+			}
+			else {
+				exit('下载已启动，但保存下载状态失败，请重新登录后重试。');
 			}
 
-			$_SESSION['webapp_download'][getRole('vhost') . ':' . $appid] = array(
-				'session' => strval($session), 'node' => strval($node_name),
-			);
 			return $this->_tpl->fetch('webapp/downinstall.html');
 		}
 	}

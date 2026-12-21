@@ -145,6 +145,16 @@ class SecpresetAPI extends API
 	const CHAIN_POISON_CFCONNECTINGIP = 'secpreset_poison_cfconnectingip_v1';
 	const CHAIN_POISON_FASTLYCLIENTIP = 'secpreset_poison_fastlyclientip_v1';
 	const CHAIN_POISON_XCLUSTERCLIENTIP = 'secpreset_poison_xclusterclientip_v1';
+	const CHAIN_POISON_XAZURECLIENTIP = 'secpreset_poison_xazureclientip_v1';
+	const CHAIN_POISON_XARRCLIENTCERT = 'secpreset_poison_xarrclientcert_v1';
+	const CHAIN_POISON_XARRCLIENTCERTCHAIN = 'secpreset_poison_xarrclientcertchain_v1';
+	const CHAIN_POISON_CFACCESSEMAIL = 'secpreset_poison_cfaccessemail_v1';
+	const CHAIN_POISON_CFACCESSUSERID = 'secpreset_poison_cfaccessuserid_v1';
+	const CHAIN_POISON_CFACCESSJWT = 'secpreset_poison_cfaccessjwt_v1';
+	const CHAIN_POISON_XAPPENGINEEMAIL = 'secpreset_poison_xappengineemail_v1';
+	const CHAIN_POISON_XAPPENGINEUSERID = 'secpreset_poison_xappengineuserid_v1';
+	const CHAIN_POISON_XAPPENGINECRON = 'secpreset_poison_xappenginecron_v1';
+	const CHAIN_POISON_XAPPENGINEQUEUE = 'secpreset_poison_xappenginequeue_v1';
 	const CHAIN_PARAM_COUNT = 'secpreset_param_count_v1';
 	const CHAIN_PARAM_NAME = 'secpreset_sql_name_v1';
 	const CHAIN_SQL_COOKIE = 'secpreset_sql_cookie_v1';
@@ -2147,6 +2157,18 @@ class SecpresetAPI extends API
 			self::CHAIN_POISON_REMOTEGROUPS => 'Remote-Groups',
 			self::CHAIN_POISON_XAUTHREQREFRESH => 'X-Auth-Request-Refresh-Token',
 			self::CHAIN_POISON_XFWDREFRESH => 'X-Forwarded-Refresh-Token',
+			/* 云平台/网关身份与证书头（IIS ARR / Cloudflare Access / GAE）：这些头在
+			 * 对应平台由边缘写入，应用信任它们即可绕过认证或被伪造 cron 调用，直连
+			 * 站点时客户端可任意伪造，统一拒绝。 */
+			self::CHAIN_POISON_XARRCLIENTCERT => 'X-ARR-ClientCert',
+			self::CHAIN_POISON_XARRCLIENTCERTCHAIN => 'X-ARR-ClientCertChain',
+			self::CHAIN_POISON_CFACCESSEMAIL => 'Cf-Access-Authenticated-User-Email',
+			self::CHAIN_POISON_CFACCESSUSERID => 'Cf-Access-Authenticated-User-Id',
+			self::CHAIN_POISON_CFACCESSJWT => 'Cf-Access-Jwt-Assertion',
+			self::CHAIN_POISON_XAPPENGINEEMAIL => 'X-Appengine-User-Email',
+			self::CHAIN_POISON_XAPPENGINEUSERID => 'X-Appengine-User-Id',
+			self::CHAIN_POISON_XAPPENGINECRON => 'X-Appengine-Cron',
+			self::CHAIN_POISON_XAPPENGINEQUEUE => 'X-Appengine-QueueName',
 		);
 
 		if ($this->ensureTable($access, $tableMap, self::TABLE_DENY, $poisonErrors)) {
@@ -2743,6 +2765,7 @@ class SecpresetAPI extends API
 				self::CHAIN_POISON_CFCONNECTINGIP => 'CF-Connecting-IP',
 				self::CHAIN_POISON_FASTLYCLIENTIP => 'Fastly-Client-IP',
 				self::CHAIN_POISON_XCLUSTERCLIENTIP => 'X-Cluster-Client-IP',
+				self::CHAIN_POISON_XAZURECLIENTIP => 'X-Azure-ClientIP',
 			);
 
 			if (empty($poisonErrors)) {

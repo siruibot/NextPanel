@@ -14174,6 +14174,47 @@ grep -Fq 'php tests/php/round134_ui_security_runtime_test.php' "$ROOT/Makefile" 
   && ok "第 134 轮新增 round134_ui_security_runtime_test 已注册到 Makefile" \
   || bad "第 134 轮测试未注册"
 
+# ── 第 135 轮：SSRF 特殊用途网段、Host/商店主机校验、webapp 安装会话锁与 UI 主题容错 ──
+R135_URL="$R134_WEB/framework/lib/urlguard.php"
+R135_RT="$R134_WEB/framework/runtime.php"
+grep -Fq 'array(0xFFFE0000, 0xC6120000)' "$R135_URL" \
+  && grep -Fq 'array(0xF0000000, 0xE0000000)' "$R135_URL" \
+  && grep -Fq 'substr($bin, 0, 4) === "\x20\x01\x0d\xb8"' "$R135_URL" \
+  && php -r 'require "'"$R135_URL"'"; exit((!ep_ip_is_public("224.0.0.1") && !ep_ip_is_public("198.18.0.1") && !ep_ip_is_public("2001:db8::1") && ep_ip_is_public("8.8.8.8")) ? 0 : 1);' \
+  && ok "SSRF 校验拒绝组播/基准测试/文档等 IETF 特殊用途 IPv4/IPv6 地址" \
+  || bad "SSRF 特殊用途地址判定不完整"
+grep -Fq "preg_match('~[/\\\\\\\\?#@\\s]~', \$host)" "$R135_URL" \
+  && grep -Fq 'intval($m[2]) > 65535' "$R135_URL" \
+  && grep -Fq "strpos(\$name, '..') !== false" "$R135_URL" \
+  && ok "商店主机校验修复正则定界符并拒绝越界端口/非法标签" \
+  || bad "商店主机校验仍存在告警或弱校验"
+grep -Fq 'if ($port < 1 || $port > 65535) {' "$R135_RT" \
+  && grep -Fq '!filter_var(substr($host, 1, $end - 1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)' "$R135_RT" \
+  && ok "ep_request_host 拒绝越界端口与非法 IPv6 字面量" \
+  || bad "ep_request_host 未校验端口/IPv6 字面量"
+grep -Fq 'ep_session_release_lock();' "$R134_WEBAPP" \
+  && grep -Fq "下载已启动，但保存下载状态失败" "$R134_WEBAPP" \
+  && ok "webapp::install step>=1 远程调用前释放会话锁，写入下载标记前重开并写后关闭" \
+  || bad "webapp::install 仍长时间持有会话锁"
+grep -Fq 'function epThemeGet(){' "$R134_WEB/admin/view/default/common/head.html" \
+  && grep -Fq 'function epThemeSet(theme){' "$R134_WEB/vhost/view/default/common/head.html" \
+  && grep -Fq "btn.setAttribute('aria-label', btnLabel);" "$R134_WEB/admin/view/default/common/head.html" \
+  && ok "管理端/用户端主题脚本对 localStorage 异常兜底并同步 aria-label" \
+  || bad "主题脚本仍可能被受限浏览器存储异常中断"
+R135_POISON_BAD=0
+for h in X-ARR-ClientCert Cf-Access-Jwt-Assertion X-Appengine-Cron X-Azure-ClientIP; do
+  grep -Fq "'$h'" "$R134_WEB/framework/api/secpreset.api.php" \
+    || { bad "安全预设缺少新污染头: $h"; R135_POISON_BAD=1; }
+  grep -Fq "'$h'" "$R134_WEB/framework/api/cdnpreset.api.php" \
+    || { bad "CDN 预设缺少新污染头: $h"; R135_POISON_BAD=1; }
+done
+if [ "$R135_POISON_BAD" -eq 0 ]; then
+  ok "Web/CDN 预设已加入 IIS ARR/Cloudflare Access/GAE 身份头拦截与 X-Azure-ClientIP 校验"
+fi
+grep -Fq 'php tests/php/round135_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 135 轮测试已注册到 Makefile" \
+  || bad "第 135 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

@@ -2314,5 +2314,43 @@ ext_check('安全页文案说明新增认证代理/IP 合法性校验与调试�
 	&& strpos($tpl, 'True-Client-IP/CF-Connecting-IP/Fastly-Client-IP/X-Cluster-Client-IP') !== false
 	&& strpos($tpl, 'X-Debug-Info/X-Debug-Id/X-Debug-Data') !== false);
 
+$round135CdnPoison = array(
+	'secpreset_cdn_poison_xarrclientcert_v1' => 'X-ARR-ClientCert',
+	'secpreset_cdn_poison_xarrclientcertchain_v1' => 'X-ARR-ClientCertChain',
+	'secpreset_cdn_poison_cfaccessemail_v1' => 'Cf-Access-Authenticated-User-Email',
+	'secpreset_cdn_poison_cfaccessuserid_v1' => 'Cf-Access-Authenticated-User-Id',
+	'secpreset_cdn_poison_cfaccessjwt_v1' => 'Cf-Access-Jwt-Assertion',
+	'secpreset_cdn_poison_xappengineemail_v1' => 'X-Appengine-User-Email',
+	'secpreset_cdn_poison_xappengineuserid_v1' => 'X-Appengine-User-Id',
+	'secpreset_cdn_poison_xappenginecron_v1' => 'X-Appengine-Cron',
+	'secpreset_cdn_poison_xappenginequeue_v1' => 'X-Appengine-QueueName',
+);
+$round135CdnPoisonOk = true;
+foreach ($round135CdnPoison as $cname => $hname) {
+	if (!isset($edgeChains[$cname]) || $edgeChains[$cname]['table'] !== '!sec_cdn_edge'
+		|| $edgeChains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($edgeChains[$cname]['models']['acl_header'])
+		|| $edgeChains[$cname]['models']['acl_header']['header'] !== $hname) {
+		$round135CdnPoisonOk = false;
+	}
+}
+ext_check('CDN 边缘新增 IIS ARR/Cloudflare Access/GAE 身份与证书头拦截链', $round135CdnPoisonOk);
+
+$cname = 'secpreset_cdn_poison_xazureclientip_v1';
+$hname = 'X-Azure-ClientIP';
+ext_check('CDN 边缘新增 X-Azure-ClientIP 合法性校验',
+	isset($edgeChains[$cname])
+	&& $edgeChains[$cname]['arr']['action'] === 'deny'
+	&& isset($edgeChains[$cname]['models']['acl_header#present'], $edgeChains[$cname]['models']['acl_header#allow'])
+	&& $edgeChains[$cname]['models']['acl_header#present']['header'] === $hname
+	&& $edgeChains[$cname]['models']['acl_header#allow']['header'] === $hname
+	&& strpos($edgeChains[$cname]['models']['acl_header#allow']['val'], '^') === 0
+	&& strpos($edgeChains[$cname]['models']['acl_header#allow']['val'], '[[:space:]]*') !== false);
+ext_check('安全页文案同步 IIS ARR/Cloudflare Access/GAE 与 X-Azure-ClientIP',
+	strpos($tpl, 'X-ARR-ClientCert/X-ARR-ClientCertChain') !== false
+	&& strpos($tpl, 'Cf-Access-Authenticated-User-Email/Cf-Access-Authenticated-User-Id/Cf-Access-Jwt-Assertion') !== false
+	&& strpos($tpl, 'X-Appengine-User-Email/X-Appengine-User-Id/X-Appengine-Cron/X-Appengine-QueueName') !== false
+	&& strpos($tpl, 'X-Cluster-Client-IP/X-Azure-ClientIP') !== false);
+
 printf("\nPHP security_preset_ext_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

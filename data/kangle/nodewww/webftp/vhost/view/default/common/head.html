@@ -23,7 +23,10 @@ html[data-theme="dark"]{background:#0d1019}
 {{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url}}" fetchpriority="high">{{/if}}
 <script>
 (function(){
-  var theme = localStorage.getItem('ep-theme') || 'auto';
+  /* 隐私模式 / 禁用存储的 WebView 中访问 localStorage 会抛 SecurityError：
+     这里自行吞掉异常，避免主题初始化脚本中断导致整页默认明暗闪烁。 */
+  var theme = 'auto';
+  try { theme = localStorage.getItem('ep-theme') || 'auto'; } catch (e) {}
   if (theme === 'dark') {
     document.documentElement.setAttribute('data-theme', 'dark');
   } else if (theme === 'light') {
@@ -47,6 +50,13 @@ html[data-theme="dark"]{background:#0d1019}
 {{/if}}
 <script>
 document.addEventListener('DOMContentLoaded', function(){
+  /* 受限浏览器下 localStorage 读写可能抛异常：统一兜底，避免主题/侧栏等初始化被中断。 */
+  function epThemeGet(){
+    try { return localStorage.getItem('ep-theme') || 'auto'; } catch(e) { return 'auto'; }
+  }
+  function epThemeSet(theme){
+    try { localStorage.setItem('ep-theme', theme); } catch(e) {}
+  }
   if(typeof lucide !== 'undefined') lucide.createIcons();
   var sidebar = document.getElementById('epSidebar');
   var overlay = document.getElementById('epSidebarOverlay');
@@ -111,7 +121,7 @@ document.addEventListener('DOMContentLoaded', function(){
   var themeIcons = {'auto':'monitor', 'light':'sun', 'dark':'moon'};
   var themeTitle = '{{$lang.header_theme|default:"Toggle theme"|escape:"javascript"}}';
   function applyTheme(theme){
-    localStorage.setItem('ep-theme', theme);
+    epThemeSet(theme);
     var root = document.documentElement;
     if (theme === 'dark') {
       root.setAttribute('data-theme', 'dark');
@@ -132,7 +142,9 @@ document.addEventListener('DOMContentLoaded', function(){
       icon.setAttribute('data-lucide', themeIcons[theme] || 'sun');
     }
     if (btn) {
-      btn.setAttribute('title', themeTitle + ' (' + themeLabels[theme] + ')');
+      var btnLabel = themeTitle + ' (' + themeLabels[theme] + ')';
+      btn.setAttribute('title', btnLabel);
+      btn.setAttribute('aria-label', btnLabel);
     }
     if (label) {
       label.textContent = themeLabels[theme] || themeLabels['light'];
@@ -141,9 +153,9 @@ document.addEventListener('DOMContentLoaded', function(){
   }
   var themeBtn = document.getElementById('epThemeToggle');
   if (themeBtn) {
-    applyTheme(localStorage.getItem('ep-theme') || 'auto');
+    applyTheme(epThemeGet());
     themeBtn.addEventListener('click', function(){
-      var current = localStorage.getItem('ep-theme') || 'auto';
+      var current = epThemeGet();
       var idx = themes.indexOf(current);
       var next = themes[(idx + 1) % themes.length];
       applyTheme(next);
@@ -152,7 +164,7 @@ document.addEventListener('DOMContentLoaded', function(){
   if (window.matchMedia) {
     var schemeMq = window.matchMedia('(prefers-color-scheme: dark)');
     var syncSystemTheme = function(){
-      if ((localStorage.getItem('ep-theme') || 'auto') === 'auto') applyTheme('auto');
+      if (epThemeGet() === 'auto') applyTheme('auto');
     };
     if (schemeMq.addEventListener) schemeMq.addEventListener('change', syncSystemTheme);
     else if (schemeMq.addListener) schemeMq.addListener(syncSystemTheme);

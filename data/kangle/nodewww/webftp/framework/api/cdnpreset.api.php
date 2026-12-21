@@ -692,6 +692,15 @@ class CdnpresetAPI extends API
 			'remotegroups' => array('secpreset_cdn_poison_remotegroups_v1', 'Remote-Groups', 'xorig'),
 			'xauthreqrefresh' => array('secpreset_cdn_poison_xauthreqrefresh_v1', 'X-Auth-Request-Refresh-Token', 'xorig'),
 			'xfwdrefresh' => array('secpreset_cdn_poison_xfwdrefresh_v1', 'X-Forwarded-Refresh-Token', 'xorig'),
+			'xarrclientcert' => array('secpreset_cdn_poison_xarrclientcert_v1', 'X-ARR-ClientCert', 'xorig'),
+			'xarrclientcertchain' => array('secpreset_cdn_poison_xarrclientcertchain_v1', 'X-ARR-ClientCertChain', 'xorig'),
+			'cfaccessemail' => array('secpreset_cdn_poison_cfaccessemail_v1', 'Cf-Access-Authenticated-User-Email', 'xorig'),
+			'cfaccessuserid' => array('secpreset_cdn_poison_cfaccessuserid_v1', 'Cf-Access-Authenticated-User-Id', 'xorig'),
+			'cfaccessjwt' => array('secpreset_cdn_poison_cfaccessjwt_v1', 'Cf-Access-Jwt-Assertion', 'xorig'),
+			'xappengineemail' => array('secpreset_cdn_poison_xappengineemail_v1', 'X-Appengine-User-Email', 'xorig'),
+			'xappengineuserid' => array('secpreset_cdn_poison_xappengineuserid_v1', 'X-Appengine-User-Id', 'xorig'),
+			'xappenginecron' => array('secpreset_cdn_poison_xappenginecron_v1', 'X-Appengine-Cron', 'xorig'),
+			'xappenginequeue' => array('secpreset_cdn_poison_xappenginequeue_v1', 'X-Appengine-QueueName', 'xorig'),
 		);
 
 		foreach ($poisonHeaders as $feature => $def) {
@@ -1004,6 +1013,7 @@ class CdnpresetAPI extends API
 			'cfconnectingip' => array('secpreset_cdn_poison_cfconnectingip_v1', 'CF-Connecting-IP'),
 			'fastlyclientip' => array('secpreset_cdn_poison_fastlyclientip_v1', 'Fastly-Client-IP'),
 			'xclusterclientip' => array('secpreset_cdn_poison_xclusterclientip_v1', 'X-Cluster-Client-IP'),
+			'xazureclientip' => array('secpreset_cdn_poison_xazureclientip_v1', 'X-Azure-ClientIP'),
 		);
 
 		foreach ($cdnTrustedIpHeaders as $ruleKey => $def) {

@@ -2382,6 +2382,22 @@ if command -v node >/dev/null 2>&1; then
     && ok "public.js 语法通过" || bad "public.js 语法错误"
 fi
 
+# ═══════════════════════════════════════════════════════════════════
+# 14) 第 135 轮：主题脚本 localStorage 容错与无障碍标签同步
+# ═══════════════════════════════════════════════════════════════════
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  grep -Fq 'function epThemeGet(){' "$WEB/$f" \
+    && grep -Fq 'function epThemeSet(theme){' "$WEB/$f" \
+    && grep -Fq "btn.setAttribute('aria-label', btnLabel);" "$WEB/$f" \
+    && ok "$f 主题读写对 localStorage 异常兜底并同步 aria-label" \
+    || bad "$f 主题脚本仍可能被 localStorage 异常中断"
+done
+for f in admin/view/default/common/head.html vhost/view/default/common/head.html; do
+  grep -Fq "try { theme = localStorage.getItem('ep-theme') || 'auto'; } catch (e) {}" "$WEB/$f" \
+    && ok "$f 首屏防闪烁脚本捕获存储访问异常" \
+    || bad "$f 首屏主题脚本未捕获 localStorage 异常"
+done
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

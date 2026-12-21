@@ -3019,5 +3019,40 @@ foreach ($round134Hard as $key => $attr) {
 }
 preset_check('响应链补充剥离调试信息/PHP 版本/异常文件行号头', $round134HardOk);
 
+$round135Poison = array(
+	'secpreset_poison_xarrclientcert_v1' => 'X-ARR-ClientCert',
+	'secpreset_poison_xarrclientcertchain_v1' => 'X-ARR-ClientCertChain',
+	'secpreset_poison_cfaccessemail_v1' => 'Cf-Access-Authenticated-User-Email',
+	'secpreset_poison_cfaccessuserid_v1' => 'Cf-Access-Authenticated-User-Id',
+	'secpreset_poison_cfaccessjwt_v1' => 'Cf-Access-Jwt-Assertion',
+	'secpreset_poison_xappengineemail_v1' => 'X-Appengine-User-Email',
+	'secpreset_poison_xappengineuserid_v1' => 'X-Appengine-User-Id',
+	'secpreset_poison_xappenginecron_v1' => 'X-Appengine-Cron',
+	'secpreset_poison_xappenginequeue_v1' => 'X-Appengine-QueueName',
+);
+$round135PoisonOk = true;
+foreach ($round135Poison as $cname => $hname) {
+	if (!isset($chains[$cname]) || $chains[$cname]['table'] !== '!sec_preset_deny'
+		|| $chains[$cname]['arr']['action'] !== 'deny'
+		|| !isset($chains[$cname]['models']['acl_header'])
+		|| $chains[$cname]['models']['acl_header']['header'] !== $hname
+		|| $chains[$cname]['models']['acl_header']['val'] !== '.*') {
+		$round135PoisonOk = false;
+	}
+}
+preset_check('新增 IIS ARR/Cloudflare Access/GAE 身份与证书头拦截链（Web 请求侧）', $round135PoisonOk);
+
+$cname = 'secpreset_poison_xazureclientip_v1';
+$hname = 'X-Azure-ClientIP';
+preset_check('新增 X-Azure-ClientIP 来源 IP 头合法性校验（Web）',
+	isset($chains[$cname])
+	&& $chains[$cname]['arr']['action'] === 'deny'
+	&& isset($chains[$cname]['models']['acl_header#present'], $chains[$cname]['models']['acl_header#allow'])
+	&& $chains[$cname]['models']['acl_header#present']['header'] === $hname
+	&& $chains[$cname]['models']['acl_header#allow']['header'] === $hname
+	&& intval($chains[$cname]['models']['acl_header#allow']['revers']) === 1
+	&& strpos($chains[$cname]['models']['acl_header#allow']['val'], '^') === 0
+	&& strpos($chains[$cname]['models']['acl_header#allow']['val'], '[[:space:]]*') !== false);
+
 printf("\nPHP security_preset_test: PASS=%d FAIL=%d\n", $pass, $fail);
 exit($fail === 0 ? 0 : 1);

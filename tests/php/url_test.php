@@ -144,6 +144,49 @@ check('节点迁移可显式允许内网，但仍生成钉址',
 check('非公网模式仍拒绝非 HTTP 协议', ep_http_target('file:///etc/passwd', false, array('10.0.0.8')), false);
 check('非公网模式仍拒绝 userinfo', ep_http_target('http://u:p@node.internal/', false, array('10.0.0.8')), false);
 
+/* ── 第 135 轮：补齐 IETF 特殊用途网段，避免 SSRF 校验放行非公网地址 ── */
+foreach (array(
+	'224.0.0.1',
+	'239.255.255.250',
+	'198.18.0.1',
+	'198.19.255.255',
+	'192.0.0.9',
+	'192.0.2.1',
+	'192.88.99.1',
+	'198.51.100.1',
+	'203.0.113.1',
+	'ff02::1',
+	'ff05::1',
+	'ff0e::1',
+	'2001:db8::1',
+	'100::1',
+	'64:ff9b::e000:1',
+	'2002:e000:1::1',
+) as $ip) {
+	check('特殊用途地址被拒绝: ' . $ip, ep_ip_is_public($ip), false);
+}
+check('公网 IPv4 仍放行', ep_ip_is_public('8.8.8.8'), true);
+check('公网 IPv6 仍放行', ep_ip_is_public('2606:4700:4700::1111'), true);
+
+/* ── 第 135 轮：应用商店主机校验（端口范围/主机标签/无告警） ───────── */
+$store_warnings = array();
+set_error_handler(function ($no, $str) use (&$store_warnings) {
+	$store_warnings[] = $str;
+	return true;
+});
+check('商店主机：正常域名放行', ep_webapp_store_host('mirror.example.com'), 'mirror.example.com');
+check('商店主机：域名+端口放行', ep_webapp_store_host('mirror.example.com:8443'), 'mirror.example.com:8443');
+check('商店主机：localhost 带端口放行', ep_webapp_store_host('localhost:3311'), 'localhost:3311');
+check('商店主机：空串回落默认', ep_webapp_store_host(''), 'webapp.kanglesoft.com');
+check('商店主机：端口越界拒绝', ep_webapp_store_host('mirror.example.com:99999'), '');
+check('商店主机：端口 0 拒绝', ep_webapp_store_host('mirror.example.com:0'), '');
+check('商店主机：非法标签拒绝', ep_webapp_store_host('-bad.example.com'), '');
+check('商店主机：连续点拒绝', ep_webapp_store_host('a..b.example.com'), '');
+check('商店主机：协议/路径拒绝', ep_webapp_store_host('http://evil.example'), '');
+check('商店主机：含 @ 用户信息拒绝', ep_webapp_store_host('user@evil.example'), '');
+restore_error_handler();
+check('商店主机校验全程不产生 PHP 警告（修复定界符未转义）', count($store_warnings), 0);
+
 /* ── 汇总 ─────────────────────────────────────────────────── */
 printf("\n----------------------------------------------\n");
 printf("PHP url_test: PASS=%d FAIL=%d\n", $pass, $fail);

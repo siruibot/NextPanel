@@ -186,6 +186,42 @@
 
 ### Changed
 
+- SSRF 特殊用途网段与 Host/商店主机校验加固、webapp 安装会话锁优化与 UI 主题脚本容错：
+  - 安全/抗投毒：[urlguard.php](data/kangle/nodewww/webftp/framework/lib/urlguard.php)
+    补齐 IETF 特殊用途 IPv4/IPv6 网段拒绝（组播 `224/4` 与 `ff00::/8`、基准测试
+    `198.18/15`、文档 `192.0.2/24`/`198.51.100/24`/`203.0.113/24`/`2001:db8::/32`、
+    协议分配 `192.0.0/24`、废弃 6to4 中继 `192.88.99/24`、丢弃前缀 `100::/64`），
+    并继续对内嵌于 NAT64/6to4/IPv4-compatible 前缀的 IPv4 逐段复核，防止 SSRF 校验
+    把非公网地址当公网放行；修复 `ep_webapp_store_host()` 字符组正则定界符未转义导致
+    `preg_match` 报 `Unknown modifier` 告警且快速拒绝失效的问题，并补齐端口范围
+    （1-65535）与主机标签（长度/首尾连字符/连续点）校验。
+  - 输入校验：[runtime.php](data/kangle/nodewww/webftp/framework/runtime.php)
+    `ep_request_host()` 拒绝越界端口与非法 IPv6 字面量（如 `host:99999`、`[::::]`），
+    避免畸形 Host 拼进重定向链接或服务地址。
+  - 高并发/流畅性：[webapp.ctl.php](data/kangle/nodewww/webftp/vhost/control/webapp.ctl.php)
+    `install()` step>=1 在访问应用商店元数据与远端 WHM 前释放文件会话锁，写入
+    `webapp_download` 标记前短暂重开会话、写后立即关闭；重开失败明确报错，既避免
+    最长 10 秒的远程调用阻塞同浏览器其它请求，又保证下载状态可被轮询查到。
+  - 抗污染/抗劫持：Web/CDN 预设新增 `X-ARR-ClientCert`/`X-ARR-ClientCertChain`（IIS ARR
+    客户端证书）、`Cf-Access-Authenticated-User-Email`/`Cf-Access-Authenticated-User-Id`/
+    `Cf-Access-Jwt-Assertion`（Cloudflare Access）、`X-Appengine-User-Email`/
+    `X-Appengine-User-Id`/`X-Appengine-Cron`/`X-Appengine-QueueName`（GAE 信任头）
+    共 9 类身份/证书头拒绝，并新增 `X-Azure-ClientIP` 来源 IP 头合法性校验；安全页文案同步。
+  - UI/稳定性：[head.html](data/kangle/nodewww/webftp/admin/view/default/common/head.html)
+    与 [head.html](data/kangle/nodewww/webftp/vhost/view/default/common/head.html) 首屏主题脚本
+    及 `epThemeGet()`/`epThemeSet()` 对隐私模式/受限 WebView 下 `localStorage` 抛异常做
+    try/catch 兜底（避免异常中断侧栏、主题、开关初始化导致页面交互失灵），
+    并在切换主题时同步更新按钮 `aria-label`。
+  - 测试：新增 [round135_audit_hardening_test.php](tests/php/round135_audit_hardening_test.php)
+    （35 PASS）；[url_test.php](tests/php/url_test.php) 95 PASS；
+    [security_preset_test.php](tests/php/security_preset_test.php) 300 PASS、
+    [security_preset_ext_test.php](tests/php/security_preset_ext_test.php) 214 PASS、
+    [polling_session_lock_test.php](tests/php/polling_session_lock_test.php) 460 PASS；
+    [ui-test.sh](tests/ui-test.sh) 521 PASS、[kangle-test.sh](tests/kangle-test.sh) 1773 PASS。
+  - 回归：`make php-test` 131 个单测文件全部通过、`kangle-test.sh` 1773 PASS、
+    `platform-test.sh` 314 PASS、`ui-test.sh` 521 PASS、`security-test.sh` 158 PASS、
+    `dns-test.sh` 92 PASS、`os-detect-test.sh` 29 PASS、`smoke.sh --static` 36 PASS。
+
 - 模板 Host/角色 XSS 收口、运行时低负载缓存、下载轮询会话锁与安全预设抗污染扩展：
   - 模板输出安全：[main.html](data/kangle/nodewww/webftp/admin/view/default/main.html)、
     [showVhost.html](data/kangle/nodewww/webftp/admin/view/default/vhostproduct/showVhost.html)、

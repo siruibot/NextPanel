@@ -2332,8 +2332,27 @@ function ep_request_host()
 		return '';
 	}
 
-	if (!preg_match('/^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/', $host)) {
+	if (!preg_match('/^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:[0-9]{1,5})?$/', $host, $m)) {
 		return '';
+	}
+
+	/* Host 头是外部输入：端口必须在合法范围，IPv6 字面量必须能通过
+	 * filter_var 校验，避免把 host:99999 / [::::] 这类畸形 Host 拼进重定向
+	 * 链接或用于生成访问地址。 */
+	if (isset($m[2]) && $m[2] !== '') {
+		$port = intval(substr($m[2], 1));
+
+		if ($port < 1 || $port > 65535) {
+			return '';
+		}
+	}
+
+	if ($host[0] === '[') {
+		$end = strpos($host, ']');
+
+		if ($end === false || !filter_var(substr($host, 1, $end - 1), FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+			return '';
+		}
 	}
 
 	return $host;

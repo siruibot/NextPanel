@@ -40,7 +40,8 @@
  * 特例：webapp::ajaxCheckDownload 在下载期间每 2 秒轮询、单次远程查询最长 10 秒，
  * 必须在远程查询前释放会话锁避免阻塞同浏览器其它请求；完成时短暂重开会话清理
  * 下载标记后立即关闭，因此不能简单按「不释放」处理。
- * webapp::install 只有 step=0 分支不写会话，step>=1 仍会写下载会话，不能整体释放。
+ * webapp::install step>=1 现改为远程调用前释放会话锁、写入下载标记前重开并写后关闭；
+ * step=0 仅渲染表单，直接整体释放。
  */
 $root = dirname(__DIR__, 2);
 $web = $root . '/data/kangle/nodewww/webftp';
@@ -345,12 +346,16 @@ polling_check('webapp::ajaxCheckDownload 远程查询前释放锁、完成后短
 	&& $dl_reopen !== false && $dl_close !== false);
 
 $inst_body = polling_extract_body($dl_src, 'install');
-$inst_step0 = $inst_body !== null ? strpos($inst_body, 'if ($step == 0)') : false;
+$inst_post = $inst_body !== null ? strpos($inst_body, '$this->require_post()') : false;
 $inst_rel = $inst_body !== null ? strpos($inst_body, 'ep_session_release_lock()') : false;
-$inst_get = $inst_body !== null ? strpos($inst_body, "apicall('webapp', 'getDomainInfo'") : false;
-polling_check('webapp::install 仅在 step=0 分支释放会话锁（step>=1 仍需写下载会话）',
-	$inst_step0 !== false && $inst_rel !== false && $inst_get !== false
-	&& $inst_step0 < $inst_rel && $inst_rel < $inst_get);
+$inst_get = $inst_body !== null ? strpos($inst_body, "apicall('vhost', 'getNode'") : false;
+$inst_reopen = $inst_body !== null ? strpos($inst_body, "function_exists('ep_session_start') && ep_session_start()") : false;
+$inst_write = $inst_body !== null ? strpos($inst_body, "\$_SESSION['webapp_download'][getRole('vhost')") : false;
+$inst_close = $inst_body !== null ? strpos($inst_body, 'session_write_close();') : false;
+polling_check('webapp::install step>=1 远程调用前释放锁、写下载标记前重开会话并写后关闭',
+	$inst_body !== null && $inst_post !== false && $inst_rel !== false && $inst_get !== false
+	&& $inst_rel < $inst_get && $inst_reopen !== false && $inst_write !== false
+	&& $inst_reopen < $inst_write && $inst_close !== false && $inst_write < $inst_close);
 
 $acme_src = (string) @file_get_contents($web . '/admin/control/acmessl.ctl.php');
 $test_body = polling_extract_body($acme_src, 'dnsconfigTest');
