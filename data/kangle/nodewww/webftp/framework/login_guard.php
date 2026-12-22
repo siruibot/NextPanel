@@ -97,7 +97,7 @@ if (!defined('EP_LOGIN_GUARD_LOADED')) {
 		}
 
 		@flock($fp, LOCK_SH);
-		$raw = stream_get_contents($fp);
+		$raw = stream_get_contents($fp, 8192);
 		@flock($fp, LOCK_UN);
 		fclose($fp);
 
@@ -141,7 +141,7 @@ if (!defined('EP_LOGIN_GUARD_LOADED')) {
 
 		@chmod($file, 0600);
 		@flock($fp, LOCK_EX);
-		$raw = stream_get_contents($fp);
+		$raw = stream_get_contents($fp, 8192);
 		$data = json_decode((string) $raw, true);
 		$count = is_array($data) && isset($data['n']) ? intval($data['n']) : 0;
 		$last = is_array($data) && isset($data['t']) ? intval($data['t']) : 0;

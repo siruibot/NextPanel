@@ -161,6 +161,11 @@ $kfinfo = r150_src($web . '/vhost/view/default/kfinfo.html');
 r150_check('首页 phpMyAdmin 外链对动态 URL 做 HTML 转义',
     strpos($kfinfo, 'href=\'{{$dbadmin_url|escape}}\'') !== false);
 
+$loginGuard = r150_src($web . '/framework/login_guard.php');
+r150_check('登录节流读取计数文件设置明确上限，避免无界读取',
+    strpos($loginGuard, 'stream_get_contents($fp, 8192)') !== false
+    && strpos($loginGuard, 'stream_get_contents($fp);') === false);
+
 $makefile = r150_src($root . '/Makefile');
 $kangle = r150_src($root . '/tests/kangle-test.sh');
 r150_check('第150轮 PHP 回归已注册到 Makefile php-test 链',
