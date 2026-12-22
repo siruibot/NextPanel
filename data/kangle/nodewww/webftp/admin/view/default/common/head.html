@@ -225,13 +225,14 @@ document.addEventListener('DOMContentLoaded', function(){
 </head>
 <body>
 <div id="script"></div>
+<a class="ep-skip-link" href="#epMainContent">{{$lang.a11y_skip|default:'Skip to main content'|escape}}</a>
 
 {{if $layout_type == 'login' || ($smarty.get.c|default:'' == 'session' && ($smarty.get.a|default:'' == 'loginForm' || $smarty.get.a|default:'' == 'login'))}}
 <!-- 登录页：head.html 不输出外壳，由 login.html 自行提供 -->
 {{elseif $layout_type == 'install'}}
 <!-- 安装向导：简单外壳，无侧边栏 -->
 <div class="ep-layout">
-  <div class="ep-main ep-ml-0">
+  <main class="ep-main ep-ml-0" id="epMainContent" role="main" tabindex="-1">
     <header class="ep-header">
       <div class="ep-breadcrumb">
         <span class="current">{{$breadcrumb|escape|default:$lang.header_install|default:'Installation Wizard'}}</span>
@@ -310,7 +311,7 @@ document.addEventListener('DOMContentLoaded', function(){
       </div>
     </div>
   </aside>
-  <div class="ep-main">
+  <main class="ep-main" id="epMainContent" role="main" tabindex="-1">
     <header class="ep-header">
       <div class="ep-breadcrumb">
         <button type="button" class="menu-toggle" aria-label="{{$lang.header_menu_toggle|escape|default:'Toggle menu'}}" aria-expanded="false" aria-controls="epSidebar"><i data-lucide="menu"></i></button>

@@ -3494,7 +3494,8 @@ body.ep-modal-open {
   transform: translateY(calc(-100% - 16px));
   transition: transform 0.15s var(--ease-standard);
 }
-.ep-skip-link:focus {
+.ep-skip-link:focus,
+.ep-skip-link:focus-visible {
   transform: none;
   outline: 2px solid var(--color-font-primary);
   outline-offset: 2px;
