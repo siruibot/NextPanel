@@ -14763,6 +14763,11 @@ grep -Fq 'stream_get_contents($fp, 1048576)' "$R148_WEB/framework/api/shell.api.
   && ok "第 149 轮：有界输入/日志读取/回归测试已接线" \
   || bad "第 149 轮：有界输入或回归测试接线缺失"
 
+grep -Fq 'php tests/php/round150_audit_hardening_test.php' "$ROOT/Makefile" \
+  && grep -Fq 'round150_audit_hardening_test.php' "$ROOT/tests/php/round150_audit_hardening_test.php" \
+  && ok "第 150 轮：公共页面审计回归基线已接线" \
+  || bad "第 150 轮：公共页面审计回归基线接线缺失"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1
