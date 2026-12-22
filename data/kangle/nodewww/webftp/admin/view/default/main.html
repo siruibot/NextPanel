@@ -197,8 +197,9 @@
   </div>
 </div>
 <script>
-	/* 节点状态接口返回 JSON（与面板其余异步接口一致），用 fetch 读取；
-	   旧实现让 jQuery 把响应当 XML 解析。 */
+	/* 节点状态接口返回 JSON（与面板其余异步接口一致），优先用 fetch 读取；
+	   旧浏览器没有 fetch 时退回页面已加载的 jQuery，接口、10 秒超时和
+	   成功 / 失败状态保持一致。旧实现让 jQuery 把响应当 XML 解析。 */
 	function mainNodeBadge(ok) {
 		var badge = document.createElement('span');
 		badge.className = 'badge ' + (ok ? 'badge-success' : 'badge-danger');
@@ -223,32 +224,66 @@
 		var fail = function () {
 			setMessage(mainQueryFailed, 'badge-danger');
 		};
-		var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
-		var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
-		var opts = {
-			headers: {'Accept': 'application/json'},
-			credentials: 'same-origin'
-		};
-		if (controller) { opts.signal = controller.signal; }
-		fetch('?c=nodes&a=ajaxCheckNode&node=' + encodeURIComponent(node), opts)
-			.then(function (res) { if (timer) { clearTimeout(timer); } return res.ok ? res.json() : null; },
-				function (err) { if (timer) { clearTimeout(timer); } throw err; })
-			.then(function (data) {
-				if (!data || data.code !== 0) {
-					fail();
-					return;
-				}
-				while (box.firstChild) {
-					box.removeChild(box.firstChild);
-				}
-				box.appendChild(document.createTextNode('web:'));
-				box.appendChild(mainNodeBadge(data.whm == 1));
-				if (data.db != 2) {
-					box.appendChild(document.createTextNode(' mysql:'));
-					box.appendChild(mainNodeBadge(data.db == 1));
-				}
-			})
-			.catch(fail);
+
+		// 优先用 fetch，旧浏览器回退到 jQuery.ajax
+		if (typeof fetch === 'function') {
+			var controller = (typeof AbortController === 'function') ? new AbortController() : null;
+			var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
+			var opts = {
+				headers: {'Accept': 'application/json'},
+				credentials: 'same-origin'
+			};
+			if (controller) { opts.signal = controller.signal; }
+			fetch('?c=nodes&a=ajaxCheckNode&node=' + encodeURIComponent(node), opts)
+				.then(function (res) { if (timer) { clearTimeout(timer); } return res.ok ? res.json() : null; })
+				.then(function (data) {
+					if (!data || data.code !== 0) {
+						fail();
+						return;
+					}
+					while (box.firstChild) {
+						box.removeChild(box.firstChild);
+					}
+					box.appendChild(document.createTextNode('web:'));
+					box.appendChild(mainNodeBadge(data.whm == 1));
+					if (data.db != 2) {
+						box.appendChild(document.createTextNode(' mysql:'));
+						box.appendChild(mainNodeBadge(data.db == 1));
+					}
+				})
+				.catch(function (err) { if (timer) { clearTimeout(timer); } fail(err); });
+			return;
+		}
+
+		// fetch 不可用：用页面已加载的 jQuery 发请求
+		if (window.jQuery) {
+			window.jQuery.ajax({
+				type: 'get',
+				url: '?c=nodes&a=ajaxCheckNode&node=' + encodeURIComponent(node),
+				dataType: 'json',
+				timeout: 10000,
+				success: function (data) {
+					if (!data || data.code !== 0) {
+						fail();
+						return;
+					}
+					while (box.firstChild) {
+						box.removeChild(box.firstChild);
+					}
+					box.appendChild(document.createTextNode('web:'));
+					box.appendChild(mainNodeBadge(data.whm == 1));
+					if (data.db != 2) {
+						box.appendChild(document.createTextNode(' mysql:'));
+						box.appendChild(mainNodeBadge(data.db == 1));
+					}
+				},
+				error: fail
+			});
+			return;
+		}
+
+		// 既没有 fetch 也没有 jQuery（极端情况）：标记失败
+		fail();
 	}
 	checkNode('localhost');
 	getSysInfo();

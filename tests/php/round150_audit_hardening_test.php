@@ -140,6 +140,12 @@ r150_check('首页节点和 DNS 状态使用文本节点构造徽标，避免翻
     && strpos($main, 'box.replaceChildren(') === false
     && strpos($main, '.html(') === false
     && strpos($main, 'innerHTML') === false);
+r150_check('首页节点请求检测 fetch 能力并在旧浏览器回退 jQuery，保留超时和 JSON 解析',
+    strpos($main, "if (typeof fetch === 'function')") !== false
+    && strpos($main, 'window.jQuery.ajax({') !== false
+    && strpos($main, "dataType: 'json'") !== false
+    && strpos($main, 'timeout: 10000') !== false
+    && strpos($main, 'error: fail') !== false);
 
 $makefile = r150_src($root . '/Makefile');
 $kangle = r150_src($root . '/tests/kangle-test.sh');
