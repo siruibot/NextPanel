@@ -214,7 +214,9 @@ document.addEventListener('DOMContentLoaded', function(){
 </head>
 <body>
 <div id="script"></div>
+{{if $layout_type != 'login'}}
 <a class="ep-skip-link" href="#epMainContent">{{$lang.a11y_skip|default:'Skip to main content'|escape}}</a>
+{{/if}}
 
 {{if $layout_type == 'login' || ($smarty.get.c == 'session' && ($smarty.get.a == 'loginForm' || $smarty.get.a == 'login'))}}
 <!-- 登录页：head.html 不输出外壳，由 login.html 自行提供 -->

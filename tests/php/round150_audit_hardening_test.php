@@ -50,6 +50,16 @@ r150_check('两套公共头提供键盘直达链接和主内容地标',
     && strpos($adminHead, 'id="epMainContent"') !== false
     && strpos($vhostHead, 'class="ep-skip-link"') !== false
     && strpos($vhostHead, 'id="epMainContent"') !== false);
+
+$adminLogin = r150_src($web . '/admin/view/default/login.html');
+$vhostLogin = r150_src($web . '/vhost/view/default/login.html');
+r150_check('登录布局仅在非登录条件下输出 skip-link，并保持主内容目标一致',
+    strpos($adminHead, "{{if \$layout_type != 'login'}}\n<a class=\"ep-skip-link\" href=\"#epMainContent\">") !== false
+    && strpos($vhostHead, "{{if \$layout_type != 'login'}}\n<a class=\"ep-skip-link\" href=\"#epMainContent\">") !== false
+    && strpos($adminLogin, "{{assign var='layout_type' value='login'}}") !== false
+    && strpos($vhostLogin, "{{assign var='layout_type' value='login'}}") !== false
+    && strpos($adminLogin, 'id="epMainContent"') === false
+    && strpos($vhostLogin, 'id="epMainContent"') === false);
 r150_check('两套公共尾关闭主内容地标并收尾 HTML 文档',
     substr_count($adminFoot, '</main>') === 1
     && substr_count($vhostFoot, '</main>') === 1
