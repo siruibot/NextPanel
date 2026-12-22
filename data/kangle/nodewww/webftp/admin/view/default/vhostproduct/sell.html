@@ -82,8 +82,8 @@ function display_product(va)
     <div class="controls">
       [<button type="button" class="ep-linklike" id='advance_link' data-ep-call="open_advance">展开</button>]
             <div style='display:none' id='advance'>
-            运行用户:<input type='text' name='uid' value='{{$vhost.uid}}' class="ep-w-120"><br>
-            组/密码:<input type='text' name='gid' value='{{$vhost.gid}}' class="ep-w-120"><br>
+            运行用户:<input type='text' name='uid' value='{{$vhost.uid|escape}}' class="ep-w-120"><br>
+            组/密码:<input type='text' name='gid' value='{{$vhost.gid|escape}}' class="ep-w-120"><br>
             网站路径:<input type='text' name='doc_root' value='{{$vhost.doc_root|escape}}' class="ep-w-320">
             </div>
     </div>

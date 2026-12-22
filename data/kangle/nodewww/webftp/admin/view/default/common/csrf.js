@@ -113,6 +113,14 @@
 	 */
 	if (window.jQuery) {
 		window.jQuery.ajaxPrefilter(function (options, originalOptions, jqXHR) {
+			/* 全局可用性兜底：未显式声明 timeout 的请求默认 15s。网络/网关挂起时
+			 * 无超时请求会永远不结束，弹层/按钮永久等待并占住浏览器并发连接；
+			 * 打包（120s）、探测（45s/60s）等长操作已在调用处显式声明更大值，
+			 * 这里只补默认，不覆盖既有配置。 */
+			if (!options.timeout) {
+				options.timeout = 15000;
+			}
+
 			var method = String(options.type || options.method || 'GET').toUpperCase();
 
 			if (!isWriteMethod(method)) {

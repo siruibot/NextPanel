@@ -7,6 +7,20 @@
 ## [Unreleased]
 
 ### Changed
+- 可用性/安全/渲染（第 145 轮）：全局 AJAX/fetch 超时兜底、售卖表单属性转义、
+  防 CC 挑战页跨源资源策略补齐：
+  - `style/csrf.js` 与 `admin/view/default/common/csrf.js`：`$.ajaxPrefilter` 对所有未显式
+    声明 `timeout` 的请求补默认 15s 超时——网络/网关挂起时请求不再永久等待、弹层/按钮
+    不再卡死、浏览器并发连接不被挂起请求占满；长操作（打包 120s、探测 45s/60s）已显式
+    声明的值不受影响；`HTMLFormElement.prototype.submit` 注入等既有钩子原样保留。
+  - `style/common.js`：`ep_post_json()` 内置 AbortController 15s 超时，超时/失败
+    回调必定触发并区分「请求超时，请刷新后重试」文案。
+  - `admin/view/default/vhostproduct/sell.html`：运行用户/组输入框 `{{$vhost.uid}}`、
+    `{{$vhost.gid}}` 补 `|escape`，堵住单引号属性上下文注入。
+  - `framework/api/secpreset.api.php`：防 CC 挑战页响应头补齐
+    `Cross-Origin-Resource-Policy: same-origin`（防跨源嵌入/侧信道读取），
+    保持「不含 `]]>`」CDATA 安全约束与既有 CSP/COOP 头不变。
+  - 回归：新增 `tests/php/round145_audit_hardening_test.php`（9 PASS）。
 - 安全/可靠/预设/渲染（第 144 轮）：DNS 凭据 AEAD 加密与对外请求加固、计划任务 SSRF 防护、
   安全/CDN 预设收尾同步、`X-Forwarded` 污染头补齐与全站 UI 流畅性优化：
   - `framework/api/dnsapi.api.php`：凭据密文优先 AES-256-GCM（16B IV+16B 认证标签，

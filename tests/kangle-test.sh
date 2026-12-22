@@ -14589,6 +14589,43 @@ grep -Fq 'php tests/php/round144_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 144 轮测试已注册到 Makefile" \
   || bad "第 144 轮测试未注册"
 
+# ═══════════════════════════════════════════════════════════════════
+# 第 145 轮：全局 AJAX/fetch 超时兜底、售卖表单属性转义、防 CC
+#            挑战页跨源资源策略补齐
+# ═══════════════════════════════════════════════════════════════════
+R145_WEB="$ROOT/data/kangle/nodewww/webftp"
+R145_CSRF="$R145_WEB/style/csrf.js"
+R145_CSRF2="$R145_WEB/admin/view/default/common/csrf.js"
+R145_COMMON="$R145_WEB/style/common.js"
+R145_SELL="$R145_WEB/admin/view/default/vhostproduct/sell.html"
+R145_SEC="$R145_WEB/framework/api/secpreset.api.php"
+
+grep -Fq 'if (!options.timeout) {' "$R145_CSRF" \
+  && grep -Fq 'options.timeout = 15000;' "$R145_CSRF" \
+  && grep -Fq 'if (!options.timeout) {' "$R145_CSRF2" \
+  && grep -Fq 'options.timeout = 15000;' "$R145_CSRF2" \
+  && grep -Fq 'HTMLFormElement.prototype.submit' "$R145_CSRF" \
+  && grep -Fq 'HTMLFormElement.prototype.submit' "$R145_CSRF2" \
+  && ok "全局 ajaxPrefilter 补默认 15s 超时且保留 form.submit() 注入" \
+  || bad "AJAX 全局超时兜底缺失或破坏 form.submit() 注入"
+grep -Fq 'new AbortController()' "$R145_COMMON" \
+  && grep -Fq 'controller.abort();' "$R145_COMMON" \
+  && grep -Fq 'signal: controller ? controller.signal : undefined' "$R145_COMMON" \
+  && grep -Fq '请求超时，请刷新后重试' "$R145_COMMON" \
+  && ok "ep_post_json 内置 15s AbortController 超时" \
+  || bad "ep_post_json 仍可能无限挂起"
+grep -Fq "value='{{\$vhost.uid|escape}}'" "$R145_SELL" \
+  && grep -Fq "value='{{\$vhost.gid|escape}}'" "$R145_SELL" \
+  && ok "产品售卖表单运行用户/组输入框已转义" \
+  || bad "产品售卖表单存在属性注入"
+grep -Fq 'Cross-Origin-Resource-Policy: same-origin' "$R145_SEC" \
+  && grep -Fq '刻意不含 ]]>' "$R145_SEC" \
+  && ok "防 CC 挑战页补齐 CORP 且保持 CDATA 安全" \
+  || bad "防 CC 挑战页 CORP 缺失或 CDATA 安全约束丢失"
+grep -Fq 'php tests/php/round145_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 145 轮测试已注册到 Makefile" \
+  || bad "第 145 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

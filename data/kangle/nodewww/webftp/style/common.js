@@ -88,6 +88,7 @@ function ep_post_go(url, fields)
 /**
  * 以 fetch 发 POST 并解析 JSON，回调收到响应对象（失败时为 {code:0,msg}）。
  * fetch 不在 csrf.js 的 $.ajaxPrefilter 覆盖范围内，需手动带 token 头/字段。
+ * 内置 15s 超时（AbortController）：网络挂起时保证回调必然触发，UI 不永久等待。
  */
 function ep_post_json(url, fields, done)
 {
@@ -100,21 +101,34 @@ function ep_post_json(url, fields, done)
 	if (token) {
 		headers['X-CSRF-Token'] = token;
 	}
+	var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+	var timer = null;
+	if (controller) {
+		timer = setTimeout(function () {
+			controller.abort();
+		}, 15000);
+	}
+	function finish(ret) {
+		if (timer) {
+			clearTimeout(timer);
+		}
+		if (typeof done === 'function') {
+			done(ret);
+		}
+	}
 	fetch(url, {
 		method: 'POST',
 		credentials: 'same-origin',
 		headers: headers,
-		body: body
+		body: body,
+		signal: controller ? controller.signal : undefined
 	}).then(function(resp) {
 		return resp.json();
 	}).then(function(ret) {
-		if (typeof done === 'function') {
-			done(ret);
-		}
-	}).catch(function() {
-		if (typeof done === 'function') {
-			done({code: 0, msg: '请求失败，请刷新后重试'});
-		}
+		finish(ret);
+	}).catch(function(err) {
+		var aborted = controller && err && (err.name === 'AbortError' || (err instanceof DOMException && err.code === 20));
+		finish({code: 0, msg: aborted ? '请求超时，请刷新后重试' : '请求失败，请刷新后重试'});
 	});
 }
 
