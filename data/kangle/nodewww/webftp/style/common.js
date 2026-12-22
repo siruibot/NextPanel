@@ -46,6 +46,11 @@ function ep_serialize_fields(fields)
  */
 function ep_post_go(url, fields)
 {
+	if (window.__epPostGoBusy || window.__epPostBusy) {
+		return;
+	}
+	window.__epPostGoBusy = true;
+	window.__epPostBusy = true;
 	var f = document.createElement('form');
 	f.method = 'post';
 	f.action = url;
@@ -92,6 +97,11 @@ function ep_post_go(url, fields)
  */
 function ep_post_json(url, fields, done)
 {
+	if (window.__epPostJsonBusy || window.__epPostBusy) {
+		return;
+	}
+	window.__epPostJsonBusy = true;
+	window.__epPostBusy = true;
 	var body = ep_serialize_fields(fields);
 	var token = (typeof window.epCsrfToken === 'function') ? window.epCsrfToken() : '';
 	if (token) {
@@ -108,7 +118,14 @@ function ep_post_json(url, fields, done)
 			controller.abort();
 		}, 15000);
 	}
+	var finished = false;
 	function finish(ret) {
+		if (finished) {
+			return;
+		}
+		finished = true;
+		window.__epPostJsonBusy = false;
+		window.__epPostBusy = false;
 		if (timer) {
 			clearTimeout(timer);
 		}

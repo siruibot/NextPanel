@@ -80,7 +80,7 @@ function changeNode()
     .then(function (matched) {
       {{if $vhost.templete!=''}}
       if (matched === false) {
-        alert('Warning: The node have not templete : {{$vhost.templete|escape:'javascript'}}');
+        epToast('Warning: The node have not templete : {{$vhost.templete|escape:'javascript'}}', 'danger');
       }
       {{/if}}
       var host = ep_id('templete');

@@ -29,8 +29,20 @@ function ep_form_submit(name)
 {
 	var f = document.forms[name];
 
-	if (f) {
+	var formBusy = f && f.__epSubmitBusy;
+	if (f && !formBusy) {
+		f.__epSubmitBusy = true;
 		f.submit();
+	}
+}
+
+function ep_reset_submit_busy()
+{
+	var forms = document.querySelectorAll('form');
+
+	for (var i = 0; i < forms.length; i++) {
+		var form = forms[i];
+		form.__epSubmitBusy = false;
 	}
 }
 
@@ -147,6 +159,10 @@ function ep_submit_form()
    data 为可选的对象字段，用于口令确认等附加参数（如 reauth_pass）。 */
 function epPost(url, data)
 {
+	if (window.__epPostBusy) {
+		return;
+	}
+	window.__epPostBusy = true;
 	var f = document.createElement('form');
 	f.method = 'POST';
 	f.action = url;
@@ -216,10 +232,14 @@ function function_checkon(url, data)
 				return;
 			}
 			var text = (typeof msg === 'object' && msg && msg.msg) ? msg.msg : msg;
-			alert(text ? String(text) : '操作失败');
+			if (window.epToast) {
+			window.epToast(text ? String(text) : '操作失败', 'danger');
+		}
 		},
 		error: function (xhr, status) {
-			alert(status === 'timeout' ? '请求超时，请稍后重试' : '请求失败，请检查网络或权限后重试');
+			if (window.epToast) {
+				window.epToast(status === 'timeout' ? '请求超时，请稍后重试' : '请求失败，请检查网络或权限后重试', 'danger');
+			}
 		}
 	});
 }
@@ -468,6 +488,7 @@ function functoin_checkon(url, data)
 		syncModalLock();
 	}
 	window.epCloseModal = hideModal;
+	window.addEventListener('pageshow', ep_reset_submit_busy);
 
 	function scanModals() {
 		each(document.querySelectorAll('.modal-overlay'), function (modal) {

@@ -94,11 +94,32 @@ r150_check('公共工具脚本提供 JSON 请求入口',
     strpos($common, 'function ep_post_json(') !== false);
 r150_check('公共工具脚本提供字段序列化入口',
     strpos($common, 'function ep_serialize_fields(') !== false);
+r150_check('公共请求入口具备重复提交锁和单次完成回调',
+    strpos($common, 'window.__epPostGoBusy') !== false
+    && strpos($common, 'window.__epPostJsonBusy') !== false
+    && strpos($common, 'var finished = false;') !== false);
+
+$public = r150_src($web . '/style/public.js');
+r150_check('公共表单入口具备重复提交锁和页面恢复',
+    strpos($public, 'form.__epSubmitBusy') !== false
+    && strpos($public, 'window.__epPostBusy') !== false
+    && strpos($public, "window.addEventListener('pageshow'") !== false);
+r150_check('公共表单提交不直接调用原生 alert',
+    strpos($public, 'alert(') === false);
 
 $func = r150_src($web . '/admin/view/default/scripts/func.js');
 r150_check('管理端提示入口统一复用 epToast',
     strpos($func, 'function ep_alert(msg, type)') !== false
-    && strpos($func, 'window.epToast') !== false);
+    && strpos($func, 'window.epToast') !== false
+    && strpos($func, 'return alert(') === false);
+r150_check('管理端动态提示使用文本节点而非 HTML 注入',
+    strpos($func, 'textContent = String(message') !== false
+    && strpos($func, 'dlog.content(String(msg') === false);
+
+$product = r150_src($web . '/admin/view/default/common/product.html');
+r150_check('产品模板失败提示使用 Toast 且不含裸 alert',
+    strpos($product, 'epToast(') !== false
+    && strpos($product, 'alert(') === false);
 
 $makefile = r150_src($root . '/Makefile');
 $kangle = r150_src($root . '/tests/kangle-test.sh');
