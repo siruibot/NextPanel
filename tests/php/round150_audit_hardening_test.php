@@ -129,6 +129,13 @@ r150_check('产品模板失败提示使用 Toast 且不含裸 alert',
     strpos($product, 'epToast(') !== false
     && strpos($product, 'alert(') === false);
 
+$main = r150_src($web . '/admin/view/default/main.html');
+r150_check('首页节点状态使用文本节点构造徽标，避免翻译内容注入 HTML',
+    strpos($main, "function mainNodeBadge(ok) {\n\t\tvar badge = document.createElement('span');") !== false
+    && strpos($main, 'badge.textContent = ok ? mainStatusOk : mainStatusError;') !== false
+    && strpos($main, "box.innerHTML = '<span class=\"badge badge-warning\">' + mainStatusChecking + '</span>';\n") === false
+    && strpos($main, "box.innerHTML = '<span class=\"badge badge-danger\">' + mainQueryFailed + '</span>';\n") === false);
+
 $makefile = r150_src($root . '/Makefile');
 $kangle = r150_src($root . '/tests/kangle-test.sh');
 r150_check('第150轮 PHP 回归已注册到 Makefile php-test 链',

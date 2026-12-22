@@ -181,17 +181,25 @@
 	/* 节点状态接口返回 JSON（与面板其余异步接口一致），用 fetch 读取；
 	   旧实现让 jQuery 把响应当 XML 解析。 */
 	function mainNodeBadge(ok) {
-		return '<span class="badge ' + (ok ? 'badge-success' : 'badge-danger') + '">'
-			+ (ok ? mainStatusOk : mainStatusError) + '</span>';
+		var badge = document.createElement('span');
+		badge.className = 'badge ' + (ok ? 'badge-success' : 'badge-danger');
+		badge.textContent = ok ? mainStatusOk : mainStatusError;
+		return badge;
 	}
 	function checkNode(node) {
 		var box = document.getElementById('node-status');
 		if (!box) {
 			return;
 		}
-		box.innerHTML = '<span class="badge badge-warning">' + mainStatusChecking + '</span>';
+		var setMessage = function (message, className) {
+			var badge = document.createElement('span');
+			badge.className = 'badge ' + className;
+			badge.textContent = message;
+			box.replaceChildren(badge);
+		};
+		setMessage(mainStatusChecking, 'badge-warning');
 		var fail = function () {
-			box.innerHTML = '<span class="badge badge-danger">' + mainQueryFailed + '</span>';
+			setMessage(mainQueryFailed, 'badge-danger');
 		};
 		var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
 		var timer = controller ? setTimeout(function () { controller.abort(); }, 10000) : null;
@@ -208,11 +216,12 @@
 					fail();
 					return;
 				}
-				var msg = 'web:' + mainNodeBadge(data.whm == 1);
+				box.replaceChildren(document.createTextNode('web:'));
+				box.appendChild(mainNodeBadge(data.whm == 1));
 				if (data.db != 2) {
-					msg += ' mysql:' + mainNodeBadge(data.db == 1);
+					box.appendChild(document.createTextNode(' mysql:'));
+					box.appendChild(mainNodeBadge(data.db == 1));
 				}
-				box.innerHTML = msg;
 			})
 			.catch(fail);
 	}
