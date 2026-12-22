@@ -45,6 +45,11 @@ r150_check('两套公共头提供无障碍页面数据属性',
     && strpos($adminHead, 'data-a11y-table=') !== false
     && strpos($vhostHead, 'data-a11y-skip=') !== false
     && strpos($vhostHead, 'data-a11y-table=') !== false);
+r150_check('两套公共头对动态主题 URL 做 HTML 转义',
+    strpos($adminHead, 'href="{{$ep_theme_url|escape}}"') !== false
+    && strpos($vhostHead, 'href="{{$ep_theme_url|escape}}"') !== false
+    && strpos($adminHead, 'href="{{$ep_theme_url}}"') === false
+    && strpos($vhostHead, 'href="{{$ep_theme_url}}"') === false);
 r150_check('两套公共头提供键盘直达链接和主内容地标',
     strpos($adminHead, 'class="ep-skip-link"') !== false
     && strpos($adminHead, 'id="epMainContent"') !== false

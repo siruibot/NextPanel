@@ -22,7 +22,7 @@ html[data-theme="dark"]{background:#0d1019}
 {{* CSRF token：由 Control::fetch() 统一 assign，csrf.js 读取后全局注入所有 POST（AD-4） *}}
 <meta name="csrf-token" content="{{$csrf_token|escape|default:''}}">
 <title>{{$title|escape|default:'NextPanel Admin'}}</title>
-{{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url}}" fetchpriority="high">{{/if}}
+{{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url|escape}}" fetchpriority="high">{{/if}}
 <script>
 (function(){
   /* 隐私模式 / 禁用存储的 WebView 中访问 localStorage 会抛 SecurityError：

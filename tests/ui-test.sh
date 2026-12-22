@@ -849,9 +849,9 @@ else
 fi
 
 # 3) 主题静态化（可缓存）
-has admin/view/default/common/head.html 'link rel="stylesheet" href="{{$ep_theme_url}}"' \
+has admin/view/default/common/head.html 'link rel="stylesheet" href="{{$ep_theme_url|escape}}"' \
   && ok "admin 主题走静态 link" || bad "admin 主题仍内联"
-has vhost/view/default/common/head.html 'link rel="stylesheet" href="{{$ep_theme_url}}"' \
+has vhost/view/default/common/head.html 'link rel="stylesheet" href="{{$ep_theme_url|escape}}"' \
   && ok "vhost 主题走静态 link" || bad "vhost 主题仍内联"
 has framework/tpl.php 'ep_theme_url' && ok "tpl 注入主题版本 URL" || bad "tpl 未注入主题 URL"
 has framework/tpl.php 'ep_asset_ver' && ok "tpl 注入静态资源版本号" || bad "tpl 未注入资源版本号"

@@ -20,7 +20,7 @@ html[data-theme="dark"]{background:#0d1019}
 @media (prefers-color-scheme: dark){html:not([data-theme="light"]){background:#0d1019}}
 </style>
 <title>{{$title|escape|default:'NextPanel User Center'}}</title>
-{{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url}}" fetchpriority="high">{{/if}}
+{{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url|escape}}" fetchpriority="high">{{/if}}
 <script>
 (function(){
   /* 隐私模式 / 禁用存储的 WebView 中访问 localStorage 会抛 SecurityError：
