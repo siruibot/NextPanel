@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### Changed
+- 可用性/安全/渲染/兼容性（第 150 轮）：统一管理端与 Vhost 公共壳层的 viewport、CSRF 元信息、键盘直达链接、主内容地标和文档收尾；补充统一焦点、窄屏、表格横向滚动与 reduced-motion 样式。公共 POST/JSON/表单入口增加重复提交锁、完成回调和页面恢复，提示统一走 Toast；首页节点/DNS 状态改用安全文本节点，节点请求增加 `fetch` 不可用时的 jQuery 回退并保留超时/JSON 解析。公共模板中的 CSRF token、主题 URL 和 phpMyAdmin 外链按上下文转义；`login_guard` 的计数文件读取限制为 8192 字节并验证大文件边界恢复。第150轮回归已接入 `Makefile` 与 `tests/kangle-test.sh`；PHP/UI/Kangle 检查结果见交付记录。浏览器视觉与交互验证因自动化后端不可用而 BLOCKED，未宣称浏览器 PASS。
 - 可靠性/安全/低负载（第 149 轮）：限制 shell 标准输入与管理员日志尾部读取的最大字节数，防止异常输入造成无界内存增长；新增第149轮回归测试并接入 `Makefile` 与 `tests/kangle-test.sh`。
 - 安全/抗投毒/抗劫持/可靠性/并发/UI/渲染（第 148 轮）：逐跳重定向校验与云元数据拒止、控制面
   主机与脚本权限加固、DNS 记录/TSIG/口令/白名单校验收紧、泛域名 Host 白名单保留、批量接口与
