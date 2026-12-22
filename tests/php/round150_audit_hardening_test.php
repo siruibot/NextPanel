@@ -162,9 +162,43 @@ r150_check('首页 phpMyAdmin 外链对动态 URL 做 HTML 转义',
     strpos($kfinfo, 'href=\'{{$dbadmin_url|escape}}\'') !== false);
 
 $loginGuard = r150_src($web . '/framework/login_guard.php');
-r150_check('登录节流读取计数文件设置明确上限，避免无界读取',
-    strpos($loginGuard, 'stream_get_contents($fp, 8192)') !== false
-    && strpos($loginGuard, 'stream_get_contents($fp);') === false);
+$checkFn = strpos($loginGuard, 'function ep_login_guard_check(');
+$failFn = strpos($loginGuard, 'function ep_login_guard_fail(');
+$checkBody = $checkFn !== false && $failFn !== false ? substr($loginGuard, $checkFn, $failFn - $checkFn) : '';
+$failBody = $failFn !== false ? substr($loginGuard, $failFn) : '';
+r150_check('login_guard check 读取计数文件有 8192 字节上限',
+    substr_count($checkBody, 'stream_get_contents($fp, 8192)') === 1
+    && strpos($checkBody, 'stream_get_contents($fp);') === false);
+r150_check('login_guard fail 读取计数文件有 8192 字节上限',
+    substr_count($failBody, 'stream_get_contents($fp, 8192)') === 1
+    && strpos($failBody, 'stream_get_contents($fp);') === false);
+r150_check('login_guard 两处读取均无无界 stream_get_contents 调用',
+    substr_count($loginGuard, 'stream_get_contents($fp);') === 0
+    && substr_count($loginGuard, 'stream_get_contents($fp, 8192)') === 2);
+
+$guardBoundaryDir = rtrim(sys_get_temp_dir(), '/\\') . '/ep_r150_guard_' . getmypid() . '_' . bin2hex(random_bytes(4));
+$guardBoundaryOk = @mkdir($guardBoundaryDir, 0700, true);
+if ($guardBoundaryOk) {
+    $GLOBALS['safe_dir'] = $guardBoundaryDir . '/';
+    $_SERVER['REMOTE_ADDR'] = '203.0.113.150';
+    require_once $web . '/framework/login_guard.php';
+    $guardBoundaryFile = ep_login_guard_file('round150');
+    $guardBoundaryOk = $guardBoundaryFile !== ''
+        && @file_put_contents($guardBoundaryFile, str_repeat('x', 20000)) === 20000
+        && ep_login_guard_check('round150', 1, 300) === 0;
+    if ($guardBoundaryOk) {
+        ep_login_guard_fail('round150');
+        $guardBoundaryData = json_decode((string) @file_get_contents($guardBoundaryFile), true);
+        $guardBoundaryOk = is_array($guardBoundaryData) && isset($guardBoundaryData['n'])
+            && intval($guardBoundaryData['n']) === 1;
+    }
+}
+if (is_dir($guardBoundaryDir)) {
+    @unlink($guardBoundaryDir . '/login_guard/' . sha1('round150|203.0.113.150'));
+    @rmdir($guardBoundaryDir . '/login_guard');
+    @rmdir($guardBoundaryDir);
+}
+r150_check('login_guard 实际处理 20KB 计数文件时仍按有界读取并恢复计数', $guardBoundaryOk);
 
 $makefile = r150_src($root . '/Makefile');
 $kangle = r150_src($root . '/tests/kangle-test.sh');
