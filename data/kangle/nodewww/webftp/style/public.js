@@ -152,7 +152,12 @@ function ep_submit_form()
 {
 	if (this && this.form && !this.form.__epSubmitBusy) {
 		this.form.__epSubmitBusy = true;
-		this.form.submit();
+		try {
+			this.form.submit();
+		} catch (e) {
+			this.form.__epSubmitBusy = false;
+			throw e;
+		}
 	}
 }
 

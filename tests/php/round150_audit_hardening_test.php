@@ -112,6 +112,8 @@ r150_check('公共表单提交不直接调用原生 alert',
     && strpos($public, 'function ep_submit_form()') !== false
     && strpos($public, 'if (this && this.form && !this.form.__epSubmitBusy)') !== false
     && strpos($public, 'this.form.__epSubmitBusy = true;') !== false);
+r150_check('公共表单提交异常时回滚重复提交锁',
+    strpos($public, "\t\ttry {\n\t\t\tthis.form.submit();\n\t\t} catch (e) {\n\t\t\tthis.form.__epSubmitBusy = false;\n\t\t\tthrow e;\n\t\t}") !== false);
 
 $func = r150_src($web . '/admin/view/default/scripts/func.js');
 r150_check('管理端提示入口统一复用 epToast',
