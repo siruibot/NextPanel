@@ -44,6 +44,18 @@
 		$(bar).attr('aria-valuenow', pct);
 		$(label).text(pct + '%');
 	}
+	function mainDnsBadge(message, className) {
+		var badge = document.createElement('span');
+		badge.className = 'badge ' + className;
+		badge.textContent = message;
+		return badge;
+	}
+	function setMainStatus(box, badge) {
+		while (box.firstChild) {
+			box.removeChild(box.firstChild);
+		}
+		box.appendChild(badge);
+	}
 	$(document).ready(function() {
 		$.ajax({
 			type: 'get',
@@ -54,12 +66,19 @@
 				if (msg['code'] == 400) {
 					return;
 				}
-				$('#dns-status').html(msg['code'] == 200
-					? '<span class="badge badge-success">' + mainStatusOk + '</span>'
-					: '<span class="badge badge-danger">' + mainStatusError + '</span>');
+				var box = document.getElementById('dns-status');
+				if (!box) {
+					return;
+				}
+				setMainStatus(box, mainDnsBadge(msg['code'] == 200 ? mainStatusOk : mainStatusError,
+					msg['code'] == 200 ? 'badge-success' : 'badge-danger'));
 			},
 			error: function() {
-				$('#dns-status').html('<span class="badge badge-warning">' + mainStatusUnknown + '</span>');
+				var box = document.getElementById('dns-status');
+				if (!box) {
+					return;
+				}
+				setMainStatus(box, mainDnsBadge(mainStatusUnknown, 'badge-warning'));
 			}
 		});
 	});
@@ -195,7 +214,10 @@
 			var badge = document.createElement('span');
 			badge.className = 'badge ' + className;
 			badge.textContent = message;
-			box.replaceChildren(badge);
+			while (box.firstChild) {
+				box.removeChild(box.firstChild);
+			}
+			box.appendChild(badge);
 		};
 		setMessage(mainStatusChecking, 'badge-warning');
 		var fail = function () {
@@ -216,7 +238,10 @@
 					fail();
 					return;
 				}
-				box.replaceChildren(document.createTextNode('web:'));
+				while (box.firstChild) {
+					box.removeChild(box.firstChild);
+				}
+				box.appendChild(document.createTextNode('web:'));
 				box.appendChild(mainNodeBadge(data.whm == 1));
 				if (data.db != 2) {
 					box.appendChild(document.createTextNode(' mysql:'));

@@ -130,11 +130,16 @@ r150_check('产品模板失败提示使用 Toast 且不含裸 alert',
     && strpos($product, 'alert(') === false);
 
 $main = r150_src($web . '/admin/view/default/main.html');
-r150_check('首页节点状态使用文本节点构造徽标，避免翻译内容注入 HTML',
-    strpos($main, "function mainNodeBadge(ok) {\n\t\tvar badge = document.createElement('span');") !== false
+r150_check('首页节点和 DNS 状态使用文本节点构造徽标，避免翻译内容注入 HTML',
+    strpos($main, "\tfunction mainNodeBadge(ok) {\n\t\tvar badge = document.createElement('span');") !== false
     && strpos($main, 'badge.textContent = ok ? mainStatusOk : mainStatusError;') !== false
-    && strpos($main, "box.innerHTML = '<span class=\"badge badge-warning\">' + mainStatusChecking + '</span>';\n") === false
-    && strpos($main, "box.innerHTML = '<span class=\"badge badge-danger\">' + mainQueryFailed + '</span>';\n") === false);
+    && strpos($main, 'function mainDnsBadge(message, className) {') !== false
+    && strpos($main, 'badge.textContent = message;') !== false
+    && strpos($main, "setMainStatus(box, mainDnsBadge(msg['code'] == 200 ? mainStatusOk : mainStatusError,") !== false
+    && strpos($main, "setMainStatus(box, mainDnsBadge(mainStatusUnknown, 'badge-warning'));") !== false
+    && strpos($main, 'box.replaceChildren(') === false
+    && strpos($main, '.html(') === false
+    && strpos($main, 'innerHTML') === false);
 
 $makefile = r150_src($root . '/Makefile');
 $kangle = r150_src($root . '/tests/kangle-test.sh');
