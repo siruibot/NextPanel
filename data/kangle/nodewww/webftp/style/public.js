@@ -44,6 +44,9 @@ function ep_reset_submit_busy()
 		var form = forms[i];
 		form.__epSubmitBusy = false;
 	}
+	window.__epPostBusy = false;
+	window.__epPostGoBusy = false;
+	window.__epPostJsonBusy = false;
 }
 
 /* 返回上一页：替代历史上的 history.go(-1) 伪协议链接。 */
@@ -346,6 +349,7 @@ function functoin_checkon(url, data)
 
 	function resetAllBusy() {
 		each(document.querySelectorAll('form[data-ep-busy]'), resetFormBusy);
+		ep_reset_submit_busy();
 	}
 
 	// 冒泡阶段监听：让页面自身的 onsubmit / jQuery 处理器先执行。
@@ -488,7 +492,6 @@ function functoin_checkon(url, data)
 		syncModalLock();
 	}
 	window.epCloseModal = hideModal;
-	window.addEventListener('pageshow', ep_reset_submit_busy);
 
 	function scanModals() {
 		each(document.querySelectorAll('.modal-overlay'), function (modal) {
