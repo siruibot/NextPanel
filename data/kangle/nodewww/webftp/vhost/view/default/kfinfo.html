@@ -130,7 +130,7 @@ document.addEventListener('DOMContentLoaded', function () {
         {{/if}}
 
         {{if $dbadmin_url}}
-        <a class="ep-big-card" href='{{$dbadmin_url}}' target='_blank' rel="noopener noreferrer">
+        <a class="ep-big-card" href='{{$dbadmin_url|escape}}' target='_blank' rel="noopener noreferrer">
           <div class="ep-big-icon"><i data-lucide="database"></i></div>
           <div class="ep-big-label">数据库管理</div>
           <div class="ep-big-hint">phpMyAdmin</div>
