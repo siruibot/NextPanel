@@ -42,7 +42,7 @@ html[data-theme="dark"]{background:#0d1019}
 {{* CSRF：Control 基类已向所有模板 assign token；csrf.js 读取 meta 后给所有 $.ajax 与
     原生 POST 表单注入 _csrf。vhost 写请求已 enforce token（sso 免密登录自带签名校验而豁免，
     见 runtime.php csrf_policy 注释）。 *}}
-<meta name="csrf-token" content="{{$csrf_token|default:''}}">
+<meta name="csrf-token" content="{{$csrf_token|escape|default:''}}">
 <script src="/style/jquery.js?v={{$ep_asset_ver}}"></script>
 <script src="/style/csrf.js?v={{$ep_asset_ver}}"></script>
 <script src="/style/dialog.js?v={{$ep_asset_ver}}" defer></script>

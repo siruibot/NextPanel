@@ -40,6 +40,11 @@ r150_check('管理端公共头包含响应式 viewport 和 CSRF 元信息',
 r150_check('Vhost 公共头包含响应式 viewport 和 CSRF 元信息',
     strpos($vhostHead, '<meta name="viewport"') !== false
     && strpos($vhostHead, '<meta name="csrf-token"') !== false);
+r150_check('两套公共头对 CSRF token 做 HTML 转义并保留默认值',
+    strpos($adminHead, 'content="{{$csrf_token|escape|default:\'\'}}"') !== false
+    && strpos($vhostHead, 'content="{{$csrf_token|escape|default:\'\'}}"') !== false
+    && strpos($adminHead, 'content="{{$csrf_token|default:\'\'}}"') === false
+    && strpos($vhostHead, 'content="{{$csrf_token|default:\'\'}}"') === false);
 r150_check('两套公共头提供无障碍页面数据属性',
     strpos($adminHead, 'data-a11y-skip=') !== false
     && strpos($adminHead, 'data-a11y-table=') !== false
