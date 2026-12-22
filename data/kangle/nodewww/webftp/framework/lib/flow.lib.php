@@ -47,7 +47,7 @@ class Flow
 	 * @param  $t
 	 * @param $count 查询条数
 	 */
-	public function getAll($table, $t, $count)
+	public function getAll($table, $t, $count, $offset = 0)
 	{
 		/* 表名是 SQL 结构的一部分，不能参数化，必须白名单；其余值取整后拼接。
 		 * 旧实现在未知表名时落入 default 留下残缺 SQL（from  = ...）再去查询，
@@ -77,13 +77,36 @@ class Flow
 		}
 
 		$sql = 'SELECT flow/1024 as flow,flow_cache/1024 as flow_cache ,name as name , t as t from '
-			. $table . ' where t = ' . $t . ' order by flow desc limit 0,' . $count;
+			. $table . ' where t = ' . $t . ' order by flow desc limit ' . intval($offset) . ',' . $count;
 
 		if ($result = $this->pdo->query($sql)) {
 			return $result->fetchAll(PDO::FETCH_ASSOC);
 		}
 
 		return false;
+	}
+
+	/**
+	 * 统计某时间片内的流量条目总数（分页用）。
+	 */
+	public function countAll($table, $t)
+	{
+		static $tables = array('flow_hour' => true, 'flow_day' => true, 'flow_month' => true);
+		$table = (string) $table;
+		$t = intval($t);
+
+		if (!isset($tables[$table]) || $t <= 0 || !is_object($this->pdo)) {
+			return 0;
+		}
+
+		$result = $this->pdo->query('SELECT count(*) as c from ' . $table . ' where t = ' . $t);
+
+		if ($result) {
+			$row = $result->fetch(PDO::FETCH_ASSOC);
+			return is_array($row) && isset($row['c']) ? intval($row['c']) : 0;
+		}
+
+		return 0;
 	}
 
 	/**

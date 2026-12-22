@@ -293,9 +293,17 @@ class BackupControl extends control
 			$passwd = ($saved !== null && $saved !== '') ? $saved : '';
 		}
 
+		/* 主机格式与元数据地址约束：ftp_connect 会真实建 TCP 连接，云元数据
+		 * 地址/非法主机不得经此处探测；端口已由 ep_ftp_normalize_port 收敛。 */
+		$bare_host = trim(strval($host), '[]');
+		$host_ok = $bare_host !== ''
+			&& preg_match('/^[A-Za-z0-9._:-]+$/', $bare_host)
+			&& strpos($bare_host, '..') === false
+			&& (!function_exists('ep_is_admin_http_url') || ep_is_admin_http_url('http://' . $bare_host . '/'));
+
 		// 连接失败时 ftp_connect 返回 false，原实现继续把 false 传给 ftp_login，
 		// PHP 8 直接抛 TypeError（500），前端只能显示异常而不是「failed」。
-		$ftpcon = @ftp_connect($host, $port, 10);
+		$ftpcon = $host_ok ? @ftp_connect($host, $port, 10) : false;
 
 		if (!$ftpcon) {
 			exit('failed');

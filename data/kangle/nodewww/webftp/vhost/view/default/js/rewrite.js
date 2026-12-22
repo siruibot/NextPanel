@@ -15,10 +15,11 @@ function rewrite_add()
 	$.ajax({
 			type: 'POST',
 			url:'?c=rewrite&a=rewriteAdd',
-			data:'host=' + host + '&dst=' + dst + '&code=' + code,
+			data:'host=' + encodeURIComponent(host) + '&dst=' + encodeURIComponent(dst) + '&code=' + encodeURIComponent(code),
 			success:function(msg) {
 				if (msg != "成功") {
-					alert(msg);
+					if (window.epToast) { window.epToast(String(msg), 'danger'); }
+					return;
 				}
 				window.location.reload();
 			}
@@ -45,8 +46,8 @@ function rewrite_del(id)
 
 function help()
 {
-	var ddlog = art.dialog({id:'id22',content:msg,icon: 'face-smile',left:'50%',top:'20%'});
 	var msg = "可以将一个域名做301,302跳转到另外一个域名<br><input type='button' data-ep-call='example' value='例子'>";
+	var ddlog = art.dialog({id:'id22',content:msg,icon: 'face-smile',left:'50%',top:'20%'});
 	ddlog.content(msg);
 }
 function example()

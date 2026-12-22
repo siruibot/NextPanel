@@ -658,6 +658,13 @@ class FtpStorage extends RemoteStorage
 			return 'FTP 主机地址含非法字符';
 		}
 
+		/* 云元数据地址永远不允许作为备份目标：即使 FTP 控制连接本身不返回
+		 * 任意响应，FTP 被动模式/跳转仍可被用作探测云主机凭据端口的通道。 */
+		if (function_exists('ep_admin_http_target')
+			&& !ep_is_admin_http_url('http://' . trim($this->host, '[]') . '/')) {
+			return 'FTP 主机地址不被允许（云元数据地址）';
+		}
+
 		return '';
 	}
 
@@ -901,8 +908,40 @@ class SftpStorage extends RemoteStorage
 			return 'SFTP 私钥路径不合法（不允许软链接或上级目录引用）';
 		}
 
+		if ($this->key !== '' && strpos($this->key, "\0") !== false) {
+			return 'SFTP 私钥路径不合法';
+		}
+
+		/* 私钥路径限定在面板私有目录内：任意绝对路径会被 libssh2 读取并
+		 * 解析，非密钥文件会以解析错误回显内容特征。 */
+		if ($this->key !== '' && function_exists('realpath')) {
+			$real = @realpath($this->key);
+			$allowed = array('/root/.ssh', '/etc/nextpanel', '/vhs', '/var/lib/nextpanel', '/workspace');
+
+			$in_allowed = false;
+
+			if ($real !== false) {
+				foreach ($allowed as $dir) {
+					if ($real === $dir || strpos($real, rtrim($dir, '/') . '/') === 0) {
+						$in_allowed = true;
+						break;
+					}
+				}
+			}
+
+			if ($in_allowed && $real !== false
+				&& !preg_match('/^(id_[a-z0-9]+[A-Za-z0-9._-]*|[A-Za-z0-9._-]+\.(pem|key|ppk|priv))$/', basename($real))) {
+				return 'SFTP 私钥路径不被允许（仅允许面板私钥目录内的常规密钥文件）';
+			}
+		}
+
 		if (!preg_match('/^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$/', $this->host)) {
 			return 'SFTP 主机地址含非法字符';
+		}
+
+		if (function_exists('ep_admin_http_target')
+			&& !ep_is_admin_http_url('http://' . trim($this->host, '[]') . '/')) {
+			return 'SFTP 主机地址不被允许（云元数据地址）';
 		}
 
 		return '';
@@ -1520,6 +1559,68 @@ class WebdavStorage extends RemoteStorage
 			$timeout = 300;
 		}
 
+		/* 逐跳重定向 + 每跳目标校验：被控 WebDAV 端用 30x 指向云元数据
+		 * (169.254.169.254) 或别的内网服务时，curl 自动跟随会绕过入口
+		 * validate() 的校验，且会把 Basic 凭据带过去。这里禁自动跟随，
+		 * 仅对 301/302/303/307/308 手动跟随，最多 3 跳；目标必须过
+		 * ep_admin_http_target（拒绝元数据/userinfo/非 HTTP(S)），且跨
+		 * 主机时不再携带 WebDAV 账号口令。PUT/PROPFIND 等写请求跨主机
+		 * 不跟随（避免把上传/删除重放到第三方主机）。 */
+		$cur_url = $url;
+		$redirects = 0;
+		$send_creds = true;
+		$max_redirs = 3;
+
+		while (true) {
+			$target = function_exists('ep_admin_http_target') ? ep_admin_http_target($cur_url) : false;
+
+			if ($target === false) {
+				return array('code' => 0, 'body' => '', 'error' => 'WebDAV 请求目标不被允许（含元数据地址/非法主机）');
+			}
+
+			$ret = $this->requestOnce($method, $cur_url, $target, $timeout, $redirects < $max_redirs, $upload, $body, $depth, $send_creds, $download);
+
+			if ($ret['error'] !== '' || !$ret['redirect']) {
+				unset($ret['redirect']);
+				return $ret;
+			}
+
+			$next = $ret['location'];
+
+			if ($next === '' || ++$redirects > $max_redirs) {
+				return array('code' => $ret['code'], 'body' => '', 'error' => 'WebDAV 重定向次数过多');
+			}
+
+			$old_host = strtolower($target['host']);
+			$next_target = function_exists('ep_admin_http_target') ? ep_admin_http_target($next) : false;
+
+			if ($next_target === false) {
+				return array('code' => $ret['code'], 'body' => '', 'error' => 'WebDAV 重定向目标不被允许');
+			}
+
+			if (strtolower($next_target['host']) !== $old_host) {
+				$send_creds = false;
+
+				if ($method !== 'GET' && $method !== 'HEAD') {
+					return array('code' => $ret['code'], 'body' => '', 'error' => 'WebDAV 写请求不允许跨主机重定向');
+				}
+			}
+
+			$cur_url = $next;
+		}
+	}
+
+	/**
+	 * 单跳请求：禁止自动跟随，返回 redirect/location 供 request() 逐跳判定。
+	 *
+	 * @param array    $target    ep_admin_http_target 结果（钉住 IP，防 DNS rebinding）
+	 * @param bool     $allow_redirect 捕获 30x 位置
+	 * @param bool     $send_creds 是否写入 Basic 凭据
+	 * @param string|null $download 本地下载落点（独占创建，仅首跳）
+	 * @return array code/body/error/redirect/location
+	 */
+	private function requestOnce($method, $url, $target, $timeout, $allow_redirect, $upload, $body, $depth, $send_creds, $download = null)
+	{
 		$ch = curl_init();
 		$headers = array();
 
@@ -1531,12 +1632,16 @@ class WebdavStorage extends RemoteStorage
 			$headers[] = 'Content-Type: application/xml; charset=utf-8';
 		}
 
+		$location = '';
 		curl_setopt($ch, CURLOPT_URL, $url);
 		curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
 		curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 15);
 		curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 		curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+		/* 不自动跟随重定向：被控 WebDAV 端 30x 指向云元数据/内网地址时
+		 * libcurl 会直接请求，绕过 validate() 的入口校验（SSRF）。改为
+		 * 手动逐跳，每一跳重新过 ep_admin_http_target。 */
+		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
 		curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
 		/* 跨主机重定向时不得把 Basic/Digest 凭据带给第三方主机：
 		 * libcurl 默认在切换主机时剥离 Authorization，这里显式禁止
@@ -1549,8 +1654,22 @@ class WebdavStorage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
 		}
 
-		if ($this->user !== '') {
+		if (defined('CURLOPT_RESOLVE') && isset($target['resolve']) && $target['resolve'] !== '') {
+			curl_setopt($ch, CURLOPT_RESOLVE, array($target['resolve']));
+		}
+
+		if ($send_creds && $this->user !== '') {
 			curl_setopt($ch, CURLOPT_USERPWD, $this->user . ':' . $this->pass);
+		}
+
+		if ($allow_redirect) {
+			curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$location) {
+				if (stripos($line, 'location:') === 0) {
+					$location = trim(substr($line, 9));
+				}
+
+				return strlen($line);
+			});
 		}
 
 		// 默认校验对端证书，避免备份数据与账号凭据在中间人攻击下泄露；
@@ -1644,7 +1763,26 @@ class WebdavStorage extends RemoteStorage
 			return array('code' => $code, 'body' => '', 'error' => 'WebDAV 连接失败，请检查地址和网络（' . $errmsg . '）');
 		}
 
-		return array('code' => $code, 'body' => $ret_body, 'error' => '');
+		$redirect = false;
+
+		if ($allow_redirect && in_array($code, array(301, 302, 303, 307, 308), true) && $location !== '') {
+			if (substr($location, 0, 2) === '//') {
+				$location = strtolower((string) parse_url($url, PHP_URL_SCHEME)) . ':' . $location;
+			}
+			else if (substr($location, 0, 1) === '/') {
+				$u = parse_url($url);
+				$location = (isset($u['scheme']) ? $u['scheme'] : 'http') . '://' . (isset($u['host']) ? $u['host'] : '')
+					. (isset($u['port']) ? ':' . $u['port'] : '') . $location;
+			}
+			else if (!preg_match('!^[a-z][a-z0-9+.\-]*://!i', $location)) {
+				$base = preg_replace('!/[^/]*$!', '/', strtok($url, '?#'));
+				$location = $base . $location;
+			}
+
+			$redirect = true;
+		}
+
+		return array('code' => $code, 'body' => $ret_body, 'error' => '', 'redirect' => $redirect, 'location' => $location);
 	}
 
 	private function fail($code)

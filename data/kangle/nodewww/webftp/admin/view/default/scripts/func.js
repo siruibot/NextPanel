@@ -1,4 +1,12 @@
 var ddlog;
+/* 统一提示：优先走 toast，避免原生 alert 阻塞页面渲染。 */
+function ep_alert(msg, type) {
+	var m = String(msg == null ? '' : msg);
+	if (window.epToast) {
+		return window.epToast(m, type || 'info');
+	}
+	return alert(m);
+}
 function reset_cron() {
 	if (confirm("确定要重新生成计划任务吗?") === false) {
 		return;
@@ -12,7 +20,7 @@ function reset_cron() {
 		dataType : 'json',
 		success : function(ret) {
 			var msg = ret['code']==200 ? "重置计划任务成功" : ret['msg'] ? ret['msg'] : "重置失败,请手动删除计划任务后再执行本操作";
-			dlog.content(msg);
+			dlog.content(String(msg == null ? '' : msg));
 			setTimeout(function(){
 				dlog.close();
 			},2000);
@@ -33,7 +41,7 @@ function del_cache()
 		dataType : 'json',
 		success : function(ret) {
 			var msg = ret['code'] == 200 ? "清理缓存成功" : ret['msg'] ? ret['msg'] : "清理失败,请手动清理";
-			dlog.content(msg);
+			dlog.content(String(msg == null ? '' : msg));
 			setTimeout(function(){
 				dlog.close();
 			},2000);
@@ -65,7 +73,7 @@ function change_ftpusl(val)
 			success:function(ret){
 				var m = ret['code'] == 200 ? "成功" : ret['msg'] ? ret['msg'] : "失败";
 				ddlog.close();
-				alert(m);
+				ep_alert(m, m === "成功" ? "success" : "danger");
 			}
 		});
 	}
@@ -95,7 +103,7 @@ function change_ftpdsl(val)
 			success:function(ret){
 				var m = ret['code'] == 200 ? "成功" : ret['msg'] ? ret['msg'] : "失败";
 				ddlog.close();
-				alert(m);
+				ep_alert(m, m === "成功" ? "success" : "danger");
 			}
 		});
 	}
@@ -122,7 +130,7 @@ function change_htaccess(val)
 		success : function(ret) {
 			var m = ret['code'] == 200 ? p + "成功" : ret['msg'] ? ret['msg'] : p + "失败";
 			ddlog.close();
-			alert(m);
+			ep_alert(m, m === "成功" ? "success" : "danger");
 		}
 	});
 }
@@ -151,7 +159,7 @@ function change_ftpconnect(val)
 			success:function(ret){
 				var m = ret['code'] == 200 ? "成功" : ret['msg'] ? ret['msg'] : "失败";
 				ddlog.close();
-				alert(m);
+				ep_alert(m, m === "成功" ? "success" : "danger");
 			}
 		});
 	}
@@ -178,7 +186,7 @@ function change_ftp(val)
 		success : function(ret) {
 			var m = ret['code'] == 200 ? p + "成功" : ret['msg'] ? ret['msg'] : p + "失败";
 			ddlog.close();
-			alert(m);
+			ep_alert(m, m === "成功" ? "success" : "danger");
 		}
 	});
 }
@@ -204,7 +212,7 @@ function change_loghanle(val) {
 			var m = ret['code'] == 200 ? p + "成功" : ret['msg'] ? ret['msg'] : p
 					+ "失败";
 			ddlog.close();
-			alert(m);
+			ep_alert(m, m === "成功" ? "success" : "danger");
 		}
 	});
 }

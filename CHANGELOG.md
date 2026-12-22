@@ -7,6 +7,39 @@
 ## [Unreleased]
 
 ### Changed
+- 安全/抗投毒/抗劫持/可靠性/并发/UI/渲染（第 148 轮）：逐跳重定向校验与云元数据拒止、控制面
+  主机与脚本权限加固、DNS 记录/TSIG/口令/白名单校验收紧、泛域名 Host 白名单保留、批量接口与
+  服务端分页降负载、alert 原生化与模板转义：
+  - `framework/api/remotestorage.api.php`：WebDAV 禁 curl 自动跟随，手动逐跳（301/302/303/307/308，
+    最多 3 跳）并对每跳目标过 `ep_admin_http_target`；跨主机不再携带 Basic 凭据、写请求跨主机
+    拒绝；`CURLOPT_RESOLVE` 固定解析结果；FTP/SFTP 拒绝云元数据主机；SFTP 私钥路径限定面板私有
+    目录且拒绝 `..`/软链、不回显路径。
+  - `framework/api/notify.api.php`：拆出 `httpOnce()`/`httpRequest()` 逐跳校验重定向，跨主机
+    写请求拒绝、跨主机剥离 Authorization/Cookie、最多 3 跳，错误信息脱敏目标地址。
+  - `framework/api/healthprobe.api.php`：`resolveRedirect()` 仅允许同主机同端口跳转，拒绝云
+    元数据主机；响应体与 Location 长度设上限。
+  - `admin/control/bind.ctl.php`：`bindInstall()` 校验脚本 realpath/属主 root/不可组写/非软链；
+    `framework/api/bind.api.php`：TSIG `algorithm` 由 hmac-md5 升为 hmac-sha256、`publish_locks`
+    路径带尾斜杠、dig/rndc 参数 `escapeshellarg`。
+  - `framework/api/record.api.php`：`normalizeRecord()` 按类型校验 A/AAAA/CNAME 值，ttl/prio 严格
+    数字；`framework/api/cron.api.php`：`delAll()` 先校验站点名、删库失败保留 XML。
+  - `framework/api/httpauth.api.php`：口令 8-128 位、至少两类字符且拒绝单一重复字符；`whitelist.api.php`：
+    `validateUrl()` 仅允许 http/https scheme；`hsts.api.php`：`checkSslPort()` 按逗号拆分要求
+    `数字+s`；`geo.api.php`：`checkDataFile()` 读取上限 65536。
+  - `framework/api/secpreset.api.php`：`hostAllowPattern()` 遇 `*`/`*.` 仅跳过该行，同行明确域名
+    仍生成 Host 白名单（防止泛配置清空白名单导致 Host 缓存污染）。
+  - `admin/control/backup.ctl.php`、`backupremote.ctl.php`、`slave.ctl.php`：测试/探测入口统一
+    主机字符白名单 + `ep_is_admin_http_url` 元数据拒止，SFTP 私钥路径与 S3 Bucket 格式校验。
+  - 并发/低负载：`slave.ctl.php` 新增 `checkSlaveBatch()` 与 `servers/pagelist.html` 初始批量状态
+    检测；`vhost/control/domain.ctl.php` 新增 `addBatch()`/`addOneRow()` 与 `js/domain.js` 单次
+    POST 批量绑定（最多 200 行、逐行结果）；`scripts/vhost.js` 批量操作全部改 POST（`_ep_batch_run`）；
+    `flow.lib.php getAll($offset)`/`countAll()` + `flow.ctl.php`/`flow/sort.html` 分页（兼容三参桩类、
+    count 上限 500）；`vhostwebapp.dao.php getPage()` + `webapp.ctl.php`/`webapp/show.html` 分页；
+    `webftp.ctl.php` 列表上限 1000 条并 `truncated` 提示；`filemanager/utils.js` 渲染截断提示行。
+  - UI/渲染：`scripts/func.js` 统一 `ep_alert()` 走 `epToast`、`dlog.content()` 强制字符串；
+    `dnsdomain.js`/`domain.js`/`rewrite.js`/`gzip.html` 去 `alert`、写操作改 POST、encodeURIComponent、
+    修复 `help()` 变量声明顺序；`head.html` 输出 `csrf-token` meta 与转义 `<title>`；`style/csrf.js`
+    与 `admin/view/default/common/csrf.js` 同步；`ep-theme.css` 补充 `.ep-text-warn`/`.ep-page-info`。
 - 安全/抗投毒/抗劫持/可靠性/渲染（第 147 轮）：管理员目标 URL 校验补全、whmshell 命令注入汇聚点
   白名单、恢复路径穿越封堵、远端存储 SFTP 协议/响应体/事务加固、DNS API 端到端校验与 TXT 转义、
   ACME 节流凭据脱敏、备份/定时任务软链与通配符加固：

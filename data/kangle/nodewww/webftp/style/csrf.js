@@ -190,7 +190,7 @@
 
 	/**
 	 * 补丁：原生 form.submit() 不会触发 submit 事件，上面的捕获监听对它无效。
-	 * 业务代码里存在 onChange='frm.submit()'、动态建表单后 .submit() 等直接提交，
+	 * 业务代码里存在「下拉框 onchange 直接提交表单」、动态建表单后 .submit() 等直接提交，
 	 * enforce 档会因缺 _csrf 返回 403。重写 prototype.submit，在原生提交前注入
 	 * （幂等，已有 _csrf 则跳过）；注入异常时仍继续原生提交，避免整页失效。
 	 */

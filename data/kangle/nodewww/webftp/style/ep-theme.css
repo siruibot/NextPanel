@@ -1107,6 +1107,8 @@ input[type="file"]:hover {
 .ep-text-muted { color: var(--color-font-muted); }
 .ep-text-danger { color: var(--color-danger-text); }
 .ep-text-success { color: var(--color-success-text); }
+.ep-text-warn { color: var(--color-warning-text, #b45309); }
+.ep-page-info { font-variant-numeric: tabular-nums; color: var(--color-font-muted); }
 .ep-w-full { width: 100%; }
 .ep-hidden { display: none; }
 .ep-p-3 { padding: calc(var(--spacing) * 3); }

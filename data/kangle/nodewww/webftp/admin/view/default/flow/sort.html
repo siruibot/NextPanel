@@ -41,6 +41,20 @@
           </tbody>
         </table>
       </div>
+      {{if $total_page>1}}
+      <div class="ep-flex ep-gap-2 ep-mt-4 ep-pagination">
+        {{if $page>1}}
+        <a href="?c=flow&amp;a=flowSort&amp;t={{$t|escape}}&amp;count={{$count}}&amp;page=1" class="btn btn-sm btn-secondary">首页</a>
+        <a href="?c=flow&amp;a=flowSort&amp;t={{$t|escape}}&amp;count={{$count}}&amp;page={{$page-1}}" class="btn btn-sm btn-secondary">上一页</a>
+        {{/if}}
+        <span aria-current="page" class="ep-page-info">{{$page}}/{{$total_page}}</span>
+        {{if $page!=$total_page}}
+        <a href="?c=flow&amp;a=flowSort&amp;t={{$t|escape}}&amp;count={{$count}}&amp;page={{$page+1}}" class="btn btn-sm btn-secondary">下一页</a>
+        <a href="?c=flow&amp;a=flowSort&amp;t={{$t|escape}}&amp;count={{$count}}&amp;page={{$total_page}}" class="btn btn-sm btn-secondary">尾页</a>
+        {{/if}}
+        <span class="ep-text-muted">共 {{$total}} 条</span>
+      </div>
+      {{/if}}
     </div>
   </div>
 </div>

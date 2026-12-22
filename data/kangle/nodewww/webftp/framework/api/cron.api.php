@@ -126,7 +126,22 @@ class CronAPI extends API
 
 	public function delAll($vhost)
 	{
-		daocall('cron', 'delAll', array($vhost));
+		// 先校验站点名再删库：非法名若先执行 DELETE 再在定位文件时失败，
+		// 会留下「库已清空、XML 未删」的半完成状态。
+		$file = $this->getFilename($vhost);
+
+		if ($file === '') {
+			setLastError('站点名非法，无法定位计划任务文件');
+			return false;
+		}
+
+		// 数据库删行失败（连接异常/只读）时仍删除 cron XML 会造成「XML 已删
+		// 但库里残留」，重建站点后旧任务复活或配额继续占用；先校验结果。
+		if (daocall('cron', 'delAll', array($vhost)) === false) {
+			setLastError('数据库删除站点计划任务失败');
+			return false;
+		}
+
 		return $this->unlinkCronFile($vhost);
 	}
 

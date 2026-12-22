@@ -1,31 +1,53 @@
 var replace = 0;
+var domain_import_dlg = null;
+var domain_import_first_err = null;
+function ep_domain_alert(msg) {
+	if (typeof show_sync == 'function') {
+		/* 部分页面定义 show_sync 打开同步进度层，提示类错误统一走 toast */
+	}
+	if (window.epToast) {
+		window.epToast(String(msg), 'danger');
+	}
+	return false;
+}
 function domain_add()
 {
 	var domain = $("#domain").val();
 	var subdir = $("#subdir").val();
 	var proto = $("#proto").val();
 	if(domain == ''){
-		return alert('域名不能为空');
+		return ep_domain_alert('域名不能为空');
 	}
 	if($("#proto").length>0 && subdir==''){
-		return alert('源站IP不能为空');
+		return ep_domain_alert('源站IP不能为空');
 	}
+	var $btn = $("#button_import");
+	if ($btn.length && $btn.prop('disabled')) {
+		return;
+	}
+	$btn.prop('disabled', true);
 	$.ajax({
 		type:'POST',
 		url: '?c=domain&a=add',
 		data: {domain: domain, subdir: subdir, proto: proto, replace: replace},
 		success:function(msg){
 			if (msg != "成功"){
-				return alert(msg);
+				$btn.prop('disabled', false);
+				return ep_domain_alert(msg);
 			}
-		},
-		complete:function(){
 			show_sync();
 			window.location = window.location;
+		},
+		error:function() {
+			$btn.prop('disabled', false);
+		},
+		complete:function(jqXHR) {
+			if (jqXHR && jqXHR.status === 0) {
+				$btn.prop('disabled', false);
+			}
 		}
 	});
 }
-var domain_import_dlg = null;
 function ep_domain_import()
 {
 	var html = '<div class="ep-form">';
@@ -42,55 +64,47 @@ function domain_import()
 	if (!values) {
 		return false;
 	}
-	domain_import_dlg.close();
-	var addmsg = '';
-	var last = null;
-	var rows = values.split("\n");
-	var idx = 0;
-	function lineText(domain, msg, ok) {
-		addmsg += '<div class="' + (ok ? 'text-success' : 'text-danger') + '">' + $('<div>').text(domain + msg).html() + '</div>';
+	if (window.epToast) {
+		window.epToast('正在批量导入，请稍候...', 'info');
 	}
-	function done() {
+	if (domain_import_dlg) {
+		domain_import_dlg.close();
+	}
+	domain_import_first_err = null;
+	// 一次提交全部行，服务端批量处理并逐行返回结果，避免逐行串行 AJAX。
+	$.ajax({
+		type: 'POST',
+		url: '?c=domain&a=addBatch',
+		data: {rows: values, replace: replace ? 1 : 0},
+		dataType: 'json',
+		timeout: 120000
+	}).done(function(ret) {
+		var addmsg = '';
+		var items = (ret && ret.items) ? ret.items : [];
+		items.forEach(function(it) {
+			var ok = !!it.ok;
+			var text = String(it.domain || '') + String(it.msg || '');
+			addmsg += '<div class="' + (ok ? 'text-success' : 'text-danger') + '">' + $('<div>').text(text).html() + '</div>';
+			if (!ok && domain_import_first_err === null) {
+				domain_import_first_err = text;
+			}
+		});
+		if (!addmsg) {
+			domain_import_first_err = '批量导入没有可处理的域名';
+		}
+		if (domain_import_first_err !== null && window.epToast) {
+			window.epToast('部分或全部域名导入失败', 'danger');
+		}
 		if (!addmsg) {
 			return;
 		}
 		addmsg += '<div class="ep-flex ep-gap-2 ep-mt-4"><input type="button" class="btn btn-primary" value="关闭" data-ep-call="ep_reload"></div>';
 		art.dialog({id:'domain_import_msg', title:'批量导入', content: addmsg, icon: 'face-smile', esc:false});
-	}
-	function next() {
-		if (idx >= rows.length) {
-			done();
-			return;
+	}).fail(function() {
+		if (window.epToast) {
+			window.epToast('批量导入请求失败，请稍后重试', 'danger');
 		}
-		var row = rows[idx++].split(' ');
-		var domain = row[0];
-		if (!domain) {
-			done();
-			return;
-		}
-		var ip = row[1];
-		if (!ip) {
-			if (last) {
-				ip = last;
-			} else {
-				lineText(domain, '没有值,增加失败', false);
-				next();
-				return;
-			}
-		}
-		$.ajax({
-			url:'?c=domain&a=add',
-			type:'POST',
-			data:{domain: domain, subdir: ip, replace: replace ? 1 : 0}
-		}).done(function(a){
-			var ok = (a == '成功');
-			if (ok) {
-				last = ip;
-			}
-			lineText(domain, a, ok);
-		}).always(next);
-	}
-	next();
+	});
 }
 function domain_del(val, id)
 {
@@ -103,12 +117,13 @@ function domain_del(val, id)
 		data: {domain: val},
 		success:function(msg){
 			if(msg != "成功"){
-				return alert(msg);
+				return ep_domain_alert(msg);
 			}
-		},
-		complete:function(){
 			show_sync();
 			window.location.reload();
+		},
+		error:function() {
+			ep_domain_alert('删除失败：网络或服务器错误');
 		}
 	});
 }
@@ -128,8 +143,11 @@ function domain_edit(val)
 				$("#button_cancel").show();
 				replace = 1;
 			}else{
-				return alert(data.msg);
+				ep_domain_alert(data.msg ? data.msg : '读取域名信息失败');
 			}
+		},
+		error:function() {
+			ep_domain_alert('读取域名信息失败：网络或服务器错误');
 		}
 	});
 }
@@ -150,6 +168,8 @@ function cancel_edit(val)
 function proto_notice(proto)
 {
 	if (proto === 'https' || proto === 'follow') {
-		alert('选择此项必须先在源站配置好SSL证书');
+		if (window.epToast) {
+			window.epToast('选择此项必须先在源站配置好SSL证书', 'warn');
+		}
 	}
 }

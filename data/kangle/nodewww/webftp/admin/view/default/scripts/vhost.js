@@ -1,73 +1,68 @@
-function change_checked_status(status) {
-	if (confirm("确定要对所有选中的主机进行操作吗?") === false) {
-		return;
-	}
-	var status_name = status == 1 ? "暂停 " : '开通 ';
+function _ep_checked_names() {
+	var out = [];
+	$(":checkbox:checked").filter(function() { return !!this.value; }).each(function() {
+		out.push(this.value);
+	});
+	return out;
+}
+function _ep_batch_run(action, names, render, doneText) {
 	var dlog = art.dialog({id:'id22',icon: 'face-smile',left:'50%',top:'20%'});
-	dlog.content('');
-	var items = $(":checkbox:checked").filter(function() { return !!this.value; });
-	if (items.length === 0) {
-		dlog.close();
-		return;
-	}
-	var pending = items.length;
+	dlog.content('请等待,正在执行中...<br>');
+	var pending = 1;
+	var results = [];
 	function finish() {
 		if (--pending > 0) {
 			return;
 		}
+		results.forEach(function(r) {
+			$(".epdlg-content").append($('<span>').text(r.text).addClass(r.ok ? '' : 'ep-text-danger')).append('<br>');
+		});
 		setTimeout(function() {
 			dlog.close();
 			window.location = window.location;
 		}, 800);
 	}
-	items.each(function() {
-		var name = this.value;
+	names.forEach(function(name) {
+		pending++;
 		$.ajax({
 			type : 'post',
-			url : '?c=vhost&a=setStatus',
-			data : {name: name, status: status},
+			url : '?c=vhost&a=' + action,
+			data : {name: name},
 			dataType : 'json'
-		}).done(function(ret) {
-			if (ret['code'] != 200) {
-				$(".epdlg-content").append($('<span class="ep-text-danger">').text(ret['msg'] ? ret['msg'] : status_name + name + ' 失败')).append('<br>');
-			} else {
-				$(".epdlg-content").append($('<span>').text(status_name + name + ' 成功')).append('<br>');
-			}
-		}).always(finish);
+		}).always(function(ret) {
+			var ok = ret && ret['code'] == 200;
+			results.push(render(name, ok, ret));
+			finish();
+		});
+	});
+	finish();
+}
+function change_checked_status(status) {
+	if (confirm("确定要对所有选中的主机进行操作吗?") === false) {
+		return;
+	}
+	var status_name = status == 1 ? "暂停 " : '开通 ';
+	var names = _ep_checked_names();
+	if (names.length === 0) {
+		return;
+	}
+	_ep_batch_run('setStatus', names, function(name, ok, ret) {
+		return {
+			ok: ok,
+			text: ok ? status_name + name + ' 成功' : (ret && ret['msg'] ? ret['msg'] : status_name + name + ' 失败')
+		};
 	});
 }
 function del_checked() {
 	if (confirm("确定要删除所有选中的主机吗?") === false) {
 		return;
 	}
-	var dlog = art.dialog({id:'id22',icon: 'face-smile',left:'50%',top:'20%'});
-	dlog.content('');
-	var items = $(":checkbox:checked").filter(function() { return !!this.value; });
-	if (items.length === 0) {
-		dlog.close();
+	var names = _ep_checked_names();
+	if (names.length === 0) {
 		return;
 	}
-	var pending = items.length;
-	function finish() {
-		if (--pending > 0) {
-			return;
-		}
-		setTimeout(function() {
-			dlog.close();
-			window.location = window.location;
-		}, 800);
-	}
-	items.each(function() {
-		var name = this.value;
-		$.ajax({
-			type : 'post',
-			url : '?c=vhost&a=del',
-			data : {name: name},
-			dataType : 'json'
-		}).done(function(ret) {
-			var ok = ret['code'] == 200;
-			$(".epdlg-content").append($('<span>').text('删除 ' + name + (ok ? ' 成功' : ' 失败'))).append('<br>');
-		}).always(finish);
+	_ep_batch_run('del', names, function(name, ok) {
+		return {ok: ok, text: '删除 ' + name + (ok ? ' 成功' : ' 失败')};
 	});
 }
 function changePw(name) {
@@ -92,7 +87,9 @@ function setStatus(name, status) {
 		dataType : 'json',
 		success : function(ret) {
 			if (ret['code'] != 200) {
-				return alert(ret['msg'] ? ret['msg'] : '操作失败');
+				var msg = ret['msg'] ? ret['msg'] : '操作失败';
+				if (window.epToast) { window.epToast(msg, 'danger'); }
+				return alert(msg);
 			}
 			window.location.reload();
 		}
@@ -116,36 +113,16 @@ function sync_checked() {
 	if (confirm("确定要重建所有选中的主机吗?") === false) {
 		return;
 	}
-	var dlog = art.dialog({id:'id22',content:'请等待,正在执行中...<br>',icon: 'face-smile',left:'50%',top:'20%'});
-	var items = $(":checkbox:checked").filter(function() { return !!this.value; });
-	if (items.length === 0) {
-		dlog.close();
+	var names = _ep_checked_names();
+	if (names.length === 0) {
 		return;
 	}
-	var pending = items.length;
-	function finish() {
-		if (--pending > 0) {
-			return;
-		}
-		setTimeout(function() {
-			dlog.close();
-			window.location = window.location;
-		}, 800);
-	}
-	items.each(function() {
-		var name = this.value;
-		$.ajax({
-			type : 'get',
-			url : '?c=vhost&a=resync',
-			data : {name: name},
-			dataType : 'json'
-		}).done(function(ret) {
-			if (ret['code'] != 200) {
-				$(".epdlg-content").append($('<span class="ep-text-danger">').text(ret['msg'] ? ret['msg'] : '重建' + name + '失败')).append('<br>');
-			} else {
-				$(".epdlg-content").append($('<span>').text('重建' + name + '成功')).append('<br>');
-			}
-		}).always(finish);
+	// resync 是写操作：改用 POST（旧实现 GET，可被预取/回放触发重建）。
+	_ep_batch_run('resync', names, function(name, ok, ret) {
+		return {
+			ok: ok,
+			text: ok ? '重建' + name + '成功' : (ret && ret['msg'] ? ret['msg'] : '重建' + name + '失败')
+		};
 	});
 }
 function select_all(checked) {

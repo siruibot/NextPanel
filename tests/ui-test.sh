@@ -1105,10 +1105,11 @@ has admin/view/default/scripts/server.js "class='ep-form'" \
 # 拼进 title 属性再 .html() 仍可闭合属性并插入元素；必须用 DOM 属性/文本 API。
 _dns_status_tpl="$WEB/admin/view/default/servers/pagelist.html"
 if grep -Fq "var badge = \$('<span>')" "$_dns_status_tpl" \
-    && grep -Fq ".attr('title', String(msg['msg']))" "$_dns_status_tpl" \
     && grep -Fq ".text('状态')" "$_dns_status_tpl" \
     && grep -Fq '.empty().append(badge)' "$_dns_status_tpl" \
+    && grep -F ".attr('title', String(" "$_dns_status_tpl" >/dev/null \
     && ! grep -Fq '.html(img)' "$_dns_status_tpl" \
+    && ! grep -Fq 'var msg = ""' "$_dns_status_tpl" \
     && ! grep -Fq 'img +=' "$_dns_status_tpl"; then
   ok "辅助 DNS 状态错误经 DOM 文本/属性 API 渲染"
 else

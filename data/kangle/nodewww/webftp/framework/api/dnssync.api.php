@@ -263,13 +263,18 @@ class DnssyncAPI extends API
 			return true;
 		}
 
+		/* 多节点逐个同步并收集失败：原实现首个失败即 return，后面节点全被
+		 * 跳过，集群部分节点长期停留旧记录（高并发下缩扩容更易触发）。
+		 * 全部尝试完，任一失败返回 false 供上层告警。 */
+		$ok = true;
+
 		foreach ($nodes as $node) {
 			if (!$this->syncNodeDns($node)) {
-				return false;
+				$ok = false;
 			}
 		}
 
-		return true;
+		return $ok;
 	}
 
 	public function syncNodeDns($node)
@@ -323,13 +328,15 @@ class DnssyncAPI extends API
 			return true;
 		}
 
+		$ok = true;
+
 		foreach ($nodes as $node) {
 			if (!$this->syncNodeInit($node, $views)) {
-				return false;
+				$ok = false;
 			}
 		}
 
-		return true;
+		return $ok;
 	}
 
 	private function syncNodeInit($node, $views)
@@ -346,7 +353,26 @@ class DnssyncAPI extends API
 		$info['views'] = $views;
 
 		if (file_exists($this->ip_file)) {
-			$info['ip'] = @file_get_contents($this->ip_file);
+			/* ip.conf 只应下发「本机公网 IP 文本」：原实现把整份文件原样
+			 * 发给从节点，若文件被追加注释/配置指令或超大内容，会污染
+			 * 从节点的 ip.conf 并导致 named 重载失败。这里只取首个合法
+			 * IP 字面量，非法/空则不下发。 */
+			$ip_raw = @file_get_contents($this->ip_file);
+			$ip_lines = is_string($ip_raw) ? preg_split('/[\r\n]+/', $ip_raw) : array();
+			$ip_pick = '';
+
+			foreach ((array) $ip_lines as $line) {
+				$line = trim((string) $line);
+
+				if ($line !== '' && filter_var($line, FILTER_VALIDATE_IP)) {
+					$ip_pick = $line;
+					break;
+				}
+			}
+
+			if ($ip_pick !== '') {
+				$info['ip'] = $ip_pick;
+			}
 		}
 
 		$info = base64_encode(json_encode($info));
@@ -401,6 +427,24 @@ class DnssyncAPI extends API
 
 	public function test_dns($node)
 	{
+		/* 节点主机白名单：test_dns 会用 host 拼 WHM 地址并发带 skey 的请求。
+		 * 调用方应已收敛，这里兜底拒绝路径/空白/云元数据地址，防止任意
+		 * 主机被拼进 URL。同时兼容 host/slave 两种调用键（syncNodeDns 用
+		 * slave，list 页用 host），统一取其一。 */
+		if (is_array($node)) {
+			$raw_host = isset($node['host']) ? $node['host'] : (isset($node['slave']) ? $node['slave'] : '');
+			$h = is_scalar($raw_host) ? trim(strval($raw_host)) : '';
+			$h = trim($h, '[]');
+
+			if ($h === '' || !preg_match('/^[A-Za-z0-9._:-]+$/', $h) || strpos($h, '..') !== false
+				|| (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url('http://' . $h . '/'))) {
+				trigger_error('test_dns host invalid');
+				return false;
+			}
+
+			$node['host'] = $h;
+		}
+
 		$a = 'test_dns';
 		$whm = apicall('nodes', 'makeEpanelWhm', array($node['host'], 3312, $node['skey']));
 

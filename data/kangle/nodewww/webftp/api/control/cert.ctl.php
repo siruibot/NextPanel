@@ -219,17 +219,20 @@ class CertControl extends Control
 			whm_return(400, array('msg' => '未找到域名 ' . $guard . ' 绑定的虚拟主机，请传 vhost 或先在站点中绑定域名', 'error' => 'vhost_not_found'));
 		}
 
-		// 组装 --issue
-		$args = '';
+		// 组装 --issue（数组参数化，避免 shell 拼接）
+		$args = array('--issue');
 		foreach ($domains as $d) {
-			$args .= ' -d ' . escapeshellarg($d);
+			$args[] = '-d';
+			$args[] = $d;
 		}
 		// 泛域名默认附带裸域 SAN（对齐 acmessl.include_root 行为，no_root=1 关闭）
 		if ($hasWildcard && $mode === 'dns' && ep_request_str('no_root') !== '1' && !in_array($guard, $domains, true)) {
-			$args .= ' -d ' . escapeshellarg($guard);
+			$args[] = '-d';
+			$args[] = $guard;
 		}
 		if ($mode === 'dns') {
-			$args .= ' --dns ' . escapeshellarg($plugin);
+			$args[] = '--dns';
+			$args[] = $plugin;
 		}
 		else {
 			// webroot 必须是站点真实托管目录 doc_root+subdir（默认 /wwwroot），
@@ -241,22 +244,30 @@ class CertControl extends Control
 				$this->logAudit('apply', $vh['name'], 'error', array('reason' => 'webroot_failed', 'webroot' => $webroot));
 				whm_return(500, array('msg' => '无法创建网站目录: ' . $webroot, 'error' => 'webroot_failed'));
 			}
-			$args .= ' --webroot ' . escapeshellarg($webroot);
+			$args[] = '--webroot';
+			$args[] = $webroot;
 		}
-		$args .= ' --server ' . escapeshellarg($server);
-		$args .= ' --keylength ' . ($keytype === 'rsa' ? '2048' : 'ec-256');
+		$args[] = '--server';
+		$args[] = $server;
+		$args[] = '--keylength';
+		$args[] = ($keytype === 'rsa' ? '2048' : 'ec-256');
 		if ($email !== '') {
-			$args .= ' --accountemail ' . escapeshellarg($email);
+			$args[] = '--accountemail';
+			$args[] = $email;
 		}
 		if ($eabKid !== '' && $eabHmac !== '') {
-			$args .= ' --eab-kid ' . escapeshellarg($eabKid) . ' --eab-hmac-key ' . escapeshellarg($eabHmac);
+			$args[] = '--eab-kid';
+			$args[] = $eabKid;
+			$args[] = '--eab-hmac-key';
+			$args[] = $eabHmac;
 		}
 		if (intval(ep_request_str('force')) == 1) {
-			$args .= ' --force';
+			$args[] = '--force';
 		}
-		$args .= ' --home ' . escapeshellarg($this->acmeHome);
+		$args[] = '--home';
+		$args[] = $this->acmeHome;
 
-		$result = $this->runAcme('--issue' . $args, $env);
+		$result = $this->runAcme($args, $env);
 		$certDir = $this->findCertDir($domains);
 
 		// bridge 场景无论成败都丢弃一次性 hook token（对齐 acmessl.applyDns 收尾）
@@ -482,10 +493,10 @@ class CertControl extends Control
 		if (!file_exists($this->acmeBin)) {
 			whm_return(500, array('msg' => 'acme.sh 未安装', 'error' => 'acme_missing'));
 		}
-		$result = $this->runAcme('--remove -d ' . escapeshellarg($domain) . ' --home ' . escapeshellarg($this->acmeHome), array());
+		$result = $this->runAcme(array('--remove', '-d', $domain, '--home', $this->acmeHome), array());
 		if ($result['code'] !== 0) {
 			// 兼容仅存在 ECC 记录的场景（对齐 acmessl.ctl.php remove）
-			$this->runAcme('--remove -d ' . escapeshellarg($domain) . '_ecc --home ' . escapeshellarg($this->acmeHome), array());
+			$this->runAcme(array('--remove', '-d', $domain . '_ecc', '--home', $this->acmeHome), array());
 		}
 		if ($this->getCertDir($domain) !== false) {
 			$this->logAudit('remove', $domain, 'error', array('reason' => 'remove_failed', 'code' => intval($result['code'])));
@@ -874,6 +885,16 @@ class CertControl extends Control
 	{
 		if (!file_exists($this->acmeBin)) {
 			return array('code' => -1, 'output' => 'acme.sh 未安装，请检查 install.sh 是否执行成功。');
+		}
+		if (is_array($args)) {
+			$parts = array();
+			foreach ($args as $a) {
+				if (!is_scalar($a)) {
+					continue;
+				}
+				$parts[] = escapeshellarg(strval($a));
+			}
+			$args = implode(' ', $parts);
 		}
 		$envstr = '';
 		foreach ($env as $k => $v) {

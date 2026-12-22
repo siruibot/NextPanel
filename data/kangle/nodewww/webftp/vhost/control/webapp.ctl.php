@@ -4,11 +4,27 @@ class WebappControl extends Control
 {
 	public function index()
 	{
-		$list = daocall('vhostwebapp', 'getAll', array(getRole('vhost')));
+		// 已装应用按页读取：列表数量随安装次数增长，全量读取会拖慢页面与内存。
+		$page = max(1, intval(ep_request_str('page')));
+		$page_count = 20;
+		$count = 0;
+		$list = daocall('vhostwebapp', 'getPage', array(getRole('vhost'), $page, $page_count, &$count));
 		// DAO 失败返回 false：count(false) 在 PHP 8 抛 TypeError，应用列表页 500。
 		$list = is_array($list) ? $list : array();
-		$sum = count($list);
-		$this->_tpl->assign('sum', $sum);
+		$total_page = (int) ceil($count / $page_count);
+
+		if ($total_page < 1) {
+			$total_page = 1;
+		}
+
+		if ($page > $total_page) {
+			$page = $total_page;
+		}
+
+		$this->_tpl->assign('sum', $count);
+		$this->_tpl->assign('page', $page);
+		$this->_tpl->assign('page_count', $page_count);
+		$this->_tpl->assign('total_page', $total_page);
 		$this->_tpl->assign('list', $list);
 		return $this->_tpl->fetch('webapp/show.html');
 	}

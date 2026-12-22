@@ -43,6 +43,11 @@ class VhostwebappDAO extends DAO
 		return $this->select(null, $this->getFieldValue2('user', $user), 'rows');
 	}
 
+	public function getPage($user, $page, $page_count, &$count)
+	{
+		return $this->selectPage(null, $this->getFieldValue2('user', $user), 'id', true, $page, $page_count, $count);
+	}
+
 	public function getapp($id, $user)
 	{
 		return $this->select(null, $this->getFieldValue2('id', $id) . ' AND ' . $this->getFieldValue2('user', $user), 'row');

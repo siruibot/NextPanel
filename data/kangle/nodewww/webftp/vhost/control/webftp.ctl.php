@@ -254,12 +254,22 @@ class WebftpControl extends Control
 		 * 会让首次列目录产生未定义变量告警。 */
 		$this->assign('msg', '');
 		$fa = new FileAccess(false);
-		$files = ls($this->getphyfile(''), $this->getcwd(), $fa->list_files(), $this->file_encoding);
+		/* 大目录全量列举会 stat 到超时：最多读取上限+1 条用于判断是否截断。
+		 * 截断时只展示前上限条并提示用户，避免页面卡死/OOM。 */
+		$page_size = 1000;
+		$files = ls($this->getphyfile(''), $this->getcwd(), $fa->list_files(), $this->file_encoding, $page_size + 1);
+		$truncated = false;
+		$this->assign('truncated', false);
 
 		if ($files === false) {
 			$this->_tpl->assign('msg', '不能打开目录，请检查权限');
 		}
 		else {
+			if (count($files) > $page_size) {
+				$truncated = true;
+				$files = array_slice($files, 0, $page_size);
+			}
+
 			$dirs = array();
 			$newfiles = array();
 
@@ -276,6 +286,7 @@ class WebftpControl extends Control
 			sort($newfiles);
 			$sortfile = array_merge($dirs, $newfiles);
 			$this->assign('files', $sortfile);
+			$this->assign('truncated', $truncated);
 		}
 
 		return $this->fetch('webftp/ls.html');

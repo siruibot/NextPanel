@@ -73,7 +73,11 @@ class WhitelistAPI extends API
 			return true;
 		}
 
-		return $prefix <= ($is_v4 ? 32 : 128);
+		if ($prefix > ($is_v4 ? 32 : 128)) {
+			return false;
+		}
+
+		return true;
 	}
 
 	/**
@@ -120,6 +124,17 @@ class WhitelistAPI extends API
 		if ($url === '' || strlen($url) > 2048
 			|| preg_match('/[\x00-\x1F\x7F\'"<>&]/', $url)) {
 			return false;
+		}
+
+		/* 协议限定：仅允许 http/https。白名单 URL 也会被 acl_url 用作前缀/
+		 * 正则，file:// 或 javascript: 等 scheme 可能被上游误当作外部跳转
+		 * 目标或在客户端执行。此处只拒绝明显非 http(s) 的绝对 URL。 */
+		if (preg_match('/^[A-Za-z][A-Za-z0-9+.-]*:\/\//', $url)) {
+			$scheme = strtolower(substr($url, 0, strpos($url, ':')));
+
+			if ($scheme !== 'http' && $scheme !== 'https') {
+				return false;
+			}
 		}
 
 		return true;

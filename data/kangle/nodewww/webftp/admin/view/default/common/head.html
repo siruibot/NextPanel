@@ -20,7 +20,7 @@ html[data-theme="dark"]{background:#0d1019}
 @media (prefers-color-scheme: dark){html:not([data-theme="light"]){background:#0d1019}}
 </style>
 {{* CSRF token：由 Control::fetch() 统一 assign，csrf.js 读取后全局注入所有 POST（AD-4） *}}
-<meta name="csrf-token" content="{{$csrf_token|default:''}}">
+<meta name="csrf-token" content="{{$csrf_token|escape|default:''}}">
 <title>{{$title|escape|default:'NextPanel Admin'}}</title>
 {{if $ep_theme_url}}<link rel="stylesheet" href="{{$ep_theme_url}}" fetchpriority="high">{{/if}}
 <script>
@@ -177,15 +177,22 @@ document.addEventListener('DOMContentLoaded', function(){
     else if (schemeMq.addListener) schemeMq.addListener(syncSystemTheme);
   }
 
-  // 语言下拉：点击面板外部或按 Esc 时收起，避免遮住后续内容
+  // 语言下拉：点击面板外部或按 Esc 时收起，避免遮住后续内容。
+  // 只处理包含目标元素的那个 details，避免每次点击全文档遍历。
   document.addEventListener('click', function(e){
+    var t = e.target;
+    if (t && t.closest && t.closest('details.ep-lang-menu')) return;
     document.querySelectorAll('details.ep-lang-menu[open]').forEach(function(d){
-      if (!d.contains(e.target)) d.removeAttribute('open');
+      if (!d.contains(t)) d.removeAttribute('open');
     });
   });
   document.addEventListener('keydown', function(e){
     if (e.key === 'Escape') {
-      document.querySelectorAll('details.ep-lang-menu[open]').forEach(function(d){ d.removeAttribute('open'); });
+      var open = document.querySelector('details.ep-lang-menu[open]');
+      while (open) {
+        open.removeAttribute('open');
+        open = document.querySelector('details.ep-lang-menu[open]');
+      }
     }
   });
 

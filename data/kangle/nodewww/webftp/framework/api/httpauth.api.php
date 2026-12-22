@@ -175,8 +175,9 @@ class HttpauthAPI extends API
 			return false;
 		}
 
-		/* 0644 与 Kangle 模块的读取权限保持一致；不收紧为 0600，避免
-		 * worker 以非 root 身份运行时读不到认证文件。 */
+		/* 0644 与 Kangle 模块的读取权限保持一致；写入窗口内以 umask 0077 独占创建
+		 * （0600），这里在 rename 前显式放开到 0644，既避免口令文件对 Kangle worker
+		 * 不可读，也不存在默认权限过大导致的泄露窗口。 */
 		@chmod($tmp, 0644);
 
 		if (!@rename($tmp, $filename)) {
@@ -239,7 +240,26 @@ class HttpauthAPI extends API
 	 */
 	private function validPassword($passwd)
 	{
-		return is_string($passwd) && strlen($passwd) >= 8 && strlen($passwd) <= 128;
+		if (!is_string($passwd) || strlen($passwd) < 8 || strlen($passwd) > 128) {
+			return false;
+		}
+
+		/* 强度约束：至少包含两种字符类别（小写/大写/数字/符号），并排除
+		 * 仅由同一字符重复组成的弱口令（如 aaaaaaaa）。存储为明文 htpasswd
+		 * 使其代价更高，必须尽量避免被离线爆破或在线撞库。 */
+		if (preg_match('/^(.)\1+$/s', $passwd)) {
+			return false;
+		}
+
+		$classes = 0;
+
+		foreach (array('/[a-z]/', '/[A-Z]/', '/[0-9]/', '/[^A-Za-z0-9]/') as $re) {
+			if (preg_match($re, $passwd)) {
+				++$classes;
+			}
+		}
+
+		return $classes >= 2;
 	}
 }
 

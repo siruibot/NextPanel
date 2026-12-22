@@ -209,7 +209,20 @@ class HstsAPI extends API
 
 		$port = isset($user['port']) && is_scalar($user['port']) ? strval($user['port']) : '';
 
-		if (strpos($port, 's') === false) {
+		/* 不能只用 strpos($port,'s')：'80,443s' 才是 SSL 监听，而 '80s,443'
+		 * 或明文备注里带 s 的畸形串会被误判为已启用 SSL，导致管理员在
+		 * 无 HTTPS 站点上开启 HSTS，浏览器把用户锁在不可达的 https 上。
+		 * 按逗号拆分后要求存在「数字+s」形式的监听端口（与 ssl.ctl.php 同口径）。 */
+		$has_ssl = false;
+
+		foreach (explode(',', $port) as $item) {
+			if (preg_match('/^\d{1,5}s$/', trim($item))) {
+				$has_ssl = true;
+				break;
+			}
+		}
+
+		if (!$has_ssl) {
 			return array('ok' => false, 'msg' => '您的账号未开启SSL端口，不能开启HSTS');
 		}
 

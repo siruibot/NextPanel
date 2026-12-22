@@ -191,7 +191,44 @@ class RecordAPI extends API
 			return false;
 		}
 
+		/* 记录值按类型做语义校验（抗投毒）：
+		 *   A/AAAA 必须是合法 IP 字面量（含空白/主机名会被 named 误解析或
+		 *          在 zone 文件中拆出多余字段）；
+		 *   CNAME/MX/NS 必须是合法主机名（MX/NS 允许结尾点）；
+		 *   TXT 已按可打印/控制字符过滤，具体语法交 named-checkzone。
+		 * 清洗数据/批量接口若绕过前端表单，这里是最后一道关卡。 */
+		$rtype = $arr['type'];
+		$rvalue = $arr['value'];
+		$rvalue_norm = in_array($rtype, array('CNAME', 'MX', 'NS'), true) ? rtrim($rvalue, '.') : $rvalue;
+
+		if ($rtype === 'A' && !filter_var($rvalue, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)) {
+			return false;
+		}
+
+		if ($rtype === 'AAAA' && !filter_var($rvalue, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6)) {
+			return false;
+		}
+
+		if (in_array($rtype, array('CNAME', 'MX', 'NS'), true)) {
+			$host_ok = function_exists('ep_dns_hostname_valid')
+				? ep_dns_hostname_valid($rvalue_norm)
+				: (bool) preg_match('/^[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9\-]{0,61}[A-Za-z0-9])?)*$/', $rvalue_norm);
+
+			if (!$host_ok) {
+				return false;
+			}
+
+			$arr['value'] = $rvalue;
+		}
+
 		if (isset($arr['ttl']) && !is_scalar($arr['ttl'])) {
+			return false;
+		}
+
+		/* 先按十进制整数校验再 intval：原实现 'abc'→0 被当合法 TTL，
+		 * 也会把 '1e3'、' 60' 等松散字符串静默转成别的值，导致预期外
+		 * 缓存时间（污染/劫持窗口拉长）。 */
+		if (isset($arr['ttl']) && !preg_match('/^\d{1,10}$/', strval($arr['ttl']))) {
 			return false;
 		}
 
@@ -202,6 +239,10 @@ class RecordAPI extends API
 		}
 
 		if (isset($arr['prio']) && !is_scalar($arr['prio'])) {
+			return false;
+		}
+
+		if (isset($arr['prio']) && !preg_match('/^\d{1,5}$/', strval($arr['prio']))) {
 			return false;
 		}
 

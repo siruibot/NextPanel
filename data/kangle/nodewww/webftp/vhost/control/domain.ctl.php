@@ -519,6 +519,161 @@ class DomainControl extends Control
 		exit('成功');
 	}
 
+	/**
+	 * 批量绑定域名：前端一次提交多行，在请求内循环执行绑定，
+	 * 避免逐个 AJAX 串行（N+1 请求、页面卡顿）。逐行结果以 JSON 返回。
+	 */
+	public function addBatch()
+	{
+		$this->require_post();
+		// 批量绑定可能调用远端 DNS API（慢动作），只读会话：先释放会话锁。
+		ep_session_release_lock();
+		$rows = array();
+		$raw = isset($_REQUEST['rows']) ? $_REQUEST['rows'] : null;
+
+		if (is_array($raw)) {
+			$rows = $raw;
+		}
+		else if ($raw !== null && is_scalar($raw)) {
+			$lines = preg_split('/\r\n|\r|\n/', strval($raw));
+
+			foreach ((is_array($lines) ? $lines : array()) as $line) {
+				$line = trim(strval($line));
+
+				if ($line === '') {
+					continue;
+				}
+
+				$parts = explode(' ', $line, 2);
+				$rows[] = array(
+					'domain' => isset($parts[0]) ? $parts[0] : '',
+					'subdir' => isset($parts[1]) ? trim($parts[1]) : '',
+					'proto' => 'http',
+				);
+			}
+		}
+
+		$replace = intval(ep_request_str('replace'));
+		$vhost = getRole('vhost');
+		$user = ep_vhost_user($vhost);
+		$out = array('code' => 200, 'items' => array());
+
+		if (!is_array($user)) {
+			$user = array();
+		}
+
+		// 单次请求最多处理 200 行，防止长事务/长时间占用 worker。
+		$rows = array_slice($rows, 0, 200);
+
+		/* 批量导入沿用「省略 IP 继承上一行 IP」的旧交互：维护 $last_ip。 */
+		$last_ip = '';
+
+		foreach ($rows as $row) {
+			if (!is_array($row)) {
+				continue;
+			}
+
+			$d = strtolower(trim(ep_request_str('domain', $row)));
+			$subdir = trim(ep_request_str('subdir', $row));
+			$proto = trim(ep_request_str('proto', $row));
+			$proto = $proto === '' ? 'http' : $proto;
+
+			if ($d === '') {
+				continue;
+			}
+
+			if ($subdir === '') {
+				if ($last_ip === '') {
+					$out['items'][] = array('domain' => $d, 'ok' => false, 'msg' => '没有值,增加失败');
+					continue;
+				}
+
+				$subdir = $last_ip;
+			}
+
+			$res = $this->addOneRow($vhost, $user, $d, $subdir, $proto, $replace);
+
+			if ($res === '成功') {
+				$last_ip = $subdir;
+			}
+
+			$out['items'][] = array('domain' => $d, 'ok' => $res === '成功', 'msg' => $res);
+		}
+
+		exit(json_encode($out));
+	}
+
+	/**
+	 * 批量导入的单条执行体：复用绑定的核心安全校验链，失败返回原因文案，
+	 * 保证一行失败不影响其余行。
+	 */
+	private function addOneRow($vhost, $user, $domain, $subdir, $proto, $replace)
+	{
+		if ($domain === '') {
+			return '域名不能为空';
+		}
+
+		if (!checkDomain($domain)) {
+			return '域名不合法';
+		}
+
+		$count = daocall('vhostinfo', 'getDomainCount', array($vhost));
+
+		if (isset($user['domain']) && 0 < intval($user['domain']) && $count && $user['domain'] <= $count) {
+			return '该空间绑定域名数限制为:' . $user['domain'] . '个';
+		}
+
+		if (strpos($subdir, ':') !== false && strncasecmp($subdir, 'http://', 7) != 0 && strncasecmp($subdir, 'https://', 8) != 0 && strncasecmp($subdir, 'server://', 9) != 0) {
+			$host = substr($subdir, 0, strpos($subdir, ':'));
+			$port = substr($subdir, strpos($subdir, ':') + 1);
+
+			if (checkIp($host) == false || strpos($host, '.') == false) {
+				return '源站IP填写错误';
+			}
+
+			if (!getRole('admin') && !ep_ip_is_public($host)) {
+				return '普通站点的源站 IP 必须是公网地址';
+			}
+
+			if (!is_numeric($port) || $port < 0 || $port > 65535) {
+				return '源站端口填写错误';
+			}
+		}
+
+		if (!empty($user['cdn'])) {
+			if (($proto == 'tcp' || strpos($subdir, 'proto=tcp')) && !getRole('admin')) {
+				return 'tcp回源协议只能由管理员添加';
+			}
+		}
+		else {
+			if (isset($user['subdir_flag']) && $user['subdir_flag'] == 1) {
+				if (!daocall('vhostinfo', 'checkDomainSubdir', array($vhost, $subdir, isset($user['max_subdir']) ? $user['max_subdir'] : 0))) {
+					return '最多绑定子目录限制为:' . (isset($user['max_subdir']) ? $user['max_subdir'] : 0);
+				}
+			}
+			else {
+				$subdir = (isset($user['subdir']) && is_scalar($user['subdir'])) ? strval($user['subdir']) : '';
+			}
+
+			if (!path_is_safe_subpath(strval($subdir))) {
+				return '子目录不合法';
+			}
+		}
+
+		$ret = apicall('vhost', 'addInfo', array($vhost, $domain, 0, $subdir));
+
+		if (!$ret) {
+			return '绑定域名失败';
+		}
+
+		if (!$user['cdn']) {
+			apicall('vhost', 'copyIndexForUser', array($vhost, $subdir));
+		}
+
+		apicall('secpreset', 'refreshHostGuard', array($vhost));
+		return '成功';
+	}
+
 	public function del()
 	{
 		$this->require_post();

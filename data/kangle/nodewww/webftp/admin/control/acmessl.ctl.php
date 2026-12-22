@@ -48,13 +48,23 @@ class AcmesslControl extends control
 
 	/**
 	 * 执行 acme.sh 命令并返回输出
-	 * @param string $args 命令参数
+	 * @param string|array $args 命令参数（字符串为历史兼容写法；数组形式逐项转义，杜绝拼接注入）
 	 * @param array  $env  额外注入的环境变量（DNS 凭据 / bridge token）
 	 */
 	private function execAcme($args, $env = array())
 	{
 		if (!file_exists($this->acmeBin)) {
 			return array('code' => -1, 'output' => 'acme.sh 未安装，请检查 install.sh 是否执行成功。');
+		}
+		if (is_array($args)) {
+			$parts = array();
+			foreach ($args as $a) {
+				if (!is_scalar($a)) {
+					continue;
+				}
+				$parts[] = escapeshellarg(strval($a));
+			}
+			$args = implode(' ', $parts);
 		}
 		// shell 前置赋值形式：VAR='esc'，变量名先经白名单校验，值 escapeshellarg
 		$envstr = '';
@@ -656,15 +666,14 @@ class AcmesslControl extends control
 			$this->failAttempt($guard_domain, '无法创建网站目录：' . $webroot, 'http', $ca);
 		}
 
-		$args = '--issue -d ' . escapeshellarg($domain)
-			. ' --webroot ' . escapeshellarg($webroot)
-			. ' --home ' . escapeshellarg($this->acmeHome)
-			. ' --server ' . escapeshellarg($ca);
+		$args = array('--issue', '-d', $domain, '--webroot', $webroot, '--home', $this->acmeHome, '--server', $ca);
 		if ($keytype === 'ecc') {
-			$args .= ' --keylength ec-256';
+			$args[] = '--keylength';
+			$args[] = 'ec-256';
 		}
 		if ($email !== '') {
-			$args .= ' --accountemail ' . escapeshellarg($email);
+			$args[] = '--accountemail';
+			$args[] = $email;
 		}
 		$result = $this->execAcme($args);
 		$certDir = $this->getCertDir($domain);
@@ -764,19 +773,25 @@ class AcmesslControl extends control
 		}
 
 		// 4) issue 命令（泛域名：*.x 为主 + 可选裸域 SAN；TXT 都落在 _acme-challenge.x）
-		$args = '--issue -d ' . escapeshellarg($domain);
+		$args = array('--issue', '-d', $domain);
 		$root = preg_replace('/^\*\./', '', $domain);
 		if ($root !== $domain && $include_root) {
-			$args .= ' -d ' . escapeshellarg($root);
+			$args[] = '-d';
+			$args[] = $root;
 		}
-		$args .= ' --dns ' . escapeshellarg($plugin)
-			. ' --home ' . escapeshellarg($this->acmeHome)
-			. ' --server ' . escapeshellarg($ca);
+		$args[] = '--dns';
+		$args[] = $plugin;
+		$args[] = '--home';
+		$args[] = $this->acmeHome;
+		$args[] = '--server';
+		$args[] = $ca;
 		if ($keytype === 'ecc') {
-			$args .= ' --keylength ec-256';
+			$args[] = '--keylength';
+			$args[] = 'ec-256';
 		}
 		if ($email !== '') {
-			$args .= ' --accountemail ' . escapeshellarg($email);
+			$args[] = '--accountemail';
+			$args[] = $email;
 		}
 		$result = $this->execAcme($args, $env);
 
@@ -855,9 +870,8 @@ class AcmesslControl extends control
 		$conf = @parse_ini_file($certDir . '/' . $real . '.conf');
 		$api = (is_array($conf) && isset($conf['Le_API']) && is_scalar($conf['Le_API'])
 			&& trim(strval($conf['Le_API'])) !== '') ? trim(strval($conf['Le_API'])) : 'letsencrypt';
-		$server = escapeshellarg($api);
-		$args = '--renew -d ' . escapeshellarg($real) . ' --home ' . escapeshellarg($this->acmeHome)
-			. ' --server ' . $server . ' --force';
+		$server = $api;
+		$args = array('--renew', '-d', $real, '--home', $this->acmeHome, '--server', $server, '--force');
 		$env = array();
 		// DNS-01 证书（目录存在且曾以 --dns 签发）需要重新注入凭据环境；
 		// 原生插件的 key 已存 acme.sh account.conf，但面板仍注入最新凭据防轮换失效。
@@ -1147,9 +1161,9 @@ class AcmesslControl extends control
 			$this->failOut('参数错误');
 		}
 		// 同时尝试删除 ECC 与普通目录
-		$result = $this->execAcme('--remove -d ' . escapeshellarg($domain) . ' --home ' . escapeshellarg($this->acmeHome));
+		$result = $this->execAcme(array('--remove', '-d', $domain, '--home', $this->acmeHome));
 		if ($result['code'] !== 0) {
-			$this->execAcme('--remove -d ' . escapeshellarg($domain) . '_ecc --home ' . escapeshellarg($this->acmeHome));
+			$this->execAcme(array('--remove', '-d', $domain . '_ecc', '--home', $this->acmeHome));
 		}
 
 		// 原实现不看删除结果，acme 失败也记「删除成功」：以证书目录是否真的消失

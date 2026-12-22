@@ -2,6 +2,35 @@
 <script src='{{$STATIC}}scripts/server.js?v={{$ep_asset_ver}}'></script>
 <script src='/style/md5.js?v={{$ep_asset_ver}}'></script>
 <script>
+var ep_slave_states = {};
+function render_slave_state(slave, code, payload) {
+	var has_msg = payload && payload.msg != null && payload.msg != "";
+	ep_slave_states[slave] = {code: code, msg: has_msg ? String(payload.msg) : ""};
+	var badge = $('<span>').addClass(code == 200 && !has_msg ? 'badge badge-success' : 'badge badge-danger').text('状态');
+	if (has_msg) {
+		badge.attr('title', String(payload.msg));
+	}
+	var md5 = MD5_hexhash(slave);
+	var id = md5.slice(0,6);
+	$("#" + id).empty().append(badge);
+}
+function check_slave(server, slave, items) {
+	if (Array.isArray(items)) {
+		items.forEach(function(it) {
+			render_slave_state(it['slave'], it['code'], it);
+		});
+		return;
+	}
+	$.ajax({
+		type : 'post',
+		url : '?c=slave&a=checkSlave',
+		data : {slave: slave, server: server},
+		dataType : 'json',
+		success : function(msg) {
+			render_slave_state(slave, msg['code'], msg);
+		}
+	});
+}
 $(document).ready(function() {
 	$.ajax({
 		type:'post',
@@ -12,32 +41,33 @@ $(document).ready(function() {
 			if (msg['count'] <=0){
 				return;
 			}
+			var queued = {};
 			for(i=0;i<msg['count'];i++){
-				check_slave(msg['slaves'][i]['server'],msg['slaves'][i]['slave']);
+				var srv = msg['slaves'][i]['server'];
+				var slv = msg['slaves'][i]['slave'];
+				if (!queued[srv]) {
+					queued[srv] = [];
+				}
+				queued[srv].push(slv);
 			}
+			/* 按 server 聚合后一次批量检测，减少 N 次串行 AJAX。 */
+			Object.keys(queued).forEach(function(srv) {
+				$.ajax({
+					type : 'post',
+					url : '?c=slave&a=checkSlaveBatch',
+					data : {server: srv},
+					dataType : 'json',
+					success : function(res) {
+						if (!res || !res.items) {
+							return;
+						}
+						check_slave(null, null, res.items);
+					}
+				});
+			});
 		}
 	});
 });
-function check_slave(server,slave) {
-	$.ajax( {
-		type : 'get',
-		url : '?c=slave&a=checkSlave',
-		data : {slave: slave, server: server},
-		dataType : 'json',
-		success : function(msg) {
-			var code = msg['code'];
-			var has_msg = msg['msg'] != null && msg['msg'] != "";
-			/* msg 来自辅助节点 XML error，不能拼进 HTML；attr/text 不会解析节点文本。 */
-			var badge = $('<span>').addClass(code == 200 && !has_msg ? 'badge badge-success' : 'badge badge-danger').text('状态');
-			if (has_msg) {
-				badge.attr('title', String(msg['msg']));
-			}
-			var md5 = MD5_hexhash(slave);
-			var id = md5.slice(0,6);
-			$("#" + id).empty().append(badge);
-		}
-	});
-}
 </script>
 <div class="ep-content">
   <div class="ep-card">

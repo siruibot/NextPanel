@@ -410,7 +410,7 @@ class GeoAPI extends API
 			return false;
 		}
 
-		$head = @file_get_contents($file, false, null, 0, 16384);
+		$head = @file_get_contents($file, false, null, 0, 65536);
 
 		if ($head === false || strpos($head, "\x00") !== false) {
 			return false;

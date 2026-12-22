@@ -64,15 +64,28 @@ class BindControl extends Control
 		// 原实现无条件 exec 该路径：文件不存在时退出码 127，前端只看到莫名的「安装失败」。
 		$script = '/vhs/kangle/bind_install.sh';
 
-		if (!is_file($script)) {
+		/* 直接从旧脚本路径 exec 时，如果该目录/文件可被非 root 用户改写
+		 *（/vhs 挂载整目录或宿主共享），任一低权进程可植入脚本以 root 执行
+		 * 完成提权。只接受 root 拥有、非全局/组可写的常规文件且不可为符号链接。 */
+		$real = is_link($script) ? false : realpath($script);
+
+		if (!is_file($script) || $real === false
+			|| !preg_match('#^/vhs/kangle/bind_install\.sh$#', $real)
+			|| !is_readable($real) || !is_executable($real)) {
 			exit('未提供 bind 安装脚本（' . $script . '）。如需域名解析功能，请在容器内自行安装 BIND 后重试。');
+		}
+
+		$owner = @fileowner($real);
+
+		if ($owner !== 0 || (@fileperms($real) & 0022)) {
+			exit('bind 安装脚本权限不安全（需 root 所有且不可被组/其他用户写）');
 		}
 
 		// 安装脚本可能耗时较长，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 		$out = array();
 		$code = 1;
-		$cmd = '/vhs/kangle/bind_install.sh 2>&1';
+		$cmd = escapeshellarg($real) . ' 2>&1';
 		/* 软件源/网络卡顿时安装脚本可能无限等待；OS 级超时兜底，
 		 * 避免长期占用一个 FPM worker 与安装入口。 */
 		if (function_exists('ep_cmd_timeout')) {

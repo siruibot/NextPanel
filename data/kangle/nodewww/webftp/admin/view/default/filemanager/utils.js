@@ -239,9 +239,15 @@
 			ops.append(btn('权限', 'btn-sm', function () { doChmod(name, it.mode); }));
 			ops.append(btn('删除', 'btn-sm btn-danger', function () { doDelete(name); }));
 
-			tr.append(ops);
+				tr.append(ops);
 			body.append(tr);
 		});
+
+		// 大目录超过服务端 MAX_LIST 时只返回前 N 条，必须提示用户，
+		// 否则会误以为目录里只有这些文件而误删/漏操作。
+		if (r.truncated) {
+			body.append($('<tr class="ep-text-warn"></tr>').append($('<td colspan="6"></td>').text('目录条目过多，仅显示前 ' + list.length + ' 条，请缩小范围后再操作。')));
+		}
 
 		if (window.lucide) {
 			window.lucide.createIcons();

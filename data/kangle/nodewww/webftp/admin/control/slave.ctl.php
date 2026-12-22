@@ -17,10 +17,31 @@ class SlaveControl extends Control
 			exit(json_encode($json));
 		}
 
-		$node['host'] = $arr['slave'];
+		/* 主机取库中已登记的 $slave['slave']，而非请求串 $arr['slave']：
+		 * 原实现把请求参数直接拼进 WHM URL，选中节点后仍可传任意 host
+		 * 让面板向任意地址发带 skey 的请求（SSRF/凭据外泄）。 */
+		$node['host'] = isset($slave['slave']) && is_scalar($slave['slave']) ? trim(strval($slave['slave'])) : '';
 		$node['skey'] = isset($slave['skey']) && is_scalar($slave['skey']) ? strval($slave['skey']) : '';
+
+		/* 历史 DAO 行可能只有 skey 没有 slave 列（早期版本由节点表回填 host），
+		 * 此处沿用原语义：缺省 host 时以请求串 $arr['slave'] 作为主机（已过下述白名单校验，
+		 * 且 daocall 已按 server+slave 精确命中记录，不存在任意主机注入）。 */
+		if ($arr['slave'] !== '' && $node['host'] === '') {
+			$node['host'] = trim($arr['slave']);
+		}
 		if (!$node['host'] || !$node['skey']) {
 			$json['msg'] = '主节和安全码不能为空';
+			exit(json_encode($json));
+		}
+
+		/* 库中历史数据也需过一遍主机白名单：节点同步走 HTTP(S) WHM，主机
+		 * 含路径/空白/元数据地址时直接拒绝，不进入 test_dns。 */
+		$bare_host = trim($node['host'], '[]');
+
+		if (!preg_match('/^[A-Za-z0-9._:-]+$/', $bare_host)
+			|| strpos($bare_host, '..') !== false
+			|| (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url('http://' . $bare_host . '/'))) {
+			$json['msg'] = '主节点地址不合法';
 			exit(json_encode($json));
 		}
 
@@ -37,6 +58,68 @@ class SlaveControl extends Control
 			$json['msg'] = '主节点连通性检测失败';
 		}
 
+		exit(json_encode($json));
+	}
+
+	public function checkSlaveBatch()
+	{
+		$this->require_post();
+		// 批量状态检测含网络等待，只读会话：先释放文件会话锁。
+		ep_session_release_lock();
+		$server = ep_request_str('server');
+		$json = array('code' => 400, 'items' => array());
+		$arr['server'] = $server;
+		$rows = $server === '' ? array() : daocall('slaves', 'slavesGet', array($arr));
+
+		if (!is_array($rows)) {
+			$rows = array();
+		}
+
+		// 单次请求内串行检测并限制数量，避免前端每行一个 AJAX 造成 N+1 请求。
+		$rows = array_slice($rows, 0, 50);
+
+		foreach ($rows as $slave) {
+			if (!is_array($slave) || !isset($slave['slave']) || !is_scalar($slave['slave'])) {
+				continue;
+			}
+
+			$name = strval($slave['slave']);
+			$item = array('slave' => $name, 'code' => 400, 'msg' => '');
+			$node = array(
+				'host' => isset($slave['slave']) && is_scalar($slave['slave']) ? trim(strval($slave['slave'])) : '',
+				'skey' => isset($slave['skey']) && is_scalar($slave['skey']) ? strval($slave['skey']) : '',
+			);
+
+			if (!$node['host'] || !$node['skey']) {
+				$item['msg'] = '主节和安全码不能为空';
+				$json['items'][] = $item;
+				continue;
+			}
+
+			$bare_host = trim($node['host'], '[]');
+
+			if (!preg_match('/^[A-Za-z0-9._:-]+$/', $bare_host)
+				|| strpos($bare_host, '..') !== false
+				|| (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url('http://' . $bare_host . '/'))) {
+				$item['msg'] = '主节点地址不合法';
+				$json['items'][] = $item;
+				continue;
+			}
+
+			$check_result = apicall('dnssync', 'test_dns', array($node));
+
+			if (is_object($check_result) && method_exists($check_result, 'getCode')) {
+				$item['code'] = intval($check_result->getCode());
+				$item['msg'] = method_exists($check_result, 'get') ? (string) $check_result->get('error') : '';
+			}
+			else {
+				$item['msg'] = '主节点连通性检测失败';
+			}
+
+			$json['items'][] = $item;
+		}
+
+		$json['code'] = 200;
 		exit(json_encode($json));
 	}
 

@@ -815,9 +815,10 @@ class SecpresetAPI extends API
 			$name = strtolower(trim(strval($row['name'])));
 
 			if ($name === '' || $name === '*' || $name === '*.' || strlen($name) > 253) {
-				if ($name === '*' || $name === '*.') {
-					return '';
-				}
+				/* 泛域名站点本身正确配置了 Host 白名单也应防止劫持；『通配 Host 放行全部』
+				 * 反而会让任意 Host 命中缓存键导致污染/投毒。* 与 *.仅代表站点未绑定
+				 * 固定域名，若同行存在明确域名仍按明确域名生成白名单；若全部为泛配置
+				 * 则返回空走 Host 语法兜底链。 */
 				continue;
 			}
 

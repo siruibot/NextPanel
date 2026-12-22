@@ -3,13 +3,21 @@
 function submit()
 {
 	var gzip = $("#gzip").val();
-	$.post( "?c=response&a=addGzip", {gzip:gzip},function(data){ alert(data); });
+	$.post("?c=response&a=addGzip", {gzip:gzip}, function(data) {
+		var msg = String(data == null ? '' : data);
+		if (window.epToast) { window.epToast(msg, msg == '成功' ? 'success' : 'danger'); } else { alert(msg); }
+		if (msg == '成功') { setTimeout(function() { window.location = window.location; }, 800); }
+	});
 }
 function del()
 {
 	var r=confirm("确认删除该项设置?");
 	if(r==false)return;
-	$.post("?c=response&a=delGzip", function(data){ alert(data); });
+	$.post("?c=response&a=delGzip", function(data) {
+		var msg = String(data == null ? '' : data);
+		if (window.epToast) { window.epToast(msg, msg == '成功' ? 'success' : 'danger'); } else { alert(msg); }
+		if (msg == '成功') { setTimeout(function() { window.location = window.location; }, 800); }
+	});
 }
 </script>
 <div class="ep-content">

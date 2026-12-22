@@ -55,27 +55,38 @@ function proto_check($label, $actual, $expected = true)
 	}
 }
 
+/* 第 148 轮起 httpRequest() 拆出单跳执行器 httpOnce() 并改为逐跳手动校验重定向：
+ * 协议/响应体/跳数约束落在 httpOnce 与 httpRequest 方法体内，这里按两者合并结果断言。 */
 $notifyHttp = proto_extract($notify, 'private function httpRequest(');
-proto_check('notify::httpRequest 方法存在', $notifyHttp !== '');
+$notifyOnce = proto_extract($notify, 'private function httpOnce(');
+proto_check('notify::httpRequest 方法存在', $notifyHttp !== '' && $notifyOnce !== '');
 proto_check('notify::httpRequest 仍限制最多 3 次跳转',
-	strpos($notifyHttp, 'CURLOPT_MAXREDIRS') !== false && strpos($notifyHttp, 'FOLLOWLOCATION') !== false);
+	strpos($notifyHttp, '$max_redirs = 3;') !== false
+	&& strpos($notifyOnce, 'CURLOPT_MAXREDIRS') !== false
+	&& strpos($notifyOnce, 'CURLOPT_FOLLOWLOCATION, false') !== false);
 proto_check('notify::httpRequest 限制主请求协议为 HTTP/HTTPS',
-	strpos($notifyHttp, 'CURLOPT_PROTOCOLS') !== false
-	&& strpos($notifyHttp, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
+	strpos($notifyOnce, 'CURLOPT_PROTOCOLS') !== false
+	&& strpos($notifyOnce, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
 proto_check('notify::httpRequest 限制重定向协议为 HTTP/HTTPS',
-	strpos($notifyHttp, 'CURLOPT_REDIR_PROTOCOLS') !== false);
+	strpos($notifyOnce, 'CURLOPT_REDIR_PROTOCOLS') !== false
+	&& strpos($notifyOnce, 'CURLOPT_FOLLOWLOCATION, false') !== false);
 proto_check('notify::httpRequest 响应体截断为 1MiB（curl 与 stream 回退）',
-	strpos($notifyHttp, 'CURLOPT_WRITEFUNCTION') !== false
+	strpos($notifyOnce, 'CURLOPT_WRITEFUNCTION') !== false
+	&& strpos($notifyOnce, '$resp_cap = 1048576;') !== false
 	&& strpos($notifyHttp, 'stream_get_contents($fp, 1048576)') !== false);
 proto_check('notify::httpRequest stream 回退限制最多 3 次跳转',
-	strpos($notifyHttp, "'max_redirects' => 3") !== false);
+	strpos($notifyHttp, "'max_redirects' => 3") !== false
+	&& strpos($notifyHttp, "'follow_location' => 0,") !== false);
 
 $remoteReq = proto_extract($remote, 'private function request($method, $url');
-proto_check('remotestorage WebDAV::request 方法存在', $remoteReq !== '');
+$remoteOnce = proto_extract($remote, 'private function requestOnce(');
+proto_check('remotestorage WebDAV::request 方法存在', $remoteReq !== '' && $remoteOnce !== '');
 proto_check('remotestorage WebDAV 请求限制主协议与重定向协议为 HTTP/HTTPS',
-	strpos($remoteReq, 'CURLOPT_PROTOCOLS') !== false
-	&& strpos($remoteReq, 'CURLOPT_REDIR_PROTOCOLS') !== false
-	&& strpos($remoteReq, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
+	strpos($remoteOnce, 'CURLOPT_PROTOCOLS') !== false
+	&& strpos($remoteOnce, 'CURLOPT_REDIR_PROTOCOLS') !== false
+	&& strpos($remoteOnce, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false
+	&& strpos($remoteOnce, 'CURLOPT_FOLLOWLOCATION, false') !== false
+	&& strpos($remoteReq, '$max_redirs = 3;') !== false);
 proto_check('remotestorage WebDAV/S3 响应体均限制 16MiB',
 	substr_count($remote, '16777216') >= 2
 	&& substr_count($remote, 'CURLOPT_WRITEFUNCTION') >= 2);

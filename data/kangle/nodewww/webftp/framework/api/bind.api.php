@@ -30,7 +30,7 @@ class BindAPI extends API
 		$key = $view . "_key:" . $v["key"];
 		// domainDig 的域名来自管理端请求，checkParam 不会移除 $() 或反引号；
 		// 原实现直接拼接 exec 会形成命令注入。所有动态参数作为独立 shell 参数转义。
-		$cmd = $this->bind_dir . "bin/dig @" . escapeshellarg($host) . " -y " . escapeshellarg($key) . " " . escapeshellarg($domain);
+		$cmd = escapeshellarg($this->bind_dir . "bin/dig") . " @" . escapeshellarg($host) . " -y " . escapeshellarg($key) . " " . escapeshellarg($domain);
 		exec($this->withTimeout($cmd, 10), $out, $status);
 		if ($status != 0 && $status != 0 - 1) {
 			$this->setErrorMsg("dig cmd run error");
@@ -41,7 +41,7 @@ class BindAPI extends API
 	public function checkBind()
 	{
 		if (file_exists($this->bind_dir . "sbin/named")) {
-			$cmd = $this->bind_dir . "sbin/rndc status";
+			$cmd = escapeshellarg($this->bind_dir . "sbin/rndc") . " status";
 			exec($this->withTimeout($cmd, 10), $out, $status);
 			if ($status != 0 && $status != 0 - 1) {
 				$this->setErrorMsg("rndc status cmd run failed status:" . $status);
@@ -574,8 +574,11 @@ class BindAPI extends API
 				$this->setErrorMsg("DNS 线路名称或 TSIG key 非法");
 				return false;
 			}
+			/* TSIG 算法改 hmac-sha256：hmac-md5 已被 RFC 8945 列为不应使用，
+			 * 密钥可被离线爆破后伪造 AXFR/动态更新响应（DNS 缓存投毒）。
+			 * 与 rndc 配置同口径；views 表的 key 仍作为共享密钥原样写入。 */
 			$string .= "key\t\"" . $view["name"] . "_key\" {\n";
-			$string .= "\t\talgorithm hmac-md5;\n";
+			$string .= "\t\talgorithm hmac-sha256;\n";
 			$string .= "\t\tsecret \"" . $view["key"] . "\";\n";
 			$string .= "};\n";
 		}
@@ -834,7 +837,10 @@ class BindAPI extends API
 	 */
 	private function acquirePublishLock($name)
 	{
-		$dir = $this->domain_config_dir . '.publish_locks';
+		/* 路径必须带尾斜杠：domain_config_dir 默认 /vhs/bind/etc/ 但可被
+		 * 测试改写为无尾斜杠的目录，拼成 .../etc.publish_locks 会与预期
+		 * 锁目录不一致（并发保存时拿到不同路径的两把锁，等于无锁）。 */
+		$dir = rtrim($this->domain_config_dir, '/') . '/.publish_locks';
 
 		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
 			return false;

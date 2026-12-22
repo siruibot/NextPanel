@@ -10,24 +10,28 @@ function domain_del(domain)
 	var dlog = art.dialog({id:domain,content:'', icon: 'face-smile',left:'50%',top:'20%'});
 	ddlog = dlog;
 	dlog.content('');
-	var isclose = false;
 	$.ajax({
 		type:'post',
 		url: '?c=dnsdomain&a=domainDel',
 		data:'domain=' + domain,
 		dataType:'json',
 		success:function(ret) {
+			var isclose = false;
 			if (ret['code'] != 200) {
 				dlog.content(ret['msg'] ? ret['msg'] : '删除' + domain + '失败');
-			}else {
-				isclose = true;
+				return;
 			}
+			isclose = true;
 			dlog.content("删除" + domain + '成功');
-			if (isclose) {
-				setTimeout(function(){
-					window.location = window.location;
-				},2000);
+			if (window.epToast) {
+				window.epToast("删除" + domain + '成功', 'success');
 			}
+			setTimeout(function(){
+				window.location = window.location;
+			},2000);
+		},
+		error:function() {
+			dlog.content('删除' + domain + '失败：网络或服务器错误');
 		}
 	});
 }
@@ -59,7 +63,15 @@ function domain_init(domain)
 			if (ret['code'] != 200) {
 				dlog.content(ret['msg'] ? ret['msg'] : '重建' + domain + '失败');
 				closetime = 4000;
+				return;
 			}
+			dlog.content('重建' + domain + '成功');
+		},
+		error:function() {
+			dlog.content('重建' + domain + '失败：网络或服务器错误');
+			closetime = 4000;
+		},
+		complete:function() {
 			setTimeout(function(){
 				window.location = window.location;
 			},closetime);

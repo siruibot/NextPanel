@@ -38,14 +38,39 @@ class FlowControl extends control
 			break;
 		}
 
-		$page = intval(ep_request_str('page')) ?: 1;
+		$page = max(1, intval(ep_request_str('page')));
 		$count = intval(filterParam(isset($_REQUEST['count']) ? $_REQUEST['count'] : '', 'int'));
 
 		if ($count < 1) {
 			$count = 25;
 		}
 
-		$flows = $flowobj->getAll($table, $t, $count);
+		/* 单页条数上限，防止 count=100000 一次拉全表拖垮 PHP 内存与 SQLite。 */
+		if ($count > 500) {
+			$count = 500;
+		}
+
+		/* 分页优先走 countAll + 带 offset 的 getAll；旧版 Flow 桩类只有三参
+		 * getAll 时降级为原三参调用，保持向后兼容。 */
+		$total = 0;
+		$total_page = 1;
+
+		if (method_exists($flowobj, 'countAll')) {
+			$total = intval($flowobj->countAll($table, intval($t)));
+			$total_page = (int) ceil($total / $count);
+			$total_page = $total_page < 1 ? 1 : $total_page;
+		}
+
+		if ($total_page > 1 && $page > $total_page) {
+			$page = $total_page;
+		}
+
+		if ($total_page > 1) {
+			$flows = $flowobj->getAll($table, intval($t), $count, ($page - 1) * $count);
+		}
+		else {
+			$flows = $flowobj->getAll($table, intval($t), $count);
+		}
 
 		if (!is_array($flows)) {
 			$flows = array();
@@ -66,6 +91,9 @@ class FlowControl extends control
 		$this->_tpl->assign('data', $data);
 		$this->_tpl->assign('t', $t_type);
 		$this->_tpl->assign('count', $count);
+		$this->_tpl->assign('page', $page);
+		$this->_tpl->assign('total_page', $total_page);
+		$this->_tpl->assign('total', $total);
 		$this->_tpl->assign('flows', $flows);
 		$this->_tpl->assign('date', $date_val);
 		return $this->_tpl->display('flow/sort.html');

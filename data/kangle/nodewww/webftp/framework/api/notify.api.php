@@ -1401,6 +1401,113 @@ class NotifyApi extends API
 	}
 
 	/**
+	 * 通知单跳请求（禁用自动跟随，捕获 30x Location 供上层逐跳校验）。
+	 *
+	 * @param array  $target ep_admin_http_target 结果（钉住 IP，防 DNS rebinding）
+	 * @param bool   $capture_redirect 是否捕获 30x 位置
+	 * @return array ok/code/body/error/redirect/location
+	 */
+	private function httpOnce($url, $target, $method, $body, $headers, $timeout, $capture_redirect)
+	{
+		$ch = curl_init();
+		curl_setopt($ch, CURLOPT_URL, $url);
+		curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+		/* 响应体最多保留 1MiB：被通知端/被控 webhook 返回超大响应时不再
+		 * 整包读入内存；通知会在故障期多通道发送，放大后挤压 FPM。 */
+		$resp_body = '';
+		$resp_cap = 1048576;
+		$location = '';
+		curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+		curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$resp_body, $resp_cap) {
+			$len = strlen($chunk);
+
+			if (strlen($resp_body) < $resp_cap) {
+				$resp_body .= substr($chunk, 0, $resp_cap - strlen($resp_body));
+			}
+
+			return $len;
+		});
+
+		if ($capture_redirect) {
+			curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$location) {
+				if (stripos($line, 'location:') === 0) {
+					$location = trim(substr($line, 9));
+				}
+
+				return strlen($line);
+			});
+		}
+
+		curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
+		curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+		/* 不自动跟随：逐跳在 httpRequest() 里校验，避免 30x 绕过 checkUrl()。 */
+		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+		curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+		/* 通知体可能含告警详情，部分 webhook 预先带鉴权头：跨主机重定向
+		 * 时不得把 Authorization/Cookie 带给第三方主机。 */
+		curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);
+		// 显式限定主协议与跳转协议为 HTTP/HTTPS：防止被控远端 30x 到
+		// gopher:// / dict:// 等非预期协议。旧 libcurl 缺 REDIR_PROTOCOLS
+		// 时保持自动跟随关闭（上面已关闭）。
+		if (defined('CURLOPT_PROTOCOLS')
+			&& defined('CURLPROTO_HTTP')
+			&& defined('CURLPROTO_HTTPS')) {
+			curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+				curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+			}
+		}
+
+		if (defined('CURLOPT_RESOLVE') && isset($target['resolve']) && $target['resolve'] !== '') {
+			curl_setopt($ch, CURLOPT_RESOLVE, array($target['resolve']));
+		}
+
+		curl_setopt($ch, CURLOPT_HEADER, false);
+		curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+		// 通知会把告警正文与 webhook 签名发往外部服务，必须校验证书：
+		// 关闭校验时可被中间人读取/篡改，且告警静默失效难以察觉。
+		curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+		curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+
+		if ($method !== 'GET' && $method !== 'HEAD') {
+			curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+		}
+
+		$exec_ok = curl_exec($ch);
+		$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
+		$err = curl_error($ch);
+		/* 不显式调用 curl_close()：PHP 8.5 已弃用；PHP 7.4/8.x 下句柄随
+		 * 变量作用域结束自动释放。 */
+
+		if ($exec_ok === false) {
+			return array('ok' => false, 'code' => $code, 'body' => '', 'error' => $err !== '' ? $err : 'curl 失败',
+				'redirect' => false, 'location' => '');
+		}
+
+		$redirect = false;
+
+		if ($capture_redirect && in_array($code, array(301, 302, 303, 307, 308), true) && $location !== '') {
+			if (substr($location, 0, 2) === '//') {
+				$location = strtolower((string) parse_url($url, PHP_URL_SCHEME)) . ':' . $location;
+			}
+			else if (substr($location, 0, 1) === '/') {
+				$u = parse_url($url);
+				$location = (isset($u['scheme']) ? $u['scheme'] : 'http') . '://' . (isset($u['host']) ? $u['host'] : '')
+					. (isset($u['port']) ? ':' . $u['port'] : '') . $location;
+			}
+			else if (!preg_match('!^[a-z][a-z0-9+.\-]*://!i', $location)) {
+				$base = preg_replace('!/[^/]*$!', '/', strtok($url, '?#'));
+				$location = $base . $location;
+			}
+
+			$redirect = true;
+		}
+
+		return array('ok' => true, 'code' => $code, 'body' => strval($resp_body), 'error' => '',
+			'redirect' => $redirect, 'location' => $location);
+	}
+
+	/**
 	 * 统一 HTTP 客户端（curl 优先，无 curl 时退 file_get_contents）
 	 *
 	 * @return array array('ok','code','body','error')
@@ -1419,73 +1526,73 @@ class NotifyApi extends API
 			$timeout = 60;
 		}
 
-		if (function_exists('curl_init')) {
-			$ch = curl_init();
-			curl_setopt($ch, CURLOPT_URL, $url);
-			curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
-			/* 响应体最多保留 1MiB：被通知端/被控 webhook 返回超大响应时不再
-			 * 整包读入内存；通知会在故障期多通道发送，放大后挤压 FPM。 */
-			$resp_body = '';
-			$resp_cap = 1048576;
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
-			curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$resp_body, $resp_cap) {
-				$len = strlen($chunk);
+		/* 手动逐跳重定向（最多 3 跳）：禁用 curl 自动跟随，每一跳都重新过
+		 * ep_admin_http_target。被控 webhook 端用 30x 指向 169.254.169.254 等
+		 * 元数据地址时，curl 自动跟随会绕过 checkUrl() 的校验形成 SSRF；跨
+		 * 主机跳转时也不再携带原 webhook 的鉴权头/告警内容（仅同主机跳转
+		 * 才重放 POST 体）。 */
+		$cur_url = $url;
+		$redirects = 0;
+		$max_redirs = 3;
+		$orig_host = strtolower((string) parse_url($url, PHP_URL_HOST));
+		$orig_port = (string) parse_url($url, PHP_URL_PORT);
 
-				if (strlen($resp_body) < $resp_cap) {
-					$resp_body .= substr($chunk, 0, $resp_cap - strlen($resp_body));
+		while (true) {
+			$target = function_exists('ep_admin_http_target') ? ep_admin_http_target($cur_url) : false;
+
+			if ($target === false) {
+				return array('ok' => false, 'code' => 0, 'body' => '', 'error' => '通知目标不被允许（含元数据地址/非法主机）');
+			}
+
+			$res = $this->httpOnce($cur_url, $target, $method, $body, $headers, $timeout, $redirects < $max_redirs);
+
+			if (!$res['redirect'] || $res['error'] !== '') {
+				unset($res['redirect'], $res['location']);
+				return $res;
+			}
+
+			$next = $res['location'];
+			$next_target = function_exists('ep_admin_http_target') ? ep_admin_http_target($next) : false;
+
+			if ($next_target === false) {
+				return array('ok' => false, 'code' => $res['code'], 'body' => '', 'error' => '通知重定向目标不被允许');
+			}
+
+			if (++$redirects > $max_redirs) {
+				return array('ok' => false, 'code' => $res['code'], 'body' => '', 'error' => '通知重定向次数过多');
+			}
+
+			/* 跨主机/跨端口：丢弃鉴权头，且 GET/HEAD 之外不跟随（POST 体含
+			 * 告警详情与签名，重放到第三方主机等于数据外泄）。 */
+			$next_host = strtolower($next_target['host']);
+			$next_port = strval($next_target['port']);
+
+			if ($next_host !== $orig_host || $next_port !== ($orig_port === '' ? (stripos($next, 'https://') === 0 ? '443' : '80') : $orig_port)) {
+				if ($method !== 'GET' && $method !== 'HEAD') {
+					return array('ok' => false, 'code' => $res['code'], 'body' => '', 'error' => '通知写请求不允许跨主机重定向');
 				}
 
-				return $len;
-			});
-			curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
-			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
-			/* 通知体可能含告警详情，部分 webhook 预先带鉴权头：跨主机重定向
-			 * 时不得把 Authorization/Cookie 带给第三方主机。 */
-			curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);
-			// 跟随重定向时显式限定主协议与跳转协议为 HTTP/HTTPS：防止被控
-			// 远端 30x 到 gopher:// / dict:// 等非预期协议。PHP 7.4+ 同时提供
-			// 两个选项；旧 libcurl 缺 REDIR_PROTOCOLS 时关闭自动跟随，避免跳转绕过限制。
-			if (defined('CURLOPT_PROTOCOLS')
-				&& defined('CURLPROTO_HTTP')
-				&& defined('CURLPROTO_HTTPS')) {
-				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-				if (defined('CURLOPT_REDIR_PROTOCOLS')) {
-					curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-				}
-				else {
-					curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-				}
-			}
-			else {
-				curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-			}
-			curl_setopt($ch, CURLOPT_HEADER, false);
-			curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
-			// 通知会把告警正文与 webhook 签名发往外部服务，必须校验证书：
-			// 关闭校验时可被中间人读取/篡改，且告警静默失效难以察觉。
-			curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-			curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-
-			if ($method !== 'GET' && $method !== 'HEAD') {
-				curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+				$headers = array_values(array_filter($headers, function ($h) {
+					return stripos($h, 'authorization:') !== 0 && stripos($h, 'cookie:') !== 0;
+				}));
+				$body = '';
 			}
 
-			$exec_ok = curl_exec($ch);
-			$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
-			$err = curl_error($ch);
-			/* 不显式调用 curl_close()：PHP 8.5 已弃用；PHP 7.4/8.x 下句柄随
-			 * 变量作用域结束自动释放。 */
-
-			if ($exec_ok === false) {
-				return array('ok' => false, 'code' => $code, 'body' => '', 'error' => $err !== '' ? $err : 'curl 失败');
+			if ($res['code'] === 303) {
+				$method = 'GET';
+				$body = '';
 			}
 
-			return array('ok' => true, 'code' => $code, 'body' => strval($resp_body), 'error' => '');
+			$cur_url = $next;
 		}
 
 		// 退路：allow_url_fopen 场景（本容器有 curl，一般不走这里）
+		$cur_url = $url;
+		$target = function_exists('ep_admin_http_target') ? ep_admin_http_target($cur_url) : false;
+
+		if ($target === false) {
+			return array('ok' => false, 'code' => 0, 'body' => '', 'error' => '通知目标不被允许（含元数据地址/非法主机）');
+		}
 		$opts = array('http' => array(
 			'method'        => $method,
 			'timeout'       => $timeout,
@@ -1502,7 +1609,7 @@ class NotifyApi extends API
 			$opts['http']['content'] = $body;
 		}
 
-		$fp = @fopen($url, 'rb', false, stream_context_create($opts));
+		$fp = @fopen($cur_url, 'rb', false, stream_context_create($opts));
 		$resp = false;
 		$code = 0;
 
@@ -1524,7 +1631,13 @@ class NotifyApi extends API
 		}
 
 		if ($resp === false) {
-			return array('ok' => false, 'code' => $code, 'body' => '', 'error' => '无法请求 ' . $url);
+			/* 错误文案不拼完整 URL：Telegram bot 等 webhook 的 URL 里带 token，
+			 * 该文案会落日志/审计且对站点管理员可见，等于泄露通知凭据。
+			 * 只保留主机与端口。 */
+			$safe_host = (string) parse_url($url, PHP_URL_HOST);
+			$safe_port = parse_url($url, PHP_URL_PORT);
+			$safe_target = $safe_host !== '' ? $safe_host . ($safe_port ? ':' . $safe_port : '') : '通知地址';
+			return array('ok' => false, 'code' => $code, 'body' => '', 'error' => '无法请求 ' . $safe_target);
 		}
 
 		return array('ok' => true, 'code' => $code, 'body' => strval($resp), 'error' => '');

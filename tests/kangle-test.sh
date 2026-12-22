@@ -14729,6 +14729,34 @@ grep -Fq 'php tests/php/round147_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 147 轮测试已注册到 Makefile" \
   || bad "第 147 轮测试未注册"
 
+# 第 148 轮：逐跳重定向校验/元数据拒止、批量与分页、UI 原生化/转义。
+R148_WEB="$ROOT/data/kangle/nodewww/webftp"
+
+grep -Fq 'WebDAV 重定向次数过多' "$R148_WEB/framework/api/remotestorage.api.php" \
+  && grep -Fq '通知写请求不允许跨主机重定向' "$R148_WEB/framework/api/notify.api.php" \
+  && grep -Fq 'private function resolveRedirect($base, $location)' "$R148_WEB/framework/api/healthprobe.api.php" \
+  && ok "第 148 轮：远端存储/通知/健康探测逐跳重定向校验" \
+  || bad "第 148 轮：逐跳重定向校验缺失"
+
+grep -Fq 'algorithm hmac-sha256;' "$R148_WEB/framework/api/bind.api.php" \
+  && ! grep -Fq 'algorithm hmac-md5;' "$R148_WEB/framework/api/bind.api.php" \
+  && grep -Fq 'return $classes >= 2;' "$R148_WEB/framework/api/httpauth.api.php" \
+  && grep -Fq "if (\$scheme !== 'http' && \$scheme !== 'https') {" "$R148_WEB/framework/api/whitelist.api.php" \
+  && ok "第 148 轮：TSIG 升级/口令强度/白名单 scheme 加固" \
+  || bad "第 148 轮：DNS/口令/白名单加固缺失"
+
+grep -Fq 'public function addBatch()' "$R148_WEB/vhost/control/domain.ctl.php" \
+  && grep -Fq 'public function checkSlaveBatch()' "$R148_WEB/admin/control/slave.ctl.php" \
+  && grep -Fq 'public function countAll($table, $t)' "$R148_WEB/framework/lib/flow.lib.php" \
+  && grep -Fq 'function _ep_batch_run(action, names, render, doneText)' "$R148_WEB/admin/view/default/scripts/vhost.js" \
+  && grep -Fq 'function ep_alert(msg, type)' "$R148_WEB/admin/view/default/scripts/func.js" \
+  && ok "第 148 轮：批量接口/分页/UI 原生化改动就位" \
+  || bad "第 148 轮：批量/分页/UI 改动缺失"
+
+grep -Fq 'php tests/php/round148_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 148 轮测试已注册到 Makefile" \
+  || bad "第 148 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

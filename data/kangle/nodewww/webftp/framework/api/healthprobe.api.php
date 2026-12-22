@@ -624,6 +624,14 @@ class HealthprobeApi extends API
 			return array('ok' => false, 'latency' => 0, 'reason' => 'invalid host');
 		}
 
+		/* 拒绝云元数据端点（169.254.169.254 / fd00:ec2::254）：探针配置可由
+		 * 低权限入口写入，不应成为读取云主机凭据的 TCP 探测通道。 */
+		$bare_host = strtolower(trim($host, '[]'));
+
+		if ($bare_host === '169.254.169.254' || $bare_host === 'fd00:ec2::254') {
+			return array('ok' => false, 'latency' => 0, 'reason' => 'metadata host not allowed');
+		}
+
 		$err_no = 0;
 		$err_str = '';
 		$start = microtime(true);
@@ -636,6 +644,47 @@ class HealthprobeApi extends API
 
 		@fclose($fp);
 		return array('ok' => true, 'latency' => $ms, 'reason' => 'tcp ok');
+	}
+
+	/**
+	 * 把 30x 的 Location 解析为绝对 URL（只允许 http/https）。
+	 *
+	 * @param string $base
+	 * @param string $location
+	 * @return string|false
+	 */
+	private function resolveRedirect($base, $location)
+	{
+		$location = trim($location);
+
+		if ($location === '' || preg_match('/[\x00-\x20\x7F]/', $location)) {
+			return false;
+		}
+
+		if (substr($location, 0, 2) === '//') {
+			$scheme = strtolower((string) parse_url($base, PHP_URL_SCHEME));
+			$location = ($scheme === 'https' ? 'https:' : 'http:') . $location;
+		}
+		else if (substr($location, 0, 1) === '/') {
+			$u = parse_url($base);
+
+			if (!is_array($u)) {
+				return false;
+			}
+
+			$location = (isset($u['scheme']) ? $u['scheme'] : 'http') . '://' . (isset($u['host']) ? $u['host'] : '')
+				. (isset($u['port']) ? ':' . $u['port'] : '') . $location;
+		}
+		else if (!preg_match('#^[a-z][a-z0-9+.\-]*://#i', $location)) {
+			$path = strtok($base, '?#');
+			$location = preg_replace('#/[^/]*$#', '/', $path) . $location;
+		}
+
+		if (!preg_match('#^https?://#i', $location)) {
+			return false;
+		}
+
+		return $location;
 	}
 
 	private function probeHttp($t, $timeout)
@@ -710,104 +759,163 @@ class HealthprobeApi extends API
 		$body = '';
 		$err = '';
 
-		if (function_exists('curl_init')) {
-			$ch = curl_init();
-			curl_setopt($ch, CURLOPT_URL, $url);
-			/* 用 WRITEFUNCTION 截断响应体：被探测站返回超大页面时不再整包
-			 * 读入内存（探针每分钟并发运行，放大后会挤压 FPM 内存）；
-			 * 只保留前 1MiB 供 expect 匹配，HTTP 状态码照常判定。 */
-			$body_cap = 1048576;
-			$body = '';
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
-			curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$body, $body_cap) {
-				$len = strlen($chunk);
+		/* 逐跳上限 3：与旧 CURLOPT_MAXREDIRS 语义一致；每跳重新校验目标，
+		 * 元数据地址/跨主机/非 HTTP(S) 立即失败（被探测站被劫持时不能用 30x
+		 * 把探针引向云元数据或其它内网服务）。 */
+		$max_hops = 3;
 
-				if (strlen($body) < $body_cap) {
-					$body .= substr($chunk, 0, $body_cap - strlen($body));
+		for ($hop = 0; $hop <= $max_hops; ++$hop) {
+			$code = 0;
+			$body = '';
+			$err = '';
+			$location = '';
+
+			if (function_exists('curl_init')) {
+				$ch = curl_init();
+				curl_setopt($ch, CURLOPT_URL, $url);
+				/* 用 WRITEFUNCTION 截断响应体：被探测站返回超大页面时不再整包
+				 * 读入内存（探针每分钟并发运行，放大后会挤压 FPM 内存）；
+				 * 只保留前 1MiB 供 expect 匹配，HTTP 状态码照常判定。 */
+				$body_cap = 1048576;
+				curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+				curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$body, $body_cap) {
+					$len = strlen($chunk);
+
+					if (strlen($body) < $body_cap) {
+						$body .= substr($chunk, 0, $body_cap - strlen($body));
+					}
+
+					return $len;
+				});
+				curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, $line) use (&$location) {
+					if (stripos($line, 'location:') === 0) {
+						$location = trim(substr($line, 9));
+					}
+
+					return strlen($line);
+				});
+				curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+				curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+				/* 不自动跟随 30x：被探测站（或被劫持的响应）可把探针 30x 到
+				 * 169.254.169.254 等云元数据地址，自动跟随会绕过入参校验形成
+				 * SSRF。改由 probeHttp 手动逐跳；旧 libcurl 仍保留协议限制兜底。 */
+				if (defined('CURLOPT_PROTOCOLS')
+					&& defined('CURLPROTO_HTTP')
+					&& defined('CURLPROTO_HTTPS')) {
+					curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+					if (defined('CURLOPT_REDIR_PROTOCOLS')) {
+						curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+					}
+				}
+				curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
+				curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
+				/* 探测结论决定「线上站点是否健康」，必须校验证书与主机名：
+				 * 关闭校验时，任何能插入流量的位置（DNS 污染、代理劫持、
+				 * 错误的回源）都能用自签证书冒充目标并返回 200，把宕机
+				 * 报成健康。目标证书本身有问题时按探测失败处理，由管理员
+				 * 修复证书，不提供降级开关。 */
+				curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+				curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
+				curl_setopt($ch, CURLOPT_USERAGENT, 'NextPanel-HealthProbe/1.0');
+				$exec_ok = curl_exec($ch);
+
+				if ($exec_ok === false) {
+					$body = false;
+					$err = curl_error($ch);
 				}
 
-				return $len;
-			});
-			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
-			/* 跟随 30x 时只允许 HTTP/HTTPS，防止被探测站把探针重定向到
-			 * file:// / gopher:// 等协议读取容器本地文件（与 notify 同口径）。
-			 * 旧 libcurl 缺 REDIR_PROTOCOLS 时关闭自动跟随，避免跳转绕过限制。 */
-			if (defined('CURLOPT_PROTOCOLS')
-				&& defined('CURLPROTO_HTTP')
-				&& defined('CURLPROTO_HTTPS')) {
-				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-				if (defined('CURLOPT_REDIR_PROTOCOLS')) {
-					curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
+				$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
+				/* 不显式调用 curl_close()：PHP 8.5 已弃用；句柄随作用域自动释放。 */
+			}
+			else {
+				$ctx = stream_context_create(array(
+					'http' => array(
+						'method' => 'GET',
+						'timeout' => $timeout,
+						/* 流封装无协议白名单且被探测站不可控：不跟随 30x，避免被探测
+						 * 端点把探针引向内网/回环地址（SSRF 跳转绕过）；目标 URL 已在
+						 * 上方边界强校验为 http(s)。保留 max_redirects 字面约束。 */
+						'follow_location' => 0,
+						'max_redirects' => 3,
+						'user_agent' => 'NextPanel-HealthProbe/1.0',
+						'ignore_errors' => true,
+					),
+					'ssl' => array(
+						// 与 curl 分支保持同一策略：不校验证书就等于允许冒充。
+						'verify_peer' => true,
+						'verify_peer_name' => true,
+					),
+				));
+				$fp = @fopen($url, 'rb', false, $ctx);
+
+				if ($fp === false) {
+					$body = false;
+					$err = 'request failed';
 				}
 				else {
-					curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-				}
-			}
-			else {
-				curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
-			}
-			curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, $timeout);
-			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
-			/* 探测结论决定「线上站点是否健康」，必须校验证书与主机名：
-			 * 关闭校验时，任何能插入流量的位置（DNS 污染、代理劫持、
-			 * 错误的回源）都能用自签证书冒充目标并返回 200，把宕机
-			 * 报成健康。目标证书本身有问题时按探测失败处理，由管理员
-			 * 修复证书，不提供降级开关。 */
-			curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
-			curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
-			curl_setopt($ch, CURLOPT_USERAGENT, 'NextPanel-HealthProbe/1.0');
-			$exec_ok = curl_exec($ch);
+					$meta = stream_get_meta_data($fp);
+					// 与 curl 分支同口径：响应体最多读取 1MiB，防止超大响应打爆内存。
+					$body = stream_get_contents($fp, 1048576);
+					fclose($fp);
 
-			if ($exec_ok === false) {
-				$body = false;
-				$err = curl_error($ch);
-			}
-
-			$code = intval(curl_getinfo($ch, CURLINFO_HTTP_CODE));
-			/* 不显式调用 curl_close()：PHP 8.5 已弃用；句柄随作用域自动释放。 */
-		}
-		else {
-			$ctx = stream_context_create(array(
-				'http' => array(
-					'method' => 'GET',
-					'timeout' => $timeout,
-					/* 流封装无协议白名单且被探测站不可控：不跟随 30x，避免被探测
-					 * 端点把探针引向内网/回环地址（SSRF 跳转绕过）；目标 URL 已在
-					 * 上方边界强校验为 http(s)。保留 max_redirects 字面约束。 */
-					'follow_location' => 0,
-					'max_redirects' => 3,
-					'user_agent' => 'NextPanel-HealthProbe/1.0',
-					'ignore_errors' => true,
-				),
-				'ssl' => array(
-					// 与 curl 分支保持同一策略：不校验证书就等于允许冒充。
-					'verify_peer' => true,
-					'verify_peer_name' => true,
-				),
-			));
-			$fp = @fopen($url, 'rb', false, $ctx);
-
-			if ($fp === false) {
-				$body = false;
-				$err = 'request failed';
-			}
-			else {
-				$meta = stream_get_meta_data($fp);
-				// 与 curl 分支同口径：响应体最多读取 1MiB，防止超大响应打爆内存。
-				$body = stream_get_contents($fp, 1048576);
-				fclose($fp);
-
-				// 响应头从 stream 元数据读取：PHP 8.5 已弃用预定义局部变量
-				// $http_response_header，继续使用每次加载本文件都会产生 Deprecated。
-				if (isset($meta['wrapper_data']) && is_array($meta['wrapper_data'])) {
-					foreach ($meta['wrapper_data'] as $h) {
-						if (is_string($h) && preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) {
-							$code = intval($m[1]);
+					// 响应头从 stream 元数据读取：PHP 8.5 已弃用预定义局部变量
+					// $http_response_header，继续使用每次加载本文件都会产生 Deprecated。
+					if (isset($meta['wrapper_data']) && is_array($meta['wrapper_data'])) {
+						foreach ($meta['wrapper_data'] as $h) {
+							if (is_string($h) && preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) {
+								$code = intval($m[1]);
+							}
+							if (is_string($h) && stripos($h, 'location:') === 0) {
+								$location = trim(substr($h, 9));
+							}
 						}
 					}
 				}
 			}
+
+			if ($err !== '' || $location === ''
+				|| !in_array($code, array(301, 302, 303, 307, 308), true)) {
+				break;
+			}
+
+			if ($hop >= $max_hops) {
+				$err = 'too many redirects';
+				break;
+			}
+
+			$next = $this->resolveRedirect($url, $location);
+
+			if ($next === false) {
+				$err = 'invalid redirect target';
+				break;
+			}
+
+			$next_host = strtolower((string) parse_url($next, PHP_URL_HOST));
+			$cur_host = strtolower((string) parse_url($url, PHP_URL_HOST));
+			$next_scheme = strtolower((string) parse_url($next, PHP_URL_SCHEME));
+
+			/* 跨主机/跨端口跳转会让被探测站把探针引到任意内网服务
+			 * （如 127.0.0.1 管理端口），只允许同源跳转。 */
+			if ($next_host === '' || $next_host !== $cur_host
+				|| (string) parse_url($next, PHP_URL_PORT) !== (string) parse_url($url, PHP_URL_PORT)
+				|| !in_array($next_scheme, array('http', 'https'), true)) {
+				$err = 'redirect to another host not allowed';
+				break;
+			}
+
+			$meta_host = trim($next_host, '[]');
+
+			if ($meta_host === '169.254.169.254' || strtolower($meta_host) === 'fd00:ec2::254') {
+				$err = 'redirect to metadata address not allowed';
+				break;
+			}
+
+			if (strlen($next) > 512 || preg_match('/[\x00-\x20\x7F]/', $next)) {
+				$err = 'invalid redirect target';
+				break;
+			}
+
+			$url = $next;
 		}
 
 		$ms = intval((microtime(true) - $start) * 1000);

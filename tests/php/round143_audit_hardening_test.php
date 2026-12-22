@@ -73,24 +73,29 @@ r143_check('notify checkUrl 使用 RFC1123 域名标签校验',
 	&& strpos($notifyCheck, 'strlen($host) > 253') !== false);
 
 $notifyHttp = r143_extract($notify, 'private function httpRequest(');
+$notifyOnce = r143_extract($notify, 'private function httpOnce(');
 r143_check('notify httpRequest 主协议/跳转协议收紧为 HTTP|HTTPS',
-	strpos($notifyHttp, 'CURLOPT_PROTOCOLS') !== false
-	&& strpos($notifyHttp, 'CURLOPT_REDIR_PROTOCOLS') !== false
-	&& strpos($notifyHttp, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
+	strpos($notifyOnce, 'CURLOPT_PROTOCOLS') !== false
+	&& strpos($notifyOnce, 'CURLOPT_REDIR_PROTOCOLS') !== false
+	&& strpos($notifyOnce, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false
+	&& strpos($notifyOnce, 'CURLOPT_FOLLOWLOCATION, false') !== false);
 r143_check('notify httpRequest 旧 libcurl 缺 REDIR_PROTOCOLS 时关闭跟随',
-	strpos($notifyHttp, "defined('CURLOPT_REDIR_PROTOCOLS')") !== false
-	&& preg_match('/else\s*\{\s*curl_setopt\(\$ch, CURLOPT_FOLLOWLOCATION, false\);/', $notifyHttp) === 1);
+	strpos($notifyOnce, "defined('CURLOPT_REDIR_PROTOCOLS')") !== false
+	&& strpos($notifyOnce, 'curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false)') !== false
+	&& strpos($notifyOnce, 'CURLOPT_REDIR_PROTOCOLS') !== false);
 r143_check('notify httpRequest 不直接调用已弃用的 curl_close',
 	strpos($notify, 'curl_close($ch)') === false);
 
 $probeHttp = r143_extract($hp, 'private function probeHttp(');
+$probeHttpOne = r143_extract($hp, 'private function probeHttpOne(');
 r143_check('healthprobe probeHttp 执行边界校验主机标签与 IPv6 字面量',
 	strpos($probeHttp, 'FILTER_VALIDATE_IP, FILTER_FLAG_IPV6') !== false
 	&& strpos($probeHttp, '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?') !== false);
 r143_check('healthprobe probeHttp 主协议/跳转协议收紧为 HTTP|HTTPS',
 	strpos($probeHttp, 'CURLOPT_PROTOCOLS') !== false
 	&& strpos($probeHttp, 'CURLOPT_REDIR_PROTOCOLS') !== false
-	&& strpos($probeHttp, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false);
+	&& strpos($probeHttp, 'CURLPROTO_HTTP | CURLPROTO_HTTPS') !== false
+	&& strpos($probeHttp, 'CURLOPT_FOLLOWLOCATION, false') !== false);
 r143_check('healthprobe probeHttp 保留证书/主机名校验',
 	strpos($probeHttp, 'CURLOPT_SSL_VERIFYPEER, true') !== false
 	&& strpos($probeHttp, 'CURLOPT_SSL_VERIFYHOST, 2') !== false);

@@ -137,6 +137,11 @@ document.addEventListener('DOMContentLoaded', function () {
             </td>
           </tr>
           {{/foreach}}
+          {{if $truncated}}
+          <tr>
+            <td colspan="6" class="ep-text-warn">目录条目过多，仅显示前 1000 条，请用删除/压缩功能分批操作，或进入子目录查看剩余文件。</td>
+          </tr>
+          {{/if}}
         </tbody>
       </table></div>
   </div>

@@ -283,7 +283,41 @@ class BackupremoteControl extends Control
 			}
 		}
 
-		$ret = apicall('remotestorage', 'testRemote', array($params));
+		/* 连接测试会真实发起网络请求：入口先做目标约束，云元数据地址
+		 * （169.254.169.254 / fd00:ec2::254）与非 HTTP(S) 协议在此直接拒绝，
+		 * 不依赖 API 内部校验，避免测试接口成为探测云主机凭据的通道。 */
+		$guard_err = '';
+		$probe_host = trim(strval(isset($params['host']) ? $params['host'] : ''), '[]');
+		$probe_url = (string) (isset($params['url']) ? $params['url'] : '');
+		$probe_endpoint = (string) (isset($params['endpoint']) ? $params['endpoint'] : '');
+		$probe_ok = true;
+
+		if (function_exists('ep_is_admin_http_url')) {
+			if ($type === 'webdav') {
+				$probe_host = trim((string) parse_url($probe_url, PHP_URL_HOST), '[]');
+				$probe_ok = $probe_host !== '' && ep_is_admin_http_url('http://' . $probe_host . '/')
+					&& ($probe_url === '' || ep_is_admin_http_url($probe_url));
+			}
+			else if ($type === 's3') {
+				$probe_ok = $probe_endpoint === '' || ep_is_admin_http_url($probe_endpoint);
+			}
+			else if ($type === 'ftp' || $type === 'sftp') {
+				$probe_ok = $probe_host === '' || ep_is_admin_http_url('http://' . $probe_host . '/');
+			}
+
+			if (!$probe_ok) {
+				$guard_err = $type === 'webdav' ? 'WebDAV 地址不被允许（含用户信息、非法主机或云元数据地址）'
+					: ($type === 's3' ? 'S3 Endpoint 不被允许（含用户信息、非法主机或云元数据地址）'
+					: ($type === 'ftp' ? 'FTP' : 'SFTP') . ' 主机地址不被允许（云元数据地址或非法主机）');
+			}
+		}
+
+		if ($guard_err !== '') {
+			$ret = array('result' => false, 'code' => 'E_PARAM', 'msg' => $guard_err);
+		}
+		else {
+			$ret = apicall('remotestorage', 'testRemote', array($params));
+		}
 
 		if (!is_array($ret)) {
 			$ret = array('result' => false, 'code' => 'E_INTERNAL', 'msg' => '远程测试未能执行');
@@ -346,6 +380,11 @@ class BackupremoteControl extends Control
 				return 'FTP 主机地址和账号不能为空（请在「备份恢复」页填写 FTP 配置）';
 			}
 
+			if (function_exists('ep_is_admin_http_url')
+				&& !ep_is_admin_http_url('http://' . trim(strval($host), '[]') . '/')) {
+				return 'FTP 主机地址不被允许（云元数据地址或非法主机）';
+			}
+
 			return '';
 		}
 
@@ -358,8 +397,13 @@ class BackupremoteControl extends Control
 				return 'SFTP 需要填写密码或私钥路径';
 			}
 
-			if ($sftp_key !== '' && !is_file($sftp_key)) {
-				return 'SFTP 私钥文件不存在，请填写面板容器内的绝对路径';
+			if (function_exists('ep_is_admin_http_url')
+				&& !ep_is_admin_http_url('http://' . trim(strval($sftp_host), '[]') . '/')) {
+				return 'SFTP 主机地址不被允许（云元数据地址或非法主机）';
+			}
+
+			if ($sftp_key !== '' && !$this->validSftpKeyPath($sftp_key)) {
+				return 'SFTP 私钥文件不存在或路径不被允许（仅允许面板私钥目录内的常规文件）';
 			}
 
 			return '';
@@ -374,6 +418,12 @@ class BackupremoteControl extends Control
 				return 'WebDAV 地址需以 http:// 或 https:// 开头';
 			}
 
+			/* 拒绝 userinfo、非法端口与云元数据地址：WebDAV 测试会带着
+			 * 管理员填写的账号口令发请求，元数据地址是云主机凭据端点。 */
+			if (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url($webdav_url)) {
+				return 'WebDAV 地址不被允许（含用户信息、非法主机或云元数据地址）';
+			}
+
 			return '';
 		}
 
@@ -386,10 +436,71 @@ class BackupremoteControl extends Control
 				return 'S3 Endpoint 需以 http:// 或 https:// 开头';
 			}
 
+			if (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url($s3_endpoint)) {
+				return 'S3 Endpoint 不被允许（含用户信息、非法主机或云元数据地址）';
+			}
+
+			if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/', strval($s3_bucket))) {
+				return 'S3 Bucket 名称格式不正确';
+			}
+
 			return '';
 		}
 
 		return '未知的远程存储类型';
+	}
+
+	/**
+	 * SFTP 私钥路径校验：必须是常规文件（非软链接）、位于面板私有目录。
+	 *
+	 * 原实现只判 is_file()：任何绝对路径都会被 libssh2 读取，若被诱导填
+	 * /etc/shadow 之类路径，SSH 握手阶段可能把文件内容特征回显到错误信息。
+	 * 这里限定在 /root/.ssh、面板数据目录、/etc/nextpanel 下，并要求无
+	 * `..`、无软链接，且扩展名/文件名符合密钥命名习惯（拒绝任意文件）。
+	 *
+	 * @param string $path
+	 * @return bool
+	 */
+	private function validSftpKeyPath($path)
+	{
+		if (!is_string($path) || $path === '' || strpos($path, "\0") !== false) {
+			return false;
+		}
+
+		if (strpos($path, '..') !== false || @is_link($path)) {
+			return false;
+		}
+
+		if (!is_file($path) || !is_readable($path)) {
+			return false;
+		}
+
+		$real = @realpath($path);
+
+		if ($real === false) {
+			return false;
+		}
+
+		$allowed = array('/root/.ssh', '/etc/nextpanel', '/vhs', '/var/lib/nextpanel', '/workspace');
+
+		$in_allowed = false;
+
+		foreach ($allowed as $dir) {
+			if ($real === $dir || strpos($real, rtrim($dir, '/') . '/') === 0) {
+				$in_allowed = true;
+				break;
+			}
+		}
+
+		if (!$in_allowed) {
+			return false;
+		}
+
+		/* 仅允许常见私钥文件名/扩展名，避免把任意系统文件当过 SSH 私钥
+		 * 交给 libssh2 解析。 */
+		$base = basename($real);
+
+		return (bool) preg_match('/^(id_[a-z0-9]+[A-Za-z0-9._-]*|[A-Za-z0-9._-]+\.(pem|key|ppk|priv))$/', $base);
 	}
 
 	/**

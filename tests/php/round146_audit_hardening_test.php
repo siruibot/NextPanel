@@ -71,10 +71,17 @@ r146_check('remotestorage SFTP/WebDAV/S3 三处均对 0/非法超时兜底为 30
 
 $webdav_pos = strpos($remote, 'private function request($method, $url, $timeout, $upload = null');
 $webdav_chunk = $webdav_pos === false ? '' : substr($remote, $webdav_pos, 2200);
+/* 第 148 轮起 WebDAV 的 curl 设置拆入单跳执行器 requestOnce()，
+ * UNRESTRICTED_AUTH / REDIR_PROTOCOLS 落在 requestOnce 内，request() 负责逐跳校验；
+ * 这里同时断言两个方法体。 */
+$webdav_once_pos = strpos($remote, 'private function requestOnce(');
+$webdav_once_chunk = $webdav_once_pos === false ? '' : substr($remote, $webdav_once_pos, 2200);
 r146_check('WebDAV 请求显式禁止跨主机重定向携带认证（UNRESTRICTED_AUTH=false）',
 	$webdav_pos !== false
-	&& strpos($webdav_chunk, 'curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);') !== false
-	&& strpos($webdav_chunk, 'curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS') !== false);
+	&& $webdav_once_pos !== false
+	&& strpos($webdav_chunk, '$max_redirs = 3;') !== false
+	&& strpos($webdav_once_chunk, 'curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);') !== false
+	&& strpos($webdav_once_chunk, 'curl_setopt($ch, CURLOPT_REDIR_PROTOCOLS') !== false);
 
 r146_check('notify httpRequest 总超时收敛到 10s 下限 / 60s 上限',
 	strpos($notify, "\$timeout = 10;") !== false
@@ -82,10 +89,14 @@ r146_check('notify httpRequest 总超时收敛到 10s 下限 / 60s 上限',
 	&& strpos($notify, 'if (!is_numeric($timeout) || $timeout <= 0) {') !== false);
 
 $notify_curl_pos = strpos($notify, "\$timeout = 60;");
-$notify_curl_chunk = $notify_curl_pos === false ? '' : substr($notify, $notify_curl_pos, 1800);
+/* 第 148 轮起 curl_setopt 全部落在单跳执行器 httpOnce()，其位于 httpRequest()
+ * 之前；单独抽取 httpOnce 方法体断言 UNRESTRICTED_AUTH=false。 */
+$notify_once_pos = strpos($notify, 'private function httpOnce(');
+$notify_once_chunk = $notify_once_pos === false ? '' : substr($notify, $notify_once_pos, 3600);
 r146_check('notify curl 分支禁止跨主机重定向携带认证头',
 	$notify_curl_pos !== false
-	&& strpos($notify_curl_chunk, 'curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);') !== false);
+	&& $notify_once_pos !== false
+	&& strpos($notify_once_chunk, 'curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);') !== false);
 
 /* 退路分支（allow_url_fopen）不得跟随 30x，且保留 max_redirects 字面约束 */
 r146_check('notify 与 healthprobe 流封装退路分支均关闭 follow_location 且保留 max_redirects',
