@@ -1578,6 +1578,19 @@ class NotifyApi extends API
 			}
 		}
 
+		/* 拒绝云元数据地址：webhook 打内网是合法用法（host.docker.internal），
+		 * 但 169.254.169.254 / fd00:ec2::254 是云主机凭据端点，绝不能被通知
+		 * 通道拿去做 SSRF 探测。字面量与解析结果都要检查。 */
+		$check_host = trim($host, '[]');
+
+		if ($check_host === '169.254.169.254' || strtolower($check_host) === 'fd00:ec2::254') {
+			return array('ok' => false, 'msg' => '不允许使用元数据地址');
+		}
+
+		if (function_exists('ep_admin_http_target') && !ep_is_admin_http_url($url)) {
+			return array('ok' => false, 'msg' => 'URL 不被允许（含用户信息、非法主机或云元数据地址）');
+		}
+
 		return array('ok' => true, 'msg' => '', 'url' => $url);
 	}
 

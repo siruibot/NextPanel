@@ -14672,6 +14672,63 @@ grep -Fq 'php tests/php/round146_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 146 轮测试已注册到 Makefile" \
   || bad "第 146 轮测试未注册"
 
+# ═══════════════════════════════════════════════════════════════════
+# 第 147 轮：管理员目标 URL 校验、whmshell 白名单、restore 穿越、
+#            远端存储 SFTP 协议/上限/事务、DNS API、ACME 脱敏、备份软链
+# ═══════════════════════════════════════════════════════════════════
+R147_WEB="$ROOT/data/kangle/nodewww/webftp"
+R147_SHELL="$R147_WEB/framework/api/shell.api.php"
+R147_RESTORE="$R147_WEB/framework/api/restore.api.php"
+R147_REMOTE="$R147_WEB/framework/api/remotestorage.api.php"
+R147_DNS="$R147_WEB/framework/api/dnsapi.api.php"
+R147_THROTTLE="$R147_WEB/framework/api/acmethrottle.api.php"
+
+grep -Fq 'function ep_admin_http_target(' "$R147_WEB/framework/lib/urlguard.php" \
+  && grep -Fq 'function ep_is_admin_http_url(' "$R147_WEB/framework/lib/urlguard.php" \
+  && grep -Fq "'169.254.169.254'" "$R147_WEB/framework/lib/urlguard.php" \
+  && grep -Fq "'fd00:ec2::254'" "$R147_WEB/framework/lib/urlguard.php" \
+  && ok "urlguard 新增管理员目标校验（允许内网、拒绝云元数据/userinfo）" \
+  || bad "urlguard 管理员目标校验缺失"
+
+grep -Fq "preg_match('/^[a-z0-9_]{1,32}$/', \$call)" "$R147_SHELL" \
+  && grep -Fq "strpos(\$vh, '..') !== false" "$R147_SHELL" \
+  && grep -Fq "preg_match('/^[a-z0-9_]{1,32}$/', \$k)" "$R147_SHELL" \
+  && ok "whmshell 命令注入汇聚点补白名单（call/vh/attr）" \
+  || bad "whmshell 白名单缺失（可成 root 命令注入）"
+grep -Fq '" (signed)\r\n"' "$R147_SHELL" \
+  && ! grep -Fq 'echo $url . "\r\n";' "$R147_SHELL" \
+  && ok "sync_host_flow 日志签名 URL 已脱敏" \
+  || bad "sync_host_flow 仍打印完整签名 URL"
+
+grep -Fq 'restore dir is invalid' "$R147_RESTORE" \
+  && grep -Fq "if (@is_link(\$dir . 'ep_backup.lock')) {" "$R147_RESTORE" \
+  && grep -Fq "method_exists(\$result, 'getCode')" "$R147_RESTORE" \
+  && ok "restore 入口目录穿越/锁软链/getCode 方法存在性加固" \
+  || bad "restore 路径校验或锁加固缺失"
+
+! grep -Fq 'CURLPROTO_ALL' "$R147_REMOTE" \
+  && grep -Fq '当前 curl 不支持 SFTP 协议' "$R147_REMOTE" \
+  && grep -Fq '16777216' "$R147_REMOTE" \
+  && grep -Fq 'SFTP 响应超过 16MiB 上限' "$R147_REMOTE" \
+  && grep -Fq '$own_tx = !$pdo->inTransaction();' "$R147_REMOTE" \
+  && ok "远端存储 SFTP 协议白名单/16MiB 上限/保存事务" \
+  || bad "远端存储 SFTP 协议/上限/事务加固缺失"
+
+grep -Fq 'PDNS_Url 不被允许' "$R147_DNS" \
+  && grep -Fq '目标地址不被允许' "$R147_DNS" \
+  && grep -Fq 'private function ali_nonce()' "$R147_DNS" \
+  && ok "DNS API 端点校验/TXT 转义/阿里云随机数" \
+  || bad "DNS API 加固缺失"
+
+grep -Fq 'private function maskErrorText($text)' "$R147_THROTTLE" \
+  && grep -Fq "缺少域名，拒绝清空全部节流记录" "$R147_THROTTLE" \
+  && ok "ACME 节流错误脱敏与空域清空保护" \
+  || bad "ACME 节流脱敏/清空保护缺失"
+
+grep -Fq 'php tests/php/round147_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 147 轮测试已注册到 Makefile" \
+  || bad "第 147 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

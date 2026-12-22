@@ -226,6 +226,128 @@ function ep_ipv4_bin_is_public($bin)
  * @param array|null $resolved_ips
  * @return array|false url/host/port/ip/resolve；非法目标返回 false
  */
+/**
+ * 管理员配置类目标（自建 S3/MinIO、内网 WebDAV、集群节点等）的 URL 校验。
+ *
+ * 与 ep_http_target($url, true) 的区别：允许私网/回环地址（内网自建服务是
+ * 真实部署场景），但拒绝云元数据地址 169.254.169.254 / fd00:ec2::254（云
+ * 主机凭据端点，不能作为备份/同步目标）、userinfo 与非 HTTP(S) 协议，并保留
+ * DNS 全量解析（A + AAAA 都要合法 IP）。返回与 ep_http_target 相同结构，
+ * 供调用方把 --resolve 钉在第一跳上。
+ *
+ * @param mixed      $url
+ * @param array|null $resolved_ips
+ * @param bool       $allow_public_only 预留；true 时等同 ep_http_target
+ * @return array|false
+ */
+function ep_admin_http_target($url, $resolved_ips = null)
+{
+	if (!is_string($url) || $url === '') {
+		return false;
+	}
+
+	$parts = @parse_url($url);
+
+	if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+		return false;
+	}
+
+	$scheme = strtolower($parts['scheme']);
+
+	if ($scheme !== 'http' && $scheme !== 'https') {
+		return false;
+	}
+
+	if (isset($parts['user']) || isset($parts['pass'])) {
+		return false;
+	}
+
+	$host = $parts['host'];
+
+	if (strlen($host) > 2 && $host[0] === '[' && substr($host, -1) === ']') {
+		$host = substr($host, 1, -1);
+	}
+
+	if ($host === '' || strpos($host, "'") !== false || preg_match('/[\s\x00-\x1f\x7f]/', $host)) {
+		return false;
+	}
+
+	$port = isset($parts['port']) ? intval($parts['port']) : ($scheme === 'https' ? 443 : 80);
+
+	if ($port < 1 || $port > 65535) {
+		return false;
+	}
+
+	if ($resolved_ips === null) {
+		$ips = array();
+
+		if (filter_var($host, FILTER_VALIDATE_IP)) {
+			$ips[] = $host;
+		}
+		else {
+			$resolved = @gethostbynamel($host);
+
+			if (is_array($resolved)) {
+				$ips = $resolved;
+			}
+
+			if (function_exists('dns_get_record')) {
+				$aaaa = @dns_get_record($host, DNS_AAAA);
+
+				if (is_array($aaaa)) {
+					foreach ($aaaa as $record) {
+						if (is_array($record) && isset($record['ipv6']) && $record['ipv6'] !== '') {
+							$ips[] = $record['ipv6'];
+						}
+					}
+				}
+			}
+		}
+	}
+	else {
+		$ips = $resolved_ips;
+	}
+
+	$ips = array_values(array_unique($ips));
+
+	if (count($ips) === 0) {
+		return false;
+	}
+
+	foreach ($ips as $ip) {
+		if (!is_string($ip) || !filter_var($ip, FILTER_VALIDATE_IP)) {
+			return false;
+		}
+
+		/* 云元数据地址永远拒绝（即使允许内网）。 */
+		if ($ip === '169.254.169.254' || strtolower($ip) === 'fd00:ec2::254') {
+			return false;
+		}
+	}
+
+	$ip = $ips[0];
+	$resolve_ip = filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) ? '[' . $ip . ']' : $ip;
+
+	return array(
+		'url' => $url,
+		'host' => $host,
+		'port' => $port,
+		'ip' => $ip,
+		'resolve' => $host . ':' . $port . ':' . $resolve_ip,
+	);
+}
+
+/**
+ * 管理员配置类 URL 是否可请求（允许内网，拒绝元数据/userinfo/非 HTTP(S)）。
+ *
+ * @param mixed $url
+ * @return bool
+ */
+function ep_is_admin_http_url($url)
+{
+	return ep_admin_http_target($url) !== false;
+}
+
 function ep_http_target($url, $public_only = true, $resolved_ips = null)
 {
 	if (!is_string($url) || $url === '') {

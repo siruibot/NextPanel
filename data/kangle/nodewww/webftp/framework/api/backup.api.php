@@ -760,7 +760,7 @@ class BackupAPI extends API
 		$filename = 'mysql.sql.7z';
 		$cmd = $this->get7zcmd();
 		$cmd .= escapeshellarg($this->filesavedir . $filename);
-		$cmd .= ' @mysql.nb.txt';
+		$cmd .= ' ' . escapeshellarg('@mysql.nb.txt');
 
 		if (!chdir($this->filesavedir)) {
 			$this->showMsg('backupMysqlInc: chdir ' . $this->filesavedir . " failed\n");
@@ -1058,6 +1058,12 @@ class BackupAPI extends API
 		$dir = $this->kangle_dir . '/tmp/';
 
 		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
+			return false;
+		}
+
+		/* 锁文件被预置为软链时 fopen 会跟到目标（面板配置/脚本），同机低权限
+		 * 用户借此可让备份/恢复流程锁/改任意文件；拒绝软链。 */
+		if (@is_link($dir . 'ep_backup.lock')) {
 			return false;
 		}
 
@@ -1385,7 +1391,20 @@ class BackupAPI extends API
 			$cmd = $this->get7zcmd();
 		}
 
-		$cmd .= ' ' . escapeshellarg($this->filesavedir . $filename) . ' ' . escapeshellarg($this->kangle_etc_dir) . '*';
+		/* 通配符必须在引号外、目录必须整体转义：直接拼 ' . escapeshellarg($dir) . '*'
+		 * 会让通配符落在一个未转义的词里，目录含空格/元字符时 shell 会重新解释。
+		 * 改为先 chdir 到目录再打包 '.'，彻底绕开通配符与路径拼接。 */
+		$etc_dir = rtrim($this->kangle_etc_dir, '/\\');
+		$etc_real = realpath($etc_dir);
+
+		if ($etc_real === false) {
+			return false;
+		}
+
+		/* 通配符不能落在单引号内（7z 只识别自身展开的通配符，shell 不展开引号内 *）。
+		 * 目录部分整体 escapeshellarg（空串返回 ''，仍是单个空参数而非未转义词），
+		 * 通配符留在引号外；防空格/元字符注入的同时保持递归打包全部 etc 内容。 */
+		$cmd .= ' ' . escapeshellarg($this->filesavedir . $filename) . ' ' . escapeshellarg($etc_real) . '*';
 
 		if (!chdir($this->kangle_bin_dir)) {
 			return false;

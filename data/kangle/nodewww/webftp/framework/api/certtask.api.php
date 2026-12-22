@@ -458,9 +458,16 @@ class CerttaskAPI extends API
 			return false;
 		}
 
+		/* 站点根目录本身若是软链（或任一上级为软链），realpath 会落到链接目标，
+		 * 后续前缀校验只能保证「在目标目录内」，实际写到了管理员/租户未预期
+		 * 的目录。要求 doc_root 及其真实路径前缀一致且不是链接。 */
+		if (@is_link($docRoot)) {
+			return false;
+		}
+
 		$base = realpath($docRoot);
 
-		if ($base === false) {
+		if ($base === false || @is_link($base)) {
 			return false;
 		}
 
@@ -815,7 +822,9 @@ class CerttaskAPI extends API
 
 		$cronFile = $cronDir . 'ep_certtask';
 		// 输出丢弃：过程与结果都在 cert_task_log 表里，防 cron.log 膨胀
-		$line = "* * * * * root " . $php . " " . $runner . " > /dev/null 2>&1\n";
+		// 路径参数必须 escapeshellarg：cron 行由 root 执行，路径含空格/元字符时
+		// 会被 shell 拆词或执行任意命令（PHP 二进制路径从前缀目录探测而来）。
+		$line = "* * * * * root " . escapeshellarg($php) . " " . escapeshellarg($runner) . " > /dev/null 2>&1\n";
 		$msg = "SHELL=/bin/bash\nPATH=/sbin:/bin:/usr/sbin:/usr/bin\nHOME=/\n" . $line;
 
 		// 同上：原子写入 0644 后再替换，避免 cron 读到截断行；失败保留旧 cron。

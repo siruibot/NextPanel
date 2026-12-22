@@ -350,22 +350,43 @@ class RemotestorageAPI extends API
 				return false;
 			}
 
+			/* 清旧 active 与插入新记录必须同事务：原实现两条自动提交语句，
+			 * 并发保存或中途失败会出现全部 active=0（备份找不到远端）
+			 * 或新旧两条同时 active（备份写错目标）。 */
+			$own_tx = !$pdo->inTransaction();
+
+			if ($own_tx) {
+				$pdo->beginTransaction();
+			}
+
 			if ($pdo->exec('UPDATE remote_storage SET active=0') === false) {
+				if ($own_tx && $pdo->inTransaction()) {
+					$pdo->rollBack();
+				}
 				return false;
 			}
 			$stmt = $pdo->prepare('INSERT INTO remote_storage (type, config, active, update_time) VALUES (:type, :config, 1, :ts)');
 
 			if (!$stmt) {
+				if ($own_tx && $pdo->inTransaction()) {
+					$pdo->rollBack();
+				}
 				return false;
 			}
 
 			// execute 返回 false 时不能固定回报 true，否则调用方会把未落库的
 			// 配置留痕当成已保存。
-			return $stmt->execute(array(
+			$ok = $stmt->execute(array(
 				':type' => strval($type),
 				':config' => json_encode($config, JSON_UNESCAPED_UNICODE),
 				':ts' => time(),
 			)) !== false;
+
+			if ($own_tx) {
+				$ok ? $pdo->commit() : $pdo->rollBack();
+			}
+
+			return $ok;
 		}
 		catch (Throwable $e) {
 			// 表未建 / sqlite 锁等场景不影响主流程
@@ -633,6 +654,10 @@ class FtpStorage extends RemoteStorage
 			return 'FTP 主机地址或账号未填写';
 		}
 
+		if (!preg_match('/^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$/', $this->host)) {
+			return 'FTP 主机地址含非法字符';
+		}
+
 		return '';
 	}
 
@@ -867,18 +892,48 @@ class SftpStorage extends RemoteStorage
 		}
 
 		if ($this->key !== '' && !is_file($this->key)) {
-			return 'SFTP 私钥文件不存在，请填写面板容器内的绝对路径：' . $this->key;
+			/* 不回显绝对路径：原错误串把请求传入的任意路径拼进响应，
+			 * 可被拿来做本机文件存在性探测。 */
+			return 'SFTP 私钥文件不存在，请确认路径指向面板容器内的私钥文件';
+		}
+
+		if ($this->key !== '' && (strpos($this->key, '..') !== false || @is_link($this->key))) {
+			return 'SFTP 私钥路径不合法（不允许软链接或上级目录引用）';
+		}
+
+		if (!preg_match('/^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])$/', $this->host)) {
+			return 'SFTP 主机地址含非法字符';
 		}
 
 		return '';
 	}
 
 	/**
-	 * 远程路径白名单：备份目录/文件名只允许安全 ASCII，禁空格与引号
+	 * 远程路径白名单：备份目录/文件名只允许安全 ASCII，禁空格与引号。
+	 * 另将 `..` 段折叠（不得越过根），避免被控远端/文件名把解析路径引到
+	 * 根目录之外（SFTP/WebDAV/FTP 服务端可能按 `..` 做父目录解析）。
 	 */
 	private function safePath($path)
 	{
-		return preg_replace('/[^A-Za-z0-9_.+:@\/-]/', '', strval($path));
+		$path = preg_replace('/[^A-Za-z0-9_.+:@\/-]/', '', strval($path));
+		$segs = array();
+
+		foreach (explode('/', $path) as $seg) {
+			if ($seg === '' || $seg === '.') {
+				continue;
+			}
+
+			if ($seg === '..') {
+				if (!empty($segs)) {
+					array_pop($segs);
+				}
+				continue;
+			}
+
+			$segs[] = $seg;
+		}
+
+		return implode('/', $segs);
 	}
 
 	/**
@@ -946,10 +1001,21 @@ class SftpStorage extends RemoteStorage
 		curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 
 		if (defined('CURLOPT_PROTOCOLS')) {
-			curl_setopt($ch, CURLOPT_PROTOCOLS, defined('CURLPROTO_SFTP') ? CURLPROTO_SFTP : CURLPROTO_ALL);
+			/* 显式只允许 sftp://：旧实现缺 CURLPROTO_SFTP 常量时回落为全协议，
+			 * 服务端可把请求引到 file:// 或 http:// 读本地。
+			 * 常量缺失时宁可直接拒绝，绝不放宽为全协议。 */
+			if (defined('CURLPROTO_SFTP')) {
+				curl_setopt($ch, CURLOPT_PROTOCOLS, CURLPROTO_SFTP);
+			}
+			else {
+				curl_close($ch);
+				return array('ok' => false, 'content' => '', 'errno' => -2, 'errmsg' => '当前 curl 不支持 SFTP 协议', 'http' => 0);
+			}
 		}
 
 		$fp = null;
+		$sftp_buf = '';
+		$sftp_overflow = false;
 
 		if ($download_to !== null) {
 			/* 实测坑：CURLOPT_FILE 之后再设 CURLOPT_RETURNTRANSFER=false 会把
@@ -972,7 +1038,19 @@ class SftpStorage extends RemoteStorage
 			curl_setopt($ch, CURLOPT_FILE, $fp);
 		}
 		else {
-			curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+			/* 非下载分支原为 RETURNTRANSFER=true 且无响应体上限：被控/恶意
+			 * SFTP 服务端返回超大目录列表可直接打爆 PHP 内存。与 WebDAV/S3
+			 * 分支一致限制 16MiB，超限即判失败。 */
+			curl_setopt($ch, CURLOPT_RETURNTRANSFER, false);
+			curl_setopt($ch, CURLOPT_WRITEFUNCTION, function ($ch, $chunk) use (&$sftp_buf, &$sftp_overflow) {
+				if (strlen($sftp_buf) + strlen($chunk) > 16777216) {
+					$sftp_overflow = true;
+					return -1;
+				}
+
+				$sftp_buf .= $chunk;
+				return strlen($chunk);
+			});
 		}
 
 		if ($method_verb === 'upload') {
@@ -997,6 +1075,16 @@ class SftpStorage extends RemoteStorage
 		}
 
 		$ok = ($content !== false) && ($errno === 0);
+
+		if ($download_to === null) {
+			if ($sftp_overflow) {
+				$ok = false;
+				$errno = -1;
+				$errmsg = 'SFTP 响应超过 16MiB 上限';
+			}
+
+			$content = $sftp_buf;
+		}
 
 		if (!$ok && $errmsg === '') {
 			$errmsg = 'SFTP 传输失败（curl errno=' . $errno . '）';
@@ -1386,6 +1474,12 @@ class WebdavStorage extends RemoteStorage
 
 		if (!preg_match('!^https?://!i', $this->base) || !parse_url($this->base, PHP_URL_HOST)) {
 			return 'WebDAV 地址格式不正确，需以 http:// 或 https:// 开头';
+		}
+
+		/* 拒绝云元数据地址与 userinfo（http://u:p@host 会把凭据拼进 URL），
+		 * 内网自建 WebDAV 仍允许（管理员配置项）。 */
+		if (function_exists('ep_admin_http_target') && !ep_is_admin_http_url($this->base)) {
+			return 'WebDAV 地址不被允许（含用户信息、非法主机或云元数据地址）';
 		}
 
 		return '';
@@ -2005,6 +2099,10 @@ class S3Storage extends RemoteStorage
 
 		if (!preg_match('!^https?://!i', $this->endpoint) || $this->host === '') {
 			return 'S3 Endpoint 格式不正确，需以 http:// 或 https:// 开头';
+		}
+
+		if (function_exists('ep_admin_http_target') && !ep_is_admin_http_url($this->endpoint)) {
+			return 'S3 Endpoint 不被允许（含用户信息、非法主机或云元数据地址）';
 		}
 
 		if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/', $this->bucket) || strpos($this->bucket, '..') !== false) {

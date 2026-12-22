@@ -229,6 +229,10 @@ class AcmethrottleApi extends API
 		 * 并让 mb_substr(null) 产生弃用告警；按字节压缩空白后截断仍安全。 */
 		$clean = preg_replace('/\s+/', ' ', strval($err));
 		$err = mb_substr(is_string($clean) ? $clean : strval($err), 0, 500);
+		/* 上游 CA/服务商错误原文可能含签名 URL（?token=/X-Amz-Signature=）、
+		 * userinfo 或私有路径：落库与界面回显前统一脱敏，只保留可用于排障的
+		 * 错误文本（凭据/密钥/长签名串替换为 ***）。 */
+		$err = $this->maskErrorText($err);
 		$ok = false;
 
 		/* 高并发：读改写必须在同一个写事务内完成。旧实现 SELECT 与 UPDATE 分属
@@ -285,6 +289,45 @@ class AcmethrottleApi extends API
 		return $ok ? true : false;
 	}
 
+	/**
+	 * 把错误文本中可能回显的凭据/签名参数替换为 ***（纯函数式，供落库前调用）。
+	 * 规则：
+	 *   - URL 查询参数名含 token/key/secret/sign/signature/password/auth/credential
+	 *     或形如长十六进制/Base64 串（>=24 位连续字母数字）的值 → 只留参数名；
+	 *   - user:pass@host 形式的 userinfo → 整体替换；
+	 *   - 过长的连续字母数字串（>=40 位）→ 截断成前缀 + ***，避免把完整凭据存进 DB。
+	 */
+	private function maskErrorText($text)
+	{
+		$s = is_scalar($text) ? strval($text) : '';
+
+		if ($s === '') {
+			return '';
+		}
+
+		// scheme://user:pass@host → scheme://***@host
+		$s = preg_replace_callback('~([a-z][a-z0-9+.\-]*://)([^/\s?#@]+)@~i', function ($m) {
+			return $m[1] . '***@';
+		}, $s);
+
+		// 敏感查询参数：?token=abc&... / &api_key=... / "secret": "..."
+		$s = preg_replace_callback('~([?&;])(token|access_token|api_key|apikey|key|secret|secret_key|password|passwd|pass|sign|signature|auth|authorization|credential|session|sesskey|skey)=([^&\s#"\']+)~i', function ($m) {
+			return $m[1] . $m[2] . '=***';
+		}, $s);
+
+		// JSON/表单样式 "token":"abc"
+		$s = preg_replace_callback('~("(?:token|api_key|apikey|secret|secret_key|password|passwd|signature|authorization|credential)"\s*:\s*")([^"]*)(")~i', function ($m) {
+			return $m[1] . '***' . $m[3];
+		}, $s);
+
+		// 裸长随机串（>=40 位字母数字，通常为 JWS/Signature/API token）
+		$s = preg_replace_callback('~(?<![A-Za-z0-9])([A-Za-z0-9_\-]{40,})(?![A-Za-z0-9])~', function ($m) {
+			return substr($m[1], 0, 6) . '***';
+		}, $s);
+
+		return is_string($s) ? $s : '';
+	}
+
 	/** 签发成功：清空该域名 guard 行 */
 	public function recordSuccess($domain)
 	{
@@ -297,7 +340,7 @@ class AcmethrottleApi extends API
 	}
 
 	/** 手动解除节流（界面/验收 teardown 用）。$domain 空 = 清空全部 */
-	public function clear($domain = '')
+	public function clear($domain = '', $all = false)
 	{
 		if (!$this->ensureTable()) {
 			return array('code' => 1, 'msg' => '数据库不可用');
@@ -305,6 +348,11 @@ class AcmethrottleApi extends API
 		$pdo = $this->pdo();
 		$domain = $this->norm($domain);
 		if ($domain === '') {
+			/* 空域名只在调用方显式传 $all=true 时清空全部（界面「全部解除」），
+			 * 避免漏参/域名解析为空时把整台机器的节流记录一次抹掉。 */
+			if (!$all) {
+				return array('code' => 1, 'msg' => '缺少域名，拒绝清空全部节流记录');
+			}
 			$pdo->exec('DELETE FROM acme_order_guard');
 			audit('acmessl', 'throttleClearAll', '-', 'success', array());
 			return array('code' => 0, 'msg' => '已清空全部节流记录');

@@ -40,10 +40,17 @@ class RestoreControl extends Control
 	public function restore()
 	{
 		$this->require_post();
-		$dir = filterParam(ep_strip_html_chars(isset($_REQUEST['dir']) ? $_REQUEST['dir'] : ''), 'path');
-		daocall('setting', 'add', array('backup_now_dir', $dir));
-		$str = 'aaaa';
-		$this->_tpl->assign('cmd', $str);
+		$dir = isset($_REQUEST['dir']) && is_scalar($_REQUEST['dir'])
+			? filterParam(ep_strip_html_chars($_REQUEST['dir']), 'path') : '';
+		// 空目录不写设置（空值会把 backup_now_dir 清零，导致后续恢复读不到目录）；
+		// 写入后回显提示，界面给出与 restoreForm 一致的反馈而不是占位字符串。
+		if ($dir !== '') {
+			daocall('setting', 'add', array('backup_now_dir', $dir));
+			$this->_tpl->assign('cmd', '即将从目录恢复：' . $dir);
+		}
+		else {
+			$this->_tpl->assign('cmd', '请先选择要恢复的备份目录');
+		}
 		return $this->display('restore/index.html');
 	}
 }

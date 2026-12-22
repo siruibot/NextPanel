@@ -7,6 +7,42 @@
 ## [Unreleased]
 
 ### Changed
+- 安全/抗投毒/抗劫持/可靠性/渲染（第 147 轮）：管理员目标 URL 校验补全、whmshell 命令注入汇聚点
+  白名单、恢复路径穿越封堵、远端存储 SFTP 协议/响应体/事务加固、DNS API 端到端校验与 TXT 转义、
+  ACME 节流凭据脱敏、备份/定时任务软链与通配符加固：
+  - `framework/lib/urlguard.php`：新增 `ep_admin_http_target()` / `ep_is_admin_http_url()` ——
+    面向管理员配置类目标（内网自建 S3/MinIO、WebDAV、PDNS、迁移节点）：允许私网/回环，强制
+    拒绝云元数据 `169.254.169.254` 与 `fd00:ec2::254`、userinfo、非 HTTP(S)、非法主机/端口，
+    保留 A+AAAA 全量解析；与公网模式 `ep_http_target()` 明确区分。
+  - `framework/api/shell.api.php`：`whmshell()` 统一校验 `$call` 模板名白名单
+    (`[a-z0-9_]{1,32}`)、`$vh` 拒绝控制字符/空白/引号/`$`/反引号/`\`/`;&|<>`/`..`（不收紧到
+    ASCII 以免误拒合法站点名）、属性键名 `[a-z0-9_]{1,32}` 与属性值元字符白名单；
+    `sync_host_flow()` 日志不再打印带 v2 签名的完整请求 URL，只输出 `scheme://host:port (signed)`。
+  - `framework/api/restore.api.php`：`restore()` 入口对 `$dir` 做
+    `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` + 拒绝 `..` 校验（原值拼进 `ftp_dir/dir` 与
+    `backup_dir.$dir` 可穿越目录）；`wgetFtpfile()` 拒绝 `$dir`/`$file` 含 `..` 与路径分隔符；
+    `acquireLock()` 锁文件预置软链拒绝；`shellResult()` 调 `getCode()` 前校验 `method_exists`。
+  - `framework/api/remotestorage.api.php`：SFTP `request()` 移除缺常量回退 `CURLPROTO_ALL`（常量
+    缺失直接报错）；非下载分支改 `CURLOPT_RETURNTRANSFER=false` + `CURLOPT_WRITEFUNCTION` 累积、
+    16MiB 上限超限判失败、错误消息不回显 `curl_error` 原文；`saveRecord()` 把 `UPDATE active=0`
+    与 `INSERT` 包进同一事务（避免并发保存全不 active 或双 active）；FTP/SFTP 主机地址字符白名单；
+    SFTP 私钥路径拒绝 `..`/软链且错误串不拼回显 `$this->key`；WebDAV/S3 端点经
+    `ep_is_admin_http_url` 驳回元数据与 userinfo；`safePath()` 折叠 `..` 段不越根。
+  - `framework/api/notify.api.php`：`checkUrl()` 拒绝云元数据地址（含 `169.254.169.254` /
+    `fd00:ec2::254`）与 `ep_is_admin_http_url` 非法 URL（仍允许 `host.docker.internal` 等内网渠道）。
+  - `framework/api/dnsapi.api.php`：`pdns_api` 的 `PDNS_Url` 与 `http()` 每一跳（含协议相对
+    `//` 重定向）都经 `ep_is_admin_http_url` 校验；`pdns_txt` TXT 内容转义反斜杠/双引号后再加引号；
+    阿里云 `SignatureNonce` 改用 `random_bytes`（UUID 形态，不可预测不重复）；`apilog` 写日志前拒绝软链。
+  - `framework/api/acmethrottle.api.php`：`recordFail()` 落库/回显前经 `maskErrorText()` 脱敏
+    （URL userinfo、`?token=/signature=/key=`、JSON 凭据字段、≥40 位随机串）；`clear()` 空域名
+    需显式 `$all=true` 才允许清空全部（防漏参误清）。
+  - `admin/control/restore.ctl.php`：`restore()` 空目录不写 `backup_now_dir`、移除 `'aaaa'` 占位、
+    给出中文提示；`api/control/cert.ctl.php` 自定义 ACME directory 经 `ep_is_admin_http_url` 驳回
+    元数据地址；`framework/api/certtask.api.php` `docFile()` 拒绝 `doc_root` 软链、`install_cron()`
+    对 php/runner 路径 `escapeshellarg`；`framework/api/backup.api.php` `@mysql.nb.txt` 列表文件
+    参数转义、etc 目录 `realpath` 后 `escapeshellarg($etc_real).'*'`、锁文件拒绝软链；
+    `framework/api/admincron.api.php` `appendLog()` 拒绝软链日志文件。
+  - 回归：新增 `tests/php/round147_audit_hardening_test.php`（39 PASS）并注册到 `Makefile`。
 - 安全/可用性/抗劫持/渲染（第 146 轮）：SSO 失败即作废会话密钥、远端存储与通知超时兜底、
   带凭据/签名的服务端请求禁止跟随 30x、售卖用户名检查 URL 编码：
   - `admin/control/sso.ctl.php` / `vhost/control/sso.ctl.php`：`login()` 验签失败同样

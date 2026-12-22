@@ -389,8 +389,9 @@ class ShellAPI extends API
 		if ($s2 !== '') {
 			$url .= '&s2=' . $s2;
 		}
-		echo 'url=';
-		echo $url . "\r\n";
+		/* 不再把带 r/s/s2 签名参数的完整 URL 打到 cron/日志 stdout：
+		 * 读到日志的人可据此重放 getflow 请求。只输出脱敏后的主机与节点。 */
+		echo 'url=' . $scheme . '://' . $host . ':' . intval(isset($node['port']) ? $node['port'] : 0) . " (signed)\r\n";
 		/* 最多读取 8MiB+1：异常/被控辅节点返回超大响应时不再整包读入内存。 */
 		$result = @file_get_contents($url, false, stream_context_create($opts), 0, 8388609);
 
@@ -622,6 +623,32 @@ class ShellAPI extends API
 	 */
 	public function whmshell($call, $vh, $attr = array())
 	{
+		/* $call 会进入 shell.whm 模板名、$vh 与 $attr 值都是 ${url:...} 文本替换，
+		 * 含单引号/空格/$() 等元字符即可逃逸引号在节点上以 root 执行命令。
+		 * 收敛到已知模板名与安全站点名，并对属性键名/字符做白名单校验。 */
+		$call = is_scalar($call) ? strval($call) : '';
+
+		if ($call === '') {
+			return false;
+		}
+
+		if (!preg_match('/^[a-z0-9_]{1,32}$/', $call)) {
+			return false;
+		}
+
+		if ($vh !== null && $vh !== '') {
+			/* 站点名来自数据库/请求，可能含 Unicode、@ 等（面板允许的合法站点名
+			 * 不止 ASCII）；只拒绝「显然会被 shell 模板当作语法」的字符：控制
+			 * 字符、空白、引号、$、反引号、反斜杠、; & | < > 与 .. 路径穿越，
+			 * 不收紧到 ASCII 白名单，避免误拒合法站点。 */
+			$vh = is_scalar($vh) ? strval($vh) : '';
+
+			if ($vh === '' || strlen($vh) > 255 || strpos($vh, '..') !== false
+				|| preg_match('/[\x00-\x20\x7f\'"`$\\\\;&|<>]/', $vh)) {
+				return false;
+			}
+		}
+
 		$whm = apicall('nodes', 'makeWhm', array('localhost'));
 
 		if (!$whm) {
@@ -636,6 +663,21 @@ class ShellAPI extends API
 
 		if (is_array($attr)) {
 			foreach ($attr as $k => $v) {
+				/* 键名只允许 [a-z0-9_]；值允许路径/密码等可打印 ASCII，
+				 * 但拒绝可闭合单引号的元字符（$ ' " ` 换行 等）。
+				 * 数组/对象值降级为空串（与 WhmCall::addParam 原口径一致）。 */
+				if (!is_string($k) || !preg_match('/^[a-z0-9_]{1,32}$/', $k)) {
+					return false;
+				}
+
+				if (is_scalar($v)) {
+					$v = strval($v);
+
+					if (preg_match('/[\x00-\x1f\x7f\'"`$\\\\]/', $v)) {
+						return false;
+					}
+				}
+
 				$whmCall->addParam($k, $v);
 			}
 		}

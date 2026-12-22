@@ -1365,6 +1365,14 @@ class DnsapiApi extends API
 
 	private function http($url, $method = 'GET', $body = null, $headers = array(), $depth = 0)
 	{
+		/* 重定向/服务商端点目标统一校验：仅允许 http(s)，且拒绝云元数据端点
+		 * 169.254.169.254 / fd00:ec2::254（管理员自建 PDNS 等内网地址仍允许）。
+		 * 每一跳都经 resolveDnsRedirect() 回落到这里，逐跳校验，没有漏网。 */
+		if (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url($url)) {
+			$this->apilog('dnsapi: 拒绝非法目标 ' . preg_replace('~^([a-z]+://[^/?#]+).*$~i', '$1', strval($url)));
+			return array('neterr' => '目标地址不被允许（含用户信息、非法协议或云元数据地址）', 'url' => $url);
+		}
+
 		$ch = curl_init($url);
 
 		/* curl_init() 在非法 URL / 扩展异常时返回 false：直接 curl_setopt_array()
@@ -1513,6 +1521,9 @@ class DnsapiApi extends API
 			$dir = rtrim($GLOBALS['safe_dir'], '/');
 		}
 		$f = $dir . '/dnsapi.log';
+		if (@is_link($f)) {
+			return;
+		}
 		$line = date('Y-m-d H:i:s') . ' ' . $msg . "\n";
 		/* 追加与轮转必须在同一把锁内：原实现 is_file/filesize/读半/覆盖 与
 		 * LOCK_EX 追加分离，并发请求同时轮转时会互相截断、丢日志；且按字节
@@ -1623,7 +1634,10 @@ class DnsapiApi extends API
 			'AccessKeyId' => $env['Ali_Key'],
 			'SignatureMethod' => 'HMAC-' . 'SHA1',
 			'SignatureVersion' => '1.0',
-			'SignatureNonce' => substr(md5(uniqid('', true)), 0, 8) . '-' . substr(md5((string) mt_rand()), 0, 4) . '-' . substr(md5((string) mt_rand()), 0, 4) . '-' . substr(md5((string) mt_rand()), 0, 4) . '-' . substr(md5(uniqid((string) mt_rand(), true)), 0, 12),
+			/* SignatureNonce 必须是每次请求唯一的随机串：uniqid()+mt_rand() 可预测、
+			 * 同进程并发可能重复（阿里云会以 SignatureNonceUsed 拒绝），改用
+			 * random_bytes（不可预测）并保留 UUID 形态。 */
+			'SignatureNonce' => $this->ali_nonce(),
 			'Action' => $action,
 			'Timestamp' => gmdate('Y-m-d\TH:i:s\Z'),
 		), $params);
@@ -1647,6 +1661,26 @@ class DnsapiApi extends API
 			return array('err' => $j['Code'] . ' ' . (isset($j['Message']) ? $j['Message'] : ''));
 		}
 		return $j;
+	}
+
+	/** 阿里云 API 的 SignatureNonce：UUID v4 形态，密码学随机（不可预测/不重复）。 */
+	private function ali_nonce()
+	{
+		if (function_exists('random_bytes')) {
+			try {
+				$b = random_bytes(16);
+			}
+			catch (Throwable $e) {
+				$b = '';
+			}
+			if (is_string($b) && strlen($b) === 16) {
+				$b[6] = chr((ord($b[6]) & 0x0f) | 0x40);
+				$b[8] = chr((ord($b[8]) & 0x3f) | 0x80);
+				$h = bin2hex($b);
+				return substr($h, 0, 8) . '-' . substr($h, 8, 4) . '-' . substr($h, 12, 4) . '-' . substr($h, 16, 4) . '-' . substr($h, 20, 12);
+			}
+		}
+		return sprintf('%08x-%04x-%04x-%04x-%012x', mt_rand(0, 0xffffffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffff), mt_rand(0, 0xffffffff) * mt_rand(0, 0xffff));
 	}
 
 	private function ali_resolve($env, $fulldomain, $hint)
@@ -3259,12 +3293,17 @@ class DnsapiApi extends API
 		}
 		$base = rtrim($env['PDNS_Url'], '/');
 		/* api_url 来自凭据表单：拒绝非 http(s)/含 userinfo/控制字符，避免把
-		 * X-API-Key 发往 file:// 或被构造的地址。 */
+		 * X-API-Key 发往 file:// 或被构造的地址。管理员自建 PDNS 允许内网/
+		 * 回环地址，但拒绝云元数据端点（169.254.169.254 / fd00:ec2::254），
+		 * 防止凭据表单被填成云主机凭据窃取跳板。 */
 		$pb = @parse_url($base);
 		if (!is_array($pb) || empty($pb['scheme']) || empty($pb['host'])
 			|| !in_array(strtolower($pb['scheme']), array('http', 'https'), true)
 			|| isset($pb['user']) || isset($pb['pass'])) {
 			return array('err' => 'PDNS_Url 非法');
+		}
+		if (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url($base)) {
+			return array('err' => 'PDNS_Url 不被允许（含用户信息、非法主机或云元数据地址）');
 		}
 		$this->apilog('dnsapi[powerdns] ' . $method . ' ' . str_replace(array('http://', 'https://'), '', $base) . $uri);
 		$r = $this->http($base . $uri, $method, $payload === null ? null : json_encode($payload), array(
@@ -3346,13 +3385,16 @@ class DnsapiApi extends API
 		 * 一次外部 API 往返，同时降低触发 PowerDNS 限流的概率）。 */
 		$cur = $this->pdns_records_from($zoneResp, $zone);
 		$vals = array();
+		/* TXT content 需作为带引号的 DNS 字符串提交：值内的双引号/反斜杠必须先
+		 * 转义，否则外部 DNS 记录或异常输入可破坏 JSON 结构与 rrset 语义
+		 * （PDNS 会拒绝或写入拼接后的畸形值）。 */
 		foreach ($cur['records'] as $rec) {
 			if ($rec['name'] === $f && $rec['type'] === 'TXT' && $rec['value'] !== $txtvalue) {
-				$vals[] = array('content' => '"' . $rec['value'] . '"');
+				$vals[] = array('content' => '"' . str_replace(array('\\', '"'), array('\\\\', '\\"'), strval($rec['value'])) . '"');
 			}
 		}
 		if (!$is_remove) {
-			$vals[] = array('content' => '"' . $txtvalue . '"');
+			$vals[] = array('content' => '"' . str_replace(array('\\', '"'), array('\\\\', '\\"'), strval($txtvalue)) . '"');
 		}
 		if ($is_remove && $txtvalue === '') {
 			$vals = array();

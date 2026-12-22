@@ -1217,6 +1217,12 @@ class AdmincronAPI extends API
 		 * 原实现用 file_put_contents(APPEND) 追加、再单独读末尾、再
 		 * file_put_contents 截断重写：两次加锁之间若有另一个进程（手动运行与
 		 * cron 可能并发）追加了一行，截断重写会把它直接丢掉。 */
+		/* 拒绝目标为软链：日志路径在 shared /var/run 等可写目录时，低权限用户
+		 * 可预置软链把 cron 日志重定向到面板配置/脚本文件。 */
+		if (@is_link($file)) {
+			return;
+		}
+
 		$fp = @fopen($file, 'c+b');
 
 		if (!$fp) {

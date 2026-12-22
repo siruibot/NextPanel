@@ -108,6 +108,16 @@ class RestoreAPI extends API
 			return false;
 		}
 
+		/* 备份目录名来自请求（shell.ctl restore）：只允许单层安全目录名。
+		 * 含 ../ 或斜杠会让下面的 listFtpDirFile('ftp_dir/dir') 与本地
+		 * backup_dir.$dir 越出备份根，进而把任意目录内容当备份解压覆盖站点。 */
+		$dir = is_scalar($dir) ? trim(strval($dir)) : '';
+
+		if ($dir !== '' && (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/', $dir) || strpos($dir, '..') !== false)) {
+			$this->showMsg("restore dir is invalid\n");
+			return false;
+		}
+
 		$this->dir = $dir;
 
 		if (!$this->dir) {
@@ -1022,6 +1032,11 @@ class RestoreAPI extends API
 		if (!is_dir($dir) && !@mkdir($dir, 0700, true) && !is_dir($dir)) {
 			return false;
 		}
+		/* 锁文件被预置为软链时 fopen 会跟到目标（可能是面板配置或脚本），
+		 * 同机低权限用户借此可让恢复流程锁/改到任意文件。 */
+		if (@is_link($dir . 'ep_backup.lock')) {
+			return false;
+		}
 		$fp = @fopen($dir . 'ep_backup.lock', 'c');
 		if (!$fp) {
 			return false;
@@ -1236,7 +1251,7 @@ class RestoreAPI extends API
 		/* shell.query() 连接失败返回 false，XML 解析失败返回 null；只判 false
 		 * 会让 null 落到 $result->getCode()，PHP 8 抛「Call to a member function
 		 * getCode() on null」致命错误，整轮恢复中断。 */
-		if (!is_object($result)) {
+		if (!is_object($result) || !method_exists($result, 'getCode')) {
 			return false;
 		}
 
@@ -1252,6 +1267,15 @@ class RestoreAPI extends API
 	 */
 	private function wgetFtpfile($file, $dir)
 	{
+		/* $dir 来自请求/设置拼接进本地读取路径与 FTP 路径：拒绝 `..` 与路径分隔符，
+		 * 防止读到 backup_dir 之外的文件或切到 FTP 根目录之外。 */
+		if (!is_scalar($file) || !is_scalar($dir)
+			|| $dir === '' || strpos($dir, '..') !== false || strpos($dir, '/') !== false || strpos($dir, '\\') !== false
+			|| strpos($file, '..') !== false || strpos($file, '/') !== false || strpos($file, '\\') !== false) {
+			$this->showMsg("invalid backup dir/file\n");
+			return false;
+		}
+
 		if ($this->setting['backup_save_place'] != 'r') {
 			// 本地目录拷贝失败（磁盘满/权限）时原先仍返回目标路径，后续解压
 			// 拿到的是不存在或半截的备份文件，错误信息与真实原因无关。

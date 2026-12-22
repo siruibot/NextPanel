@@ -608,8 +608,12 @@ class CertControl extends Control
 		if (isset($this->ca_map[$ca])) {
 			return $this->ca_map[$ca];
 		}
-		// 自定义 ACME directory：仅允许无凭据嵌入的 https URL
+		// 自定义 ACME directory：仅允许无凭据嵌入的 https URL，且拒绝云元数据地址
+		// （acme.sh --server 会在容器内主机侧发起请求，不能作为 SSRF/凭据跳板）。
 		if (preg_match('#^https://[a-z0-9.\-]+(:[0-9]{2,5})?/[a-z0-9_/.\-]*$#i', $ca)) {
+			if (function_exists('ep_is_admin_http_url') && !ep_is_admin_http_url($ca)) {
+				return 'letsencrypt';
+			}
 			return $ca;
 		}
 		return 'letsencrypt';
