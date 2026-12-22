@@ -7,6 +7,26 @@
 ## [Unreleased]
 
 ### Changed
+- 安全/可用性/抗劫持/渲染（第 146 轮）：SSO 失败即作废会话密钥、远端存储与通知超时兜底、
+  带凭据/签名的服务端请求禁止跟随 30x、售卖用户名检查 URL 编码：
+  - `admin/control/sso.ctl.php` / `vhost/control/sso.ctl.php`：`login()` 验签失败同样
+    `unset` 本端 `sess_key_admin` / `sess_key_vhost`（一次性交接只允许一次尝试，
+    原先失败保留密钥可对同一令牌重放猜测签名直到会话过期）。
+  - `framework/api/remotestorage.api.php`：SFTP / WebDAV / S3 三处 `request()` 对
+    `timeout` 为 0/负数/非数字统一兜底 300s（libcurl `CURLOPT_TIMEOUT=0` 表示永不超时，
+    远端挂死会永久占住 FPM worker）；WebDAV 显式 `CURLOPT_UNRESTRICTED_AUTH=false`。
+  - `framework/api/notify.api.php`：`httpRequest()` 总超时收敛到 10s 下限 / 60s 上限；
+    curl 分支加 `CURLOPT_UNRESTRICTED_AUTH=false`（跨主机重定向不得携带预置鉴权头）；
+    allow_url_fopen 退路分支与 `healthprobe.api.php` 流封装退路分支均改为
+    `follow_location => 0`（保留 `max_redirects => 3` 字面）。
+  - `framework/lib/whm.lib.php`：`WhmClient::call()` 强制 `http.follow_location = 0`
+    （带 `Authorization` 头，避免被控节点 302 把 Basic 凭据带到第三方主机）；
+    `framework/lib/whmdom.lib.php`、`framework/api/shell.api.php`（`sync_host_flow`）、
+    `framework/api/cdn.api.php`（`sync`）均改为 `'follow_location' => 0`
+    （请求 URL 带 v2 签名，不随 30x 转发）。
+  - `admin/view/default/vhostproduct/sell.html`：用户名检查 `ajaxCheckUser` 查询串参数
+    补 `encodeURIComponent`，修复含 `# & +` 用户名被截断导致误报「可用」。
+  - 回归：新增 `tests/php/round146_audit_hardening_test.php`（15 PASS）。
 - 可用性/安全/渲染（第 145 轮）：全局 AJAX/fetch 超时兜底、售卖表单属性转义、
   防 CC 挑战页跨源资源策略补齐：
   - `style/csrf.js` 与 `admin/view/default/common/csrf.js`：`$.ajaxPrefilter` 对所有未显式

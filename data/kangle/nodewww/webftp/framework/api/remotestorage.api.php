@@ -929,6 +929,14 @@ class SftpStorage extends RemoteStorage
 		}
 
 		$timeout = $timeout > 0 ? $timeout : $this->timeout;
+
+		/* 总超时兜底：配置/设置为 0 或负数时 CURLOPT_TIMEOUT=0 表示"永不超时"，
+		 * 远端 SFTP 挂死会把 FPM worker 永久占住（高并发下迅速耗尽进程池）。
+		 * 显式 0 也不允许关闭超时，统一收敛到 300s 安全上限。 */
+		if (!is_numeric($timeout) || $timeout <= 0) {
+			$timeout = 300;
+		}
+
 		$host = $this->safePath($this->host);
 		$url = 'sftp://' . $host . $path;
 		$ch = curl_init($url);
@@ -1412,6 +1420,12 @@ class WebdavStorage extends RemoteStorage
 	 */
 	private function request($method, $url, $timeout, $upload = null, $download = null, $body = null, $depth = null)
 	{
+		/* 总超时兜底（同 SFTP 分支）：0/负数在 libcurl 中等于"永不超时"，
+		 * 被控 WebDAV 端挂住连接会长期占用 FPM worker。 */
+		if (!is_numeric($timeout) || $timeout <= 0) {
+			$timeout = 300;
+		}
+
 		$ch = curl_init();
 		$headers = array();
 
@@ -1430,6 +1444,10 @@ class WebdavStorage extends RemoteStorage
 		curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
 		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 		curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+		/* 跨主机重定向时不得把 Basic/Digest 凭据带给第三方主机：
+		 * libcurl 默认在切换主机时剥离 Authorization，这里显式禁止
+		 * "不受限认证"，避免不同 libcurl 版本/配置差异导致凭据泄露。 */
+		curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);
 		// 与常规 HTTP 客户端同口径：跟随 30x 时只允许 HTTP/HTTPS，避免被控
 		// WebDAV 服务端把面板重定向到 gopher:// 等非预期协议。
 		if (defined('CURLPROTO_HTTP') && defined('CURLPROTO_HTTPS')) {
@@ -2132,6 +2150,11 @@ class S3Storage extends RemoteStorage
 
 		if ($query_string !== '') {
 			$url .= '?' . $query_string;
+		}
+
+		/* 总超时兜底（同 SFTP/WebDAV 分支）：配置为 0 时不能变成永不超时。 */
+		if (!is_numeric($timeout) || $timeout <= 0) {
+			$timeout = 300;
 		}
 
 		$ch = curl_init();

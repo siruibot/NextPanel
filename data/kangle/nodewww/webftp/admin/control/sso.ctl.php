@@ -75,7 +75,8 @@ class SsoControl extends Control
 		$sign = ep_request_str('s', '', null, false);
 		if ($sign !== '' && hash_equals(strtolower($md5str), strtolower($sign))) {
 			/* 一次性令牌：原实现验签后保留 sess_key，同一签名链接在会话存活期内
-			 * 可反复登录（日志/Referer 泄露即等于长期免密凭据）；成功即作废。 */
+			 * 可反复登录（日志/Referer 泄露即等于长期免密凭据）；成功即作废；
+			 * 验签失败同样作废（见下方），一次交接只允许一次尝试。 */
 			unset($_SESSION['sess_key_admin']);
 			registerRole('admin', 'admin');
 			/* 审计入口：SSO 免密登录成功（target 用 rawurlencode 归一，防伪造日志换行） */
@@ -86,6 +87,9 @@ class SsoControl extends Control
 			return NULL;
 		}
 
+		/* 验签失败同样作废本次会话的 SSO 密钥：一次交接机会只允许一次尝试，
+		 * 成功或失败后都必须重新走 hello() 领取新密钥。 */
+		unset($_SESSION['sess_key_admin']);
 		audit('sso', 'login', rawurlencode($name), 'deny', array('entry' => 'admin', 'reason' => 'bad_sign'));
 		exit('login failed');
 	}

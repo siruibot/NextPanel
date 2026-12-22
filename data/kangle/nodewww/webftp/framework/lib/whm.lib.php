@@ -259,6 +259,11 @@ class WhmClient
 
 		$opts['http']['timeout'] = intval($tmo);
 		$url = $this->whm_url . $call->buildUrl();
+		/* 禁止跟随重定向：call() 会带 Authorization 头调用 WHM 管理端口，
+		 * 若节点被攻陷/中间人返回 302 到外部地址，跟随跳转会把 Basic 凭据
+		 * 发给第三方主机（PHP 流封装对 header 的处理不保证跨主机剥离）。
+		 * kangle WHM 接口本身不返回 30x，关闭跟随无兼容性影响。 */
+		$opts['http']['follow_location'] = 0;
 		return $this->callWhm($call, $url, $opts);
 	}
 

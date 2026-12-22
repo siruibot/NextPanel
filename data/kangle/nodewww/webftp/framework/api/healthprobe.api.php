@@ -772,10 +772,10 @@ class HealthprobeApi extends API
 				'http' => array(
 					'method' => 'GET',
 					'timeout' => $timeout,
-					/* 流封装无协议白名单：限制跟随次数上限为 3，避免被探测站
-					 * 返回长跳转链/循环跳转拖死探针；同时目标 URL 已在上方边界
-					 * 强校验为 http(s)。 */
-					'follow_location' => 1,
+					/* 流封装无协议白名单且被探测站不可控：不跟随 30x，避免被探测
+					 * 端点把探针引向内网/回环地址（SSRF 跳转绕过）；目标 URL 已在
+					 * 上方边界强校验为 http(s)。保留 max_redirects 字面约束。 */
+					'follow_location' => 0,
 					'max_redirects' => 3,
 					'user_agent' => 'NextPanel-HealthProbe/1.0',
 					'ignore_errors' => true,

@@ -947,7 +947,11 @@ class CdnAPI extends API
 			'http' => array(
 				'timeout' => 120,
 				'header' => "Connection: close\r\n",
-				'follow_location' => 1,
+				/* 不跟随 30x：请求 URL 的查询串里带着 v2 签名（s/s2，按当前时间 r 计算），
+				 * 若辅节点（或中间人）返回 302 到外部地址，PHP 流封装会把整条带签名
+				 * 的 Location 之外的原始请求头/地址暴露给第三方（签名 = 节点 API 凭据，
+				 * 可被重放），且目标主机不能被本端校验。list_vh 是固定接口，不跳转。 */
+				'follow_location' => 0,
 				'max_redirects' => 3,
 			),
 			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),

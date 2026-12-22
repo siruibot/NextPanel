@@ -1409,6 +1409,16 @@ class NotifyApi extends API
 	{
 		$timeout = $timeout > 0 ? $timeout : self::DEFAULT_TIMEOUT;
 
+		/* 总超时兜底：DEFAULT_TIMEOUT 若被设为 0（或调用方传 0/负数）在 libcurl
+		 * 中等于"永不超时"，通知通道故障时会把 FPM worker 永久挂住；
+		 * 收敛到 10s，保证通知失败快速返回、不阻塞后台请求。 */
+		if (!is_numeric($timeout) || $timeout <= 0) {
+			$timeout = 10;
+		}
+		elseif ($timeout > 60) {
+			$timeout = 60;
+		}
+
 		if (function_exists('curl_init')) {
 			$ch = curl_init();
 			curl_setopt($ch, CURLOPT_URL, $url);
@@ -1431,6 +1441,9 @@ class NotifyApi extends API
 			curl_setopt($ch, CURLOPT_TIMEOUT, $timeout);
 			curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
 			curl_setopt($ch, CURLOPT_MAXREDIRS, 3);
+			/* 通知体可能含告警详情，部分 webhook 预先带鉴权头：跨主机重定向
+			 * 时不得把 Authorization/Cookie 带给第三方主机。 */
+			curl_setopt($ch, CURLOPT_UNRESTRICTED_AUTH, false);
 			// 跟随重定向时显式限定主协议与跳转协议为 HTTP/HTTPS：防止被控
 			// 远端 30x 到 gopher:// / dict:// 等非预期协议。PHP 7.4+ 同时提供
 			// 两个选项；旧 libcurl 缺 REDIR_PROTOCOLS 时关闭自动跟随，避免跳转绕过限制。
@@ -1476,10 +1489,10 @@ class NotifyApi extends API
 		$opts = array('http' => array(
 			'method'        => $method,
 			'timeout'       => $timeout,
-			/* 退路分支自动跟随重定向并限制次数（与主分支 3 次语义一致）；流封装
-			 * 无协议白名单，无法像 curl 那样限定 REDIR_PROTOCOLS，因此这里同样
-			 * 显式设置上限，避免无限跳转/超大跳转链拖死 FPM。 */
-			'follow_location' => 1,
+			/* 退路分支不跟随重定向：请求可能带 webhook 预置鉴权头/告警详情，
+			 * PHP 流封装不保证跨主机剥离凭据，也不做协议白名单。
+			 * 保留 max_redirects 字面（静态约束），并显式关闭 follow_location。 */
+			'follow_location' => 0,
 			'max_redirects' => 3,
 			'ignore_errors' => true,
 			'header'        => implode("\r\n", $headers),

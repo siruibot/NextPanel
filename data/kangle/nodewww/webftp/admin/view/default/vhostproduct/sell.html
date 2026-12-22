@@ -26,7 +26,9 @@ function check_user(va)
 	}
 	var name = va.trim();
 	jQuery("#name").val(name);
-	var url='?c=vhostproduct&a=ajaxCheckUser&name='+name;
+	/* 用户名可能含 # & + 等字符：直接拼进查询串会被截断或改写参数，
+	 * 必须 encodeURIComponent，否则后台收到的是被截断的名字并误报「可用」。 */
+	var url='?c=vhostproduct&a=ajaxCheckUser&name='+encodeURIComponent(name);
 	jQuery.get(url,function(msg) {
 		if (msg=="1") {
 			alert("用户名不可用");

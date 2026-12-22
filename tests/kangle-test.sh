@@ -14626,6 +14626,52 @@ grep -Fq 'php tests/php/round145_audit_hardening_test.php' "$ROOT/Makefile" \
   && ok "第 145 轮测试已注册到 Makefile" \
   || bad "第 145 轮测试未注册"
 
+# ═══════════════════════════════════════════════════════════════════
+# 第 146 轮：SSO 失败即作废会话密钥、远端存储/通知超时兜底、
+#            带凭据/签名请求禁止跟随 30x、售卖用户名检查 URL 编码
+# ═══════════════════════════════════════════════════════════════════
+R146_WEB="$ROOT/data/kangle/nodewww/webftp"
+R146_REMOTE="$R146_WEB/framework/api/remotestorage.api.php"
+R146_NOTIFY="$R146_WEB/framework/api/notify.api.php"
+R146_WHM="$R146_WEB/framework/lib/whm.lib.php"
+R146_WHMD="$R146_WEB/framework/lib/whmdom.lib.php"
+R146_SELL="$R146_WEB/admin/view/default/vhostproduct/sell.html"
+
+grep -Fq "unset(\$_SESSION['sess_key_admin']);" "$R146_WEB/admin/control/sso.ctl.php" \
+  && grep -Fq "unset(\$_SESSION['sess_key_vhost']);" "$R146_WEB/vhost/control/sso.ctl.php" \
+  && grep -Fq 'bad_sign' "$R146_WEB/admin/control/sso.ctl.php" \
+  && grep -Fq 'bad_sign' "$R146_WEB/vhost/control/sso.ctl.php" \
+  && [[ "$(grep -Fc "unset(\$_SESSION['sess_key_admin']);" "$R146_WEB/admin/control/sso.ctl.php")" -ge 2 ]] \
+  && [[ "$(grep -Fc "unset(\$_SESSION['sess_key_vhost']);" "$R146_WEB/vhost/control/sso.ctl.php")" -ge 2 ]] \
+  && ok "SSO 验签失败同样作废两端会话密钥（一次性交接）" \
+  || bad "SSO 失败分支未作废会话密钥（可重放猜测签名）"
+
+[[ "$(grep -Fc '$timeout = 300;' "$R146_REMOTE")" -ge 3 ]] \
+  && grep -Fq 'CURLOPT_UNRESTRICTED_AUTH, false' "$R146_REMOTE" \
+  && grep -Fq "\$timeout = 10;" "$R146_NOTIFY" \
+  && grep -Fq "\$timeout = 60;" "$R146_NOTIFY" \
+  && grep -Fq 'CURLOPT_UNRESTRICTED_AUTH, false' "$R146_NOTIFY" \
+  && ok "远端存储/通知超时兜底与跨主机重定向凭据隔离" \
+  || bad "远端存储/通知超时仍可为 0（永不超时）或跨主机携带认证"
+
+grep -Fq "\$opts['http']['follow_location'] = 0;" "$R146_WHM" \
+  && grep -Fq "'follow_location' => 0," "$R146_WHMD" \
+  && grep -Fq "'follow_location' => 0," "$R146_WEB/framework/api/shell.api.php" \
+  && grep -Fq "'follow_location' => 0," "$R146_WEB/framework/api/cdn.api.php" \
+  && grep -Fq "'follow_location' => 0," "$R146_WEB/framework/api/healthprobe.api.php" \
+  && ! grep -Fq "'follow_location' => 1" "$R146_NOTIFY" \
+  && ok "带凭据/签名的服务端请求禁止跟随 30x（WHM/签名字段/探针/通知退路）" \
+  || bad "仍存在带凭据/签名请求跟随 30x"
+
+grep -Fq "encodeURIComponent(name)" "$R146_SELL" \
+  && ! grep -Fq "a=ajaxCheckUser&name='+name;" "$R146_SELL" \
+  && ok "售卖页用户名检查查询串已 URL 编码" \
+  || bad "售卖页用户名检查未编码（# & 截断误报可用）"
+
+grep -Fq 'php tests/php/round146_audit_hardening_test.php' "$ROOT/Makefile" \
+  && ok "第 146 轮测试已注册到 Makefile" \
+  || bad "第 146 轮测试未注册"
+
 printf '\n----------------------------------------------\n'
 printf 'PASS=%d FAIL=%d\n' "$PASS" "$FAIL"
 [[ "$FAIL" -eq 0 ]] || exit 1

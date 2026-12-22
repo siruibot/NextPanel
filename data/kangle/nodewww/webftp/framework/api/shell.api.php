@@ -335,7 +335,9 @@ class ShellAPI extends API
 				'timeout' => 120,
 				'method' => 'POST',
 				'content' => http_build_query($poststr, '', '&'),
-				'follow_location' => 1,
+				/* 不跟随 30x：请求 URL 带 v2 签名（s/s2），被控辅节点或中间人
+				 * 返回 302 到外部地址时不应把签名请求转发/暴露给第三方主机。 */
+				'follow_location' => 0,
 				'max_redirects' => 3,
 			),
 			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),

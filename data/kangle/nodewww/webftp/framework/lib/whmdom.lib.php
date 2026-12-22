@@ -121,7 +121,10 @@ class WhmdomClient
 			'http' => array(
 				'method' => WHM_CALL_METHOD,
 				'header' => 'Authorization: ' . str_replace(array("\r", "\n"), '', strval($this->auth)) . "\r\n",
-				'follow_location' => 1,
+				/* 与 whm.lib.php 一致：WHM 管理端口请求携带 Basic 凭据，
+				 * 节点被控/中间人返回 30x 到外部地址时，PHP 流封装不保证
+				 * 跨主机剥离 Authorization，关闭跟随避免凭据外泄。 */
+				'follow_location' => 0,
 				'max_redirects' => 3,
 			),
 			'ssl' => array('verify_peer' => true, 'verify_peer_name' => true),

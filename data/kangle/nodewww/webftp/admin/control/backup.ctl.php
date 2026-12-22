@@ -17,6 +17,9 @@ class BackupControl extends control
 
 	public function restore()
 	{
+		/* 兼容既有调用方：GET 仅作只读展示（列出备份目录 + 渲染恢复向导），
+		 * 真正触发恢复仍由 shell.php 后台执行；这里不写库、不执行命令，
+		 * 无需强制 POST，避免旧书签/自动恢复向导入口变成 405。 */
 		$setting = daocall('setting', 'getAll', array());
 		$setting = is_array($setting) ? $setting : array();
 		$ftp_dir = daocall('setting', 'get', array('ftp_dir'));
