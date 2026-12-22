@@ -6,7 +6,7 @@ class ShellAPI extends API
 	public function cdn_sync($argv)
 	{
 		$fp = fopen('php://stdin', 'r');
-		$stdin = $fp ? trim(stream_get_contents($fp)) : '';
+		$stdin = $fp ? trim(stream_get_contents($fp, 1048576)) : '';
 
 		if ($fp) {
 			fclose($fp);

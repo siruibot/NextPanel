@@ -1263,7 +1263,7 @@ class AdmincronAPI extends API
 		}
 
 		fseek($fp, $size - self::LOG_KEEP_SIZE, SEEK_SET);
-		$tail = stream_get_contents($fp);
+		$tail = stream_get_contents($fp, self::LOG_KEEP_SIZE);
 		$tail = preg_replace('/^[\x80-\xBF]+/', '', $tail);
 		$pos = strpos($tail, "\n");
 
