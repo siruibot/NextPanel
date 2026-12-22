@@ -108,7 +108,10 @@ r150_check('公共表单入口具备重复提交锁和页面恢复',
     && strpos($public, "window.addEventListener('pageshow', resetAllBusy);") !== false
     && strpos($public, 'ep_reset_submit_busy();') !== false);
 r150_check('公共表单提交不直接调用原生 alert',
-    strpos($public, 'alert(') === false);
+    strpos($public, 'alert(') === false
+    && strpos($public, 'function ep_submit_form()') !== false
+    && strpos($public, 'if (this && this.form && !this.form.__epSubmitBusy)') !== false
+    && strpos($public, 'this.form.__epSubmitBusy = true;') !== false);
 
 $func = r150_src($web . '/admin/view/default/scripts/func.js');
 r150_check('管理端提示入口统一复用 epToast',

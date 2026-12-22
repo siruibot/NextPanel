@@ -237,11 +237,12 @@ r148_check('webftp ls 限制 1000 条并标记 truncated',
 /* ── 6. UI / 渲染 ──────────────────────────────────────────────── */
 $funcJs = r148_src($web . '/admin/view/default/scripts/func.js');
 
-r148_check('func.js ep_alert 统一走 epToast，dlog.content 强制字符串',
+r148_check('func.js ep_alert 统一走 epToast，dlog.content 使用安全文本节点',
 	strpos($funcJs, 'function ep_alert(msg, type)') !== false
 	&& strpos($funcJs, 'return window.epToast(m, type') !== false
-	&& strpos($funcJs, 'return alert(m);') !== false
-	&& strpos($funcJs, "dlog.content(String(msg == null ? '' : msg))") !== false);
+	&& strpos($funcJs, 'return alert(m);') === false
+	&& strpos($funcJs, 'box.textContent = String(message == null ? \'\' : message);') !== false
+	&& strpos($funcJs, 'dlog.content(box);') !== false);
 
 $vhostJs = r148_src($web . '/admin/view/default/scripts/vhost.js');
 

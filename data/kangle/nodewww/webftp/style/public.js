@@ -150,7 +150,8 @@ function ep_call_multi()
 /* 提交自己所在的表单：替代 onchange="this.form.submit()"。 */
 function ep_submit_form()
 {
-	if (this && this.form) {
+	if (this && this.form && !this.form.__epSubmitBusy) {
+		this.form.__epSubmitBusy = true;
 		this.form.submit();
 	}
 }
