@@ -76,6 +76,10 @@ r150_check('两套公共尾正确收尾 HTML 文档',
 $theme = r150_src($web . '/style/ep-theme.css');
 r150_check('主题 CSS 提供统一键盘焦点样式',
     strpos($theme, ':focus-visible') !== false);
+r150_check('跳转链接焦点规则兼容旧浏览器',
+    strpos($theme, '.ep-skip-link:focus {') !== false
+    && strpos($theme, '.ep-skip-link:focus-visible {') !== false
+    && strpos($theme, '.ep-skip-link:focus,\n.ep-skip-link:focus-visible') === false);
 r150_check('主题 CSS 提供窄屏和 reduced-motion 规则',
     strpos($theme, '@media (max-width:') !== false
     && strpos($theme, '@media (prefers-reduced-motion: reduce)') !== false);
