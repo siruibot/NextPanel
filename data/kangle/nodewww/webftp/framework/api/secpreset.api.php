@@ -788,8 +788,9 @@ class SecpresetAPI extends API
 	 * 避免误封）；普通域名与 *.example.com 泛域名转为精确/子域正则，
 	 * 允许带 :port 后缀，大小写不敏感由链模型 nc=1 控制。
 	 */
-	private function hostAllowPattern($vhost)
+	private function hostAllowPattern($vhost, &$error = null)
 	{
+		$error = '读取绑定域名失败，保留原有防护';
 		if (!function_exists('daocall')) {
 			return '';
 		}
@@ -852,12 +853,17 @@ class SecpresetAPI extends API
 			}
 
 			if (!isset($seen[$pat])) {
+				// 超限不是解绑，停止生成并保留已生效的两条防护链。
+				if (count($alts) >= 200) {
+					$error = '绑定域名超过 200 个，保留原有防护';
+					return false;
+				}
 				$seen[$pat] = true;
 				$alts[] = $pat;
 			}
 		}
 
-		if (empty($alts) || count($alts) > 200) {
+		if (empty($alts)) {
 			return '';
 		}
 
@@ -909,9 +915,9 @@ class SecpresetAPI extends API
 			return array('ok' => true, 'skipped' => true, 'changed' => false, 'vhost' => $vhost, 'errors' => array());
 		}
 
-		$pattern = $this->hostAllowPattern($vhost);
+		$pattern = $this->hostAllowPattern($vhost, $hostError);
 		if ($pattern === false) {
-			return array('skipped' => false) + $this->failResult($vhost, $mode, '读取绑定域名失败，保留原有防护');
+			return array('skipped' => false) + $this->failResult($vhost, $mode, $hostError);
 		}
 		load_lib('pub:access');
 		$access = new Access($vhost);
@@ -1082,9 +1088,9 @@ class SecpresetAPI extends API
 		// 避免首次应用覆盖站点既有的自定义 CC 配置。
 		$updateManaged = $modeChanged || $needRefresh;
 		$updateCC = ($currentMarker !== '' && ($currentMarker !== $mode || $needRefresh));
-		$hostPattern = $this->hostAllowPattern($vhost);
+		$hostPattern = $this->hostAllowPattern($vhost, $hostError);
 		if ($hostPattern === false) {
-			return $this->failResult($vhost, $mode, '读取绑定域名失败，保留原有防护');
+			return $this->failResult($vhost, $mode, $hostError);
 		}
 
 		/* ── 1. 防 CC ─────────────────────────────────────────── */

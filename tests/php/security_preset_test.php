@@ -2442,6 +2442,20 @@ if (class_exists('SecpresetAPI')) {
 			!$failed['ok'] && !$failed['changed'] && !empty($failed['errors'])
 			&& $GLOBALS['pf_state']['sitehost']['chains'] === $rstate && !$GLOBALS['pf_apicalls']);
 	}
+	$GLOBALS['pf_domains'] = array();
+	for ($i = 0; $i < 200; ++$i) {
+		$GLOBALS['pf_domains'][] = array('name' => 'h' . $i . '.example.com');
+	}
+	$GLOBALS['pf_domains'][] = array('name' => 'H199.EXAMPLE.COM');
+	$patternMethod = new ReflectionMethod($api, 'hostAllowPattern');
+	$patternMethod->setAccessible(true);
+	preset_check('200 个唯一域名加重复项仍生成完整规则', preg_match('/' . $patternMethod->invoke($api, 'sitehost') . '/', 'h199.example.com') === 1);
+	$GLOBALS['pf_domains'][] = array('name' => 'extra.example.com');
+	foreach (array('refreshHostGuard', 'applyToVhost') as $method) {
+		$failed = $api->$method('sitehost');
+		preset_check($method . ' 域名超限时保留防护、不下发', !$failed['ok'] && !$failed['changed']
+			&& $GLOBALS['pf_state']['sitehost']['chains'] === $rstate && !$GLOBALS['pf_apicalls']);
+	}
 	$GLOBALS['pf_domains'] = array(array('name' => 'only.example.com'));
 	$rh2 = $api->refreshHostGuard('sitehost');
 	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];

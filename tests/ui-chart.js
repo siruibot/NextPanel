@@ -4,7 +4,7 @@ const fs = require('fs');
 const vm = require('vm');
 const source = fs.readFileSync(require.resolve('../data/kangle/nodewww/webftp/style/js/ep-chart.js'), 'utf8');
 
-function fixture(observe) {
+function fixture(observe, maxPoints = 2, data = [], live = true) {
   const listeners = new Map();
   const timers = new Set();
   const events = {
@@ -31,12 +31,24 @@ function fixture(observe) {
     };
   }
   vm.runInNewContext(source, window);
-  const chart = new window.EpChart('#chart', { live: true, maxPoints: 2, series: [{ data: [] }] });
+  const chart = new window.EpChart('#chart', { live, maxPoints, series: [{ data }] });
   return { box, chart, document, listeners, timers,
     resize() { listeners.get('resize')(); },
     flush() { for (const fn of timers) fn(); timers.clear(); },
     show() { document.hidden = false; listeners.get('visibilitychange')?.(); }
   };
+}
+
+const history = Array.from({length: 10000}, (_, x) => ({x, y: x}));
+const liveChart = fixture(true, '2', history).chart;
+assert.equal(liveChart.series[0].data.length, 2);
+assert.equal(liveChart.series[0].data[0].y, 9998);
+liveChart.addPoint(5, 0);
+assert.equal(liveChart.series[0].data[1].x, 0);
+assert.equal(history.length, 10000);
+assert.equal(fixture(false, 2, history.slice(0, 10), false).chart.series[0].data.length, 10);
+for (const invalid of [-1, 0, 0.5, Infinity, 'bad']) {
+  assert.equal(fixture(false, invalid).chart.maxPoints, 100);
 }
 
 for (const observe of [true, false]) {

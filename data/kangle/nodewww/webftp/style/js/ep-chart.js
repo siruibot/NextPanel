@@ -80,7 +80,8 @@
     this.uid = ++chartSeq;
     this.series = [];
     this.live = !!this.opts.live;
-    this.maxPoints = this.opts.maxPoints || 100;
+    var limit = Number(this.opts.maxPoints);
+    this.maxPoints = Number.isSafeInteger(limit) && limit > 0 ? limit : 100;
     this.fmt = this.opts.valueFormatter || function (v) { return String(v); };
     this.colors = this.opts.colors || [
       cssColor('--color-brand', PALETTE[0]),
@@ -116,7 +117,7 @@
       var s = list[i];
       this.series.push({
         name: s.name || ('系列 ' + (i + 1)),
-        data: Array.isArray(s.data) ? s.data.slice() : []
+        data: Array.isArray(s.data) ? s.data.slice(this.live ? -this.maxPoints : 0) : []
       });
     }
     this.render();
@@ -134,8 +135,8 @@
   EpChart.prototype.addPoint = function (y, x) {
     if (!this.series.length) return;
     var s = this.series[0];
-    s.data.push({ x: x || Date.now(), y: Number(y) || 0 });
-    while (s.data.length > this.maxPoints) s.data.shift();
+    s.data.push({ x: x == null ? Date.now() : x, y: Number(y) || 0 });
+    if (s.data.length > this.maxPoints) s.data.splice(0, s.data.length - this.maxPoints);
     this.render();
   };
 

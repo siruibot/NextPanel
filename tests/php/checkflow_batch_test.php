@@ -137,6 +137,17 @@ $r2 = cfb_run(
 cfb_check('流量行缺 flow 字段安全按 0 处理（恢复而非误判超流量）',
 	$r2['changes'] === array(array('localhost', 'b', 0)) && $r2['monthflow'] === 0);
 
+$invalid = cfb_run(array(
+	array('name' => 'a', 'flow_limit' => 'bad', 'status' => 2),
+	array('name' => 'b', 'flow_limit' => 1, 'status' => 'unknown'),
+	array('name' => 'c', 'status' => 2),
+	array('name' => 'd', 'flow_limit' => '0', 'status' => '2'),
+), array(
+	array('name' => 'a', 'flow' => 0), array('name' => 'b', 'flow' => 1048576),
+	array('name' => 'c', 'flow' => 0), array('name' => 'd', 'flow' => 0),
+));
+cfb_check('异常配额或状态不切换站点，明确零配额仍恢复', $invalid['changes'] === array(array('localhost', 'd', 0)));
+
 /* 3. getListflow 查询失败时不误放开任何站点 */
 $r3 = cfb_run($vhosts, false);
 

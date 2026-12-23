@@ -255,8 +255,16 @@ class ShellAPI extends API
 
 			$vh_name = isset($list_vhost['name']) && is_scalar($list_vhost['name'])
 				? strval($list_vhost['name']) : '';
-			$vh_status = isset($list_vhost['status']) ? intval($list_vhost['status']) : 0;
-			$flow_limit = isset($list_vhost['flow_limit']) ? intval($list_vhost['flow_limit']) : 0;
+			if (!isset($list_vhost['status'], $list_vhost['flow_limit'])
+				|| !in_array($list_vhost['status'], array(0, '0', 2, '2'), true)) {
+				continue;
+			}
+			$limit = $list_vhost['flow_limit'];
+			if ((!is_int($limit) && !is_string($limit)) || (string)(int)$limit !== (string)$limit || (int)$limit < 0) {
+				continue;
+			}
+			$vh_status = (int)$list_vhost['status'];
+			$flow_limit = (int)$limit;
 
 			// 流量查询失败/无该站点记录时跳过：原实现把非数组按 0 流量走
 			// 「恢复」分支，会把因超流量被关停的站点重新放开。
