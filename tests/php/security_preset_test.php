@@ -2423,6 +2423,13 @@ if (class_exists('SecpresetAPI')) {
 
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_domains'] = false;
+	foreach (array('refreshHostGuard', 'applyToVhost') as $method) {
+		$failed = $api->$method('sitehost');
+		preset_check($method . ' 域名读取失败保留已有防护且不下发',
+			!$failed['ok'] && !$failed['changed'] && !empty($failed['errors'])
+			&& $GLOBALS['pf_state']['sitehost']['chains'] === $rstate && !$GLOBALS['pf_apicalls']);
+	}
 	$GLOBALS['pf_domains'] = array(array('name' => 'only.example.com'));
 	$rh2 = $api->refreshHostGuard('sitehost');
 	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];

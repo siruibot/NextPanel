@@ -796,8 +796,9 @@ class SecpresetAPI extends API
 
 		$rows = daocall('vhostinfo', 'getInfo', array($vhost, 0));
 
+		// 查询失败不能按解绑全部域名处理，否则会删除仍有效的防护链。
 		if (!is_array($rows)) {
-			return '';
+			return false;
 		}
 
 		$alts = array();
@@ -909,6 +910,9 @@ class SecpresetAPI extends API
 		}
 
 		$pattern = $this->hostAllowPattern($vhost);
+		if ($pattern === false) {
+			return array('skipped' => false) + $this->failResult($vhost, $mode, '读取绑定域名失败，保留原有防护');
+		}
 		load_lib('pub:access');
 		$access = new Access($vhost);
 		$tables = $access->listTable();
@@ -1089,6 +1093,9 @@ class SecpresetAPI extends API
 		$updateManaged = $modeChanged || $needRefresh;
 		$updateCC = ($currentMarker !== '' && ($currentMarker !== $mode || $needRefresh));
 		$hostPattern = $this->hostAllowPattern($vhost);
+		if ($hostPattern === false) {
+			return $this->failResult($vhost, $mode, '读取绑定域名失败，保留原有防护');
+		}
 
 		/* ── 1. 防 CC ─────────────────────────────────────────── */
 		$ccErrors = array();

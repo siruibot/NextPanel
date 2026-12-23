@@ -223,7 +223,7 @@ class ShellAPI extends API
 
 		$list_vhosts = daocall('vhost', 'getListvhost', array('flow_limit'));
 
-		if (!is_array($list_vhosts)) {
+		if (!is_array($list_vhosts) || !$list_vhosts) {
 			return true;
 		}
 
@@ -242,7 +242,7 @@ class ShellAPI extends API
 
 		foreach ($list_flows as $rate_row) {
 			if (is_array($rate_row) && isset($rate_row['name']) && is_scalar($rate_row['name'])) {
-				$flow_by_name[strval($rate_row['name'])] = $rate_row;
+				$flow_by_name[strval($rate_row['name'])] = array_key_exists('flow', $rate_row) ? $rate_row['flow'] : 0;
 			}
 		}
 
@@ -265,9 +265,12 @@ class ShellAPI extends API
 				continue;
 			}
 
-			$result = $flow_by_name[$vh_name];
-			$month_flow = isset($result['flow']) && is_numeric($result['flow'])
-				? ($result['flow'] / 1024) : 0;
+			$flow = $flow_by_name[$vh_name];
+			if (!is_numeric($flow) || !is_finite((float)$flow) || $flow < 0) {
+				echo 'getMonthFlow ' . $vh_name . " failed, skip\r\n";
+				continue;
+			}
+			$month_flow = $flow / 1024;
 
 			if (0 < $flow_limit && $flow_limit * 1024 <= $month_flow) {
 				if ($vh_status == 0) {

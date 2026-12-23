@@ -148,6 +148,19 @@ ac_check('sync 仅渲染启用且合法的任务',
 	&& strpos($content, 'run 2') === false
 	&& strpos($content, 'run 3') === false);
 
+$GLOBALS['ac_tasks'] = false;
+ac_check('查询失败不撤销现有调度', $api->sync() === false
+	&& @file_get_contents($cron_file) === $content && $GLOBALS['ac_last_error'] !== '');
+$lock_file = $tmp . '/admin_cron/sync.lock';
+rename($lock_file, $lock_file . '.old');
+symlink($lock_file . '.old', $lock_file);
+$GLOBALS['ac_tasks'] = array();
+$GLOBALS['ac_last_error'] = '';
+ac_check('发布锁不可用时禁止无锁删除', $api->sync() === false
+	&& @file_get_contents($cron_file) === $content && $GLOBALS['ac_last_error'] !== '');
+unlink($lock_file);
+rename($lock_file . '.old', $lock_file);
+
 /* 2. 无启用任务时删除文件，且同步锁已释放 */
 $GLOBALS['ac_tasks'] = array(ac_task(4, 0, '* * * * *'));
 $ret = $api->sync();

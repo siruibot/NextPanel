@@ -162,6 +162,13 @@ foreach ($GLOBALS['cfb_apicalls'] as $c) {
 
 cfb_check('站点列表查询失败时提前返回且不查询流量表', !$has_flow_call);
 
+$empty = cfb_run(array(), $flows);
+cfb_check('无待巡检站点时不查询月流量表', !in_array('flow:getListflow', $empty['apicalls'], true));
+foreach (array(-1, 'invalid', '1e999', null) as $bad) {
+	$r = cfb_run($vhosts, array(array('name' => 'b', 'flow' => $bad), array('name' => 'a', 'flow' => $bad)));
+	cfb_check('异常流量读数不改变站点状态：' . var_export($bad, true), !$r['changes']);
+}
+
 /* 5. 源码断言：批量索引与移除逐站点查询 */
 $src = (string) @file_get_contents($web . '/framework/api/shell.api.php');
 $pos = strpos($src, 'public function check_flow(');

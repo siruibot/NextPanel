@@ -181,6 +181,10 @@ class AdmincronAPI extends API
 		 * 全程串行化。否则并发保存/停用/删除时，后写者可能用较早快照覆盖较新
 		 * 的 cron.d（丢失刚添加的任务），或按旧快照删掉另一请求刚写好的文件。 */
 		$lock = $this->acquireSyncLock();
+		if ($lock === false) {
+			setLastError('无法获取计划任务发布锁，未更新系统调度');
+			return false;
+		}
 
 		try {
 			return $this->syncLocked();
@@ -195,20 +199,22 @@ class AdmincronAPI extends API
 		$tasks = daocall('admincron', 'getList', array());
 		$lines = '';
 
-		if (is_array($tasks)) {
-			foreach ($tasks as $task) {
-				if (intval($task['enabled']) != 1) {
-					continue;
-				}
+		if (!is_array($tasks)) {
+			setLastError('读取计划任务失败，未更新系统调度');
+			return false;
+		}
 
-				$cron = preg_replace('/\s+/', ' ', trim(strval($task['cron'])));
-
-				if (!$this->checkCron($cron)) {
-					continue;
-				}
-
-				$lines .= $cron . ' root ' . $this->shellCommand(intval($task['id']), intval($task['flock'])) . "\n";
+		foreach ($tasks as $task) {
+			if (intval($task['enabled']) != 1) {
+				continue;
 			}
+
+			$cron = preg_replace('/\s+/', ' ', trim(strval($task['cron'])));
+			if (!$this->checkCron($cron)) {
+				continue;
+			}
+
+			$lines .= $cron . ' root ' . $this->shellCommand(intval($task['id']), intval($task['flock'])) . "\n";
 		}
 
 		$file = $this->cron_file;
@@ -274,9 +280,7 @@ class AdmincronAPI extends API
 			return false;
 		}
 
-		@chmod($tmp, 0644);
-
-		if (!@rename($tmp, $file)) {
+		if (!@chmod($tmp, 0644) || !@rename($tmp, $file)) {
 			@unlink($tmp);
 			setLastError('无法更新系统计划任务文件，请检查 /etc/cron.d 权限');
 			return false;
@@ -287,17 +291,14 @@ class AdmincronAPI extends API
 
 	/**
 	 * 获取 cron.d 发布锁（flock）：锁文件放在 admin_cron 目录，不放进
-	 * /etc/cron.d（避免 cron 加载目录出现额外文件）。拿不到锁时降级无锁继续，
-	 * 不让锁基础设施异常阻断计划任务发布本身。
+	 * /etc/cron.d（避免 cron 加载目录出现额外文件）。拿不到锁时保留上次发布结果。
 	 */
 	private function acquireSyncLock()
 	{
 		$dir = $this->logDir(false);
 		$lockfile = $dir . 'sync.lock';
 
-		/* 锁文件在 safe_dir 下：拒绝预置软链，并用独占创建避免跟随符号链接
-		 * 打开/截断到其它文件。 */
-		if (@is_link($lockfile)) {
+		if (is_link(rtrim($dir, '/')) || is_link($lockfile) || (file_exists($lockfile) && !is_file($lockfile))) {
 			return false;
 		}
 
@@ -307,11 +308,8 @@ class AdmincronAPI extends API
 			return false;
 		}
 
-		/* 被硬链接到其它文件时 flock 仍可用，但清理/轮转可能误伤；校验 inode
-		 * 链接数，异常时直接降级无锁。 */
 		$st = @fstat($fp);
-
-		if (is_array($st) && isset($st['nlink']) && intval($st['nlink']) > 1) {
+		if (!$st || $st['nlink'] !== 1 || ($st['mode'] & 0170000) !== 0100000) {
 			@fclose($fp);
 			return false;
 		}

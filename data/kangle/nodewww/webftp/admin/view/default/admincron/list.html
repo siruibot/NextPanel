@@ -177,21 +177,29 @@ $(function(){
   var logReq = null;
   function loadLog(){
     if(!logId) return;
-    $('#logBody').text('加载中…');
     if (logReq && logReq.abort) { logReq.abort(); }
+    $('#logBody').attr('aria-busy', 'true');
     logReq = $.ajax({
       type: 'get',
       url: '?c=admincron&a=logdata&id='+encodeURIComponent(logId)+'&_ts='+new Date().getTime(),
       timeout: 15000,
+      dataType: 'text',
       success: function(txt){
-        $('#logBody').text(typeof txt === 'string' ? txt : JSON.stringify(txt));
+        var body = document.getElementById('logBody');
+        var text = txt || '暂无日志';
+        if(body.textContent !== text) body.textContent = text;
       },
       error: function(xhr, status){
-        $('#logBody').text(status === 'abort' ? '已取消' : (status === 'timeout' ? '日志读取超时' : '日志读取失败'));
+        if(status !== 'abort') $('#logBody').text(status === 'timeout' ? '日志读取超时' : '日志读取失败');
+      },
+      complete: function(){
+        logReq = null;
+        $('#logBody').attr('aria-busy', 'false');
       }
     });
   }
   function openLogModal(id, name, trigger){
+    $('#logBody').text('加载中…');
     logId = id;
     logLastFocus = trigger || document.activeElement;
     $('#logTitle').text('任务日志 #'+logId+' · '+name);
@@ -202,6 +210,8 @@ $(function(){
   }
   function closeLogModal(){
     if ($('#logModal').is(':hidden')) { return; }
+    logId = 0;
+    clearTimeout(logTimer);
     $('#logModal').hide().attr('aria-hidden', 'true');
     if (logReq && logReq.abort) { logReq.abort(); logReq = null; }
     if (logLastFocus && logLastFocus.focus) { try { logLastFocus.focus(); } catch (e) {} }
@@ -224,7 +234,10 @@ $(function(){
     var url='?c=admincron&a=run', data={id:logId};
     var done=function(r){
       showMsg((r&&r.msg)||'触发失败', r&&r.success);
-      logTimer = setTimeout(loadLog, 1500);
+      if(r && r.success && data.id === logId){
+        clearTimeout(logTimer);
+        logTimer = setTimeout(loadLog, 1500);
+      }
     };
     if(typeof window.epReauthPost === 'function'){
       window.epReauthPost({
@@ -238,7 +251,9 @@ $(function(){
   $('#logClearBtn').on('click', function(){
     if(!logId) return;
     if(!confirm('清空该任务日志？')) return;
-    $.post('?c=admincron&a=clearLog', {id:logId}, function(r){
+    var id = logId;
+    $.post('?c=admincron&a=clearLog', {id:id}, function(r){
+      if(id !== logId) return;
       if(r && r.success){ loadLog(); } else { alert((r&&r.msg)||'清空失败'); }
     }, 'json').fail(function(){ alert('清空失败，请稍后重试'); });
   });
