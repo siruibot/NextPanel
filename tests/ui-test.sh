@@ -1599,7 +1599,7 @@ grep -Fq '{{$ep_brand' "$WEB/vhost/view/default/common/head.html" \
   && ok "用户中心品牌使用动态变量" || bad "用户中心品牌未使用动态变量"
 grep -Fq "define('NEXPANEL_VERSION', '3.3.0')" "$WEB/framework/runtime.php" \
   && ok "版本常量为 NEXPANEL_VERSION 3.3.0" || bad "版本常量未更新"
-grep -Fq "{{assign var='title' value=\$lang.login_admin_title}}" "$WEB/admin/view/default/login.html" \
+grep -Fq "{{assign var='title' value=\$lang.login_admin_title|default:'Admin Login'}}" "$WEB/admin/view/default/login.html" \
   && ok "后台登录标题走语言包" || bad "后台登录标题未走语言包"
 if grep -rq 'EasyPanel' "$WEB/admin/view" "$WEB/vhost/view" 2>/dev/null; then
   bad "模板仍残留 EasyPanel 品牌串"

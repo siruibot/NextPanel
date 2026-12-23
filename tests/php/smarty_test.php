@@ -130,6 +130,33 @@ foreach (array('admin', 'vhost') as $app) {
 		$app . ' 保留双大括号分隔符并关闭逐请求编译检查',
 		$smarty->getLeftDelimiter() === '{{' && $smarty->getRightDelimiter() === '}}' && !$smarty->getCompileCheck()
 	);
+	$savedGet = $_GET;
+	$smarty->assign(array('STATIC' => '/view/default/', 'role' => array('admin' => 'demo'), 'user' => array('name' => 'demo')));
+	foreach (array(
+		'默认入口' => array(array(), 'common/head.html', '?c=index&amp;a=main" class="active"'),
+		'仅控制器' => array(array('c' => 'session'), 'common/head.html', 'aria-label="Toggle menu"'),
+		'账户导航' => array(array('c' => 'session', 'a' => 'changePasswordForm'), 'common/head.html', '?c=session&amp;a=changePasswordForm" class="active"'),
+		'登录' => array(array('c' => 'session', 'a' => 'loginForm'), 'login.html', 'name="passwd"'),
+		'登录失败' => array(array('c' => 'session', 'a' => 'login'), $app === 'admin' ? 'login_error.html' : 'loginerror.html', 'Incorrect username or password.'),
+	) as $label => $case) {
+		list($_GET, $template, $marker) = $case;
+		$issues = array();
+		set_error_handler(function ($severity, $message) use (&$issues) {
+			$issues[] = $message;
+			return true;
+		});
+		try {
+			$html = $smarty->fetch($template);
+		} finally {
+			restore_error_handler();
+			$_GET = $savedGet;
+		}
+		smarty_test_check($app . ' ' . $label . ' 无告警且内容正确', !$issues && strpos($html, $marker) !== false, implode('; ', array_unique($issues)));
+	}
+	$smarty->assign('lang', array('header_menu_toggle' => '<Menu>', 'role_vhost_user' => '<User>'));
+	$html = $smarty->fetch('common/head.html');
+	smarty_test_check($app . ' 菜单和角色备用文案转义', strpos($html, 'aria-label="&lt;Menu&gt;"') !== false
+		&& ($app !== 'vhost' || strpos($html, '&lt;User&gt;') !== false));
 }
 
 $fixture = $tmp . '/fixture';

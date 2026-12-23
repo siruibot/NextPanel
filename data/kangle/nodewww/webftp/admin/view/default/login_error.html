@@ -1,5 +1,5 @@
 {{assign var='layout_type' value='login'}}
-{{assign var='title' value=$lang.login_error_title}}
+{{assign var='title' value=$lang.login_error_title|default:'Login Failed'}}
 {{include file='common/head.html'}}
 
 <div class="login-page">
@@ -31,7 +31,7 @@
 
   <div class="login-form-wrap">
     <details class="ep-lang-menu ep-lang-menu--floating">
-      <summary class="ep-lang-trigger" aria-label="{{$lang.lang_switch|escape|default:'Language'}}">
+      <summary class="ep-lang-trigger" aria-label="{{$lang.lang_switch|default:'Language'|escape}}">
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 2.6 15.3 0 18"/><path d="M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>
         <span class="ep-lang-short">{{$ep_locale_short|escape|default:'EN'}}</span>
         <svg class="ep-lang-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -59,13 +59,13 @@
         <div class="form-group">
           <label for="username">{{$lang.login_username|default:'Username'}}</label>
           <div class="controls">
-            <input id="username" type="text" name="username" placeholder="{{$lang.login_username_ph|escape|default:'Enter username'}}" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" autofocus />
+            <input id="username" type="text" name="username" placeholder="{{$lang.login_username_ph|default:'Enter username'|escape}}" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" autofocus />
           </div>
         </div>
         <div class="form-group">
           <label for="passwd">{{$lang.login_password|default:'Password'}}</label>
           <div class="controls">
-            <input id="passwd" type="password" name="passwd" placeholder="{{$lang.login_password_ph|escape|default:'Enter password'}}" autocomplete="current-password" />
+            <input id="passwd" type="password" name="passwd" placeholder="{{$lang.login_password_ph|default:'Enter password'|escape}}" autocomplete="current-password" />
           </div>
         </div>
         {{if $img}}
@@ -73,8 +73,8 @@
           <label for="imgnumber">{{$lang.login_captcha|default:'Captcha'}}</label>
           <div class="controls">
             <div class="ep-flex ep-gap-2">
-              <input id="imgnumber" type="text" name="imgnumber" placeholder="{{$lang.login_captcha_ph|escape|default:'Captcha'}}" autocomplete="off" class="ep-flex-1" />
-              <img class="ep-captcha-img" width="{{$captcha_width|default:150}}" height="{{$captcha_height|default:40}}" decoding="async" src="?c=session&amp;a=initImg&amp;action=init" data-ep-call="ep_captcha_refresh" alt="{{$lang.login_captcha|escape|default:'Captcha'}}" />
+              <input id="imgnumber" type="text" name="imgnumber" placeholder="{{$lang.login_captcha_ph|default:'Captcha'|escape}}" autocomplete="off" class="ep-flex-1" />
+              <img class="ep-captcha-img" width="{{$captcha_width|default:150}}" height="{{$captcha_height|default:40}}" decoding="async" src="?c=session&amp;a=initImg&amp;action=init" data-ep-call="ep_captcha_refresh" alt="{{$lang.login_captcha|default:'Captcha'|escape}}" />
             </div>
           </div>
         </div>

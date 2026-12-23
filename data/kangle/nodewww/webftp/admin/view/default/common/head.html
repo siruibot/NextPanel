@@ -40,6 +40,8 @@ html[data-theme="dark"]{background:#0d1019}
     登录页也加载，保证登录按钮同样有提交中状态。 *}}
 <script src="/style/public.js?v={{$ep_asset_ver}}" defer></script>
 {{* 登录页只加载主题 CSS + 轻量交互脚本：不需要 jQuery / 弹层 / CSRF 全局钩子 / 图标库 *}}
+{{assign var='__ep_c' value=$smarty.get.c|default:'index'}}
+{{assign var='__ep_a' value=$smarty.get.a|default:''}}
 {{if $layout_type != 'login'}}
 <script src="/style/jquery.js?v={{$ep_asset_ver}}"></script>
 {{* 必须在 jQuery 之后、其它业务脚本之前：csrf.js 用 $.ajaxPrefilter 注册全局钩子，
@@ -255,51 +257,51 @@ document.addEventListener('DOMContentLoaded', function(){
         <h1>{{$ep_brand|escape|default:'NextPanel'}}</h1>
         <p>{{$ep_brand_core|escape|default:'Next-Gen Engine Core'}} · {{$ep_brand_cdn|escape|default:'Next-Gen Intelligent CDN'}}</p>
       </div>
-      <button type="button" class="sidebar-close" aria-label="{{$lang.header_close_menu|escape|default:'Close menu'}}"><i data-lucide="x"></i></button>
+      <button type="button" class="sidebar-close" aria-label="{{$lang.header_close_menu|default:'Close menu'|escape}}"><i data-lucide="x"></i></button>
     </div>
-    <nav class="ep-sidebar-nav" aria-label="{{$lang.nav_server|escape|default:'Main navigation'}}">
+    <nav class="ep-sidebar-nav" aria-label="{{$lang.nav_server|default:'Main navigation'|escape}}">
       <div class="nav-section-title">{{$lang.nav_server|default:'Server'}}</div>
       <ul>
-        <li><a href="?c=index&amp;a=main" class="{{if $smarty.get.c|default:'index'=='index'}}active{{/if}}"><i data-lucide="monitor"></i>{{$lang.nav_server_info|default:'Server Info'}}</a></li>
-        <li><a href="?c=nodes&amp;a=editForm&amp;name=localhost" class="{{if $smarty.get.c=='nodes' && $smarty.get.a=='editForm'}}active{{/if}}"><i data-lucide="settings"></i>{{$lang.nav_server_settings|default:'Server Settings'}}</a></li>
-        <li><a href="?c=nodes&amp;a=initForm&amp;name=localhost" class="{{if $smarty.get.c=='nodes' && $smarty.get.a=='initForm'}}active{{/if}}"><i data-lucide="refresh-cw"></i>{{$lang.nav_server_init|default:'Initialize Server'}}</a></li>
+        <li><a href="?c=index&amp;a=main" class="{{if $__ep_c=='index'}}active{{/if}}"><i data-lucide="monitor"></i>{{$lang.nav_server_info|default:'Server Info'}}</a></li>
+        <li><a href="?c=nodes&amp;a=editForm&amp;name=localhost" class="{{if $__ep_c=='nodes' && $__ep_a=='editForm'}}active{{/if}}"><i data-lucide="settings"></i>{{$lang.nav_server_settings|default:'Server Settings'}}</a></li>
+        <li><a href="?c=nodes&amp;a=initForm&amp;name=localhost" class="{{if $__ep_c=='nodes' && $__ep_a=='initForm'}}active{{/if}}"><i data-lucide="refresh-cw"></i>{{$lang.nav_server_init|default:'Initialize Server'}}</a></li>
         {{if $dbadmin_url}}<li><a href="{{$dbadmin_url}}" target="_blank" rel="noopener noreferrer"><i data-lucide="database"></i>{{$lang.nav_mysql|default:'MySQL'}}</a></li>{{/if}}
-        <li><a href="?c=nodes&amp;a=virtualhost" class="{{if $smarty.get.c=='nodes' && $smarty.get.a=='virtualhost'}}active{{/if}}"><i data-lucide="globe"></i>{{$lang.nav_vhost_settings|default:'Virtual Hosts'}}</a></li>
+        <li><a href="?c=nodes&amp;a=virtualhost" class="{{if $__ep_c=='nodes' && $__ep_a=='virtualhost'}}active{{/if}}"><i data-lucide="globe"></i>{{$lang.nav_vhost_settings|default:'Virtual Hosts'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_site|default:'Websites'}}</div>
       <ul>
-        <li><a href="?c=vhost&amp;a=pageVhost" class="{{if $smarty.get.c=='vhost'}}active{{/if}}"><i data-lucide="globe"></i>{{$lang.nav_all_sites|default:'All Websites'}}</a></li>
-        <li><a href="?c=product&amp;a=sellForm&amp;product=vhost" class="{{if $smarty.get.c=='product' && $smarty.get.a=='sellForm'}}active{{/if}}"><i data-lucide="plus-circle"></i>{{$lang.nav_new_site|default:'Add Website'}}</a></li>
-        <li><a href="?c=vhostproduct&amp;a=pageListProduct" class="{{if $smarty.get.c=='vhostproduct'}}active{{/if}}"><i data-lucide="list"></i>{{$lang.nav_product_list|default:'Products'}}</a></li>
+        <li><a href="?c=vhost&amp;a=pageVhost" class="{{if $__ep_c=='vhost'}}active{{/if}}"><i data-lucide="globe"></i>{{$lang.nav_all_sites|default:'All Websites'}}</a></li>
+        <li><a href="?c=product&amp;a=sellForm&amp;product=vhost" class="{{if $__ep_c=='product' && $__ep_a=='sellForm'}}active{{/if}}"><i data-lucide="plus-circle"></i>{{$lang.nav_new_site|default:'Add Website'}}</a></li>
+        <li><a href="?c=vhostproduct&amp;a=pageListProduct" class="{{if $__ep_c=='vhostproduct'}}active{{/if}}"><i data-lucide="list"></i>{{$lang.nav_product_list|default:'Products'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_other|default:'Settings'}}</div>
       <ul>
-        <li><a href="?c=manynode&amp;a=pageList" class="{{if $smarty.get.c=='manynode'}}active{{/if}}"><i data-lucide="layers"></i>{{$lang.nav_multi_node|default:'Multi-Node'}}</a></li>
-        <li><a href="?c=certdeploy&amp;a=pageList" class="{{if $smarty.get.c=='certdeploy'}}active{{/if}}"><i data-lucide="send"></i>{{$lang.nav_cert_deploy|default:'Certificate Deploy'}}</a></li>
-        <li><a href="?c=backup&amp;a=addForm" class="{{if $smarty.get.c=='backup'}}active{{/if}}"><i data-lucide="archive"></i>{{$lang.nav_backup|default:'Backup & Restore'}}</a></li>
-        <li><a href="?c=backupremote&amp;a=addForm" class="{{if $smarty.get.c=='backupremote'}}active{{/if}}"><i data-lucide="cloud-upload"></i>{{$lang.nav_backup_remote|default:'Remote Backup'}}</a></li>
-        <li><a href="?c=migrate&amp;a=index" class="{{if $smarty.get.c=='migrate'}}active{{/if}}"><i data-lucide="arrow-left-right"></i>{{$lang.nav_migrate|default:'Data Migration'}}</a></li>
-        <li><a href="?c=flow&amp;a=flowSort&amp;t=day" class="{{if $smarty.get.c=='flow'}}active{{/if}}"><i data-lucide="bar-chart"></i>{{$lang.nav_traffic|default:'Traffic Ranking'}}</a></li>
-        <li><a href="?c=acmessl&amp;a=index" class="{{if $smarty.get.c=='acmessl' && $smarty.get.a!='dnsconfig'}}active{{/if}}"><i data-lucide="shield-check"></i>{{$lang.nav_ssl_cert|default:'SSL Certificates'}}</a></li>
-        <li><a href="?c=acmessl&amp;a=dnsconfig" class="{{if $smarty.get.c=='acmessl' && $smarty.get.a=='dnsconfig'}}active{{/if}}"><i data-lucide="key-round"></i>{{$lang.nav_dns_cred|default:'Intelligent DNS Credentials'}}</a></li>
-        <li><a href="?c=security&amp;a=addFrom" class="{{if $smarty.get.c=='security'}}active{{/if}}"><i data-lucide="shield"></i>{{$lang.nav_security_settings|default:'Security Settings'}}</a></li>
+        <li><a href="?c=manynode&amp;a=pageList" class="{{if $__ep_c=='manynode'}}active{{/if}}"><i data-lucide="layers"></i>{{$lang.nav_multi_node|default:'Multi-Node'}}</a></li>
+        <li><a href="?c=certdeploy&amp;a=pageList" class="{{if $__ep_c=='certdeploy'}}active{{/if}}"><i data-lucide="send"></i>{{$lang.nav_cert_deploy|default:'Certificate Deploy'}}</a></li>
+        <li><a href="?c=backup&amp;a=addForm" class="{{if $__ep_c=='backup'}}active{{/if}}"><i data-lucide="archive"></i>{{$lang.nav_backup|default:'Backup & Restore'}}</a></li>
+        <li><a href="?c=backupremote&amp;a=addForm" class="{{if $__ep_c=='backupremote'}}active{{/if}}"><i data-lucide="cloud-upload"></i>{{$lang.nav_backup_remote|default:'Remote Backup'}}</a></li>
+        <li><a href="?c=migrate&amp;a=index" class="{{if $__ep_c=='migrate'}}active{{/if}}"><i data-lucide="arrow-left-right"></i>{{$lang.nav_migrate|default:'Data Migration'}}</a></li>
+        <li><a href="?c=flow&amp;a=flowSort&amp;t=day" class="{{if $__ep_c=='flow'}}active{{/if}}"><i data-lucide="bar-chart"></i>{{$lang.nav_traffic|default:'Traffic Ranking'}}</a></li>
+        <li><a href="?c=acmessl&amp;a=index" class="{{if $__ep_c=='acmessl' && $__ep_a!='dnsconfig'}}active{{/if}}"><i data-lucide="shield-check"></i>{{$lang.nav_ssl_cert|default:'SSL Certificates'}}</a></li>
+        <li><a href="?c=acmessl&amp;a=dnsconfig" class="{{if $__ep_c=='acmessl' && $__ep_a=='dnsconfig'}}active{{/if}}"><i data-lucide="key-round"></i>{{$lang.nav_dns_cred|default:'Intelligent DNS Credentials'}}</a></li>
+        <li><a href="?c=security&amp;a=addFrom" class="{{if $__ep_c=='security'}}active{{/if}}"><i data-lucide="shield"></i>{{$lang.nav_security_settings|default:'Security Settings'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_ops|default:'Operations'}}</div>
       <ul>
-        <li><a href="?c=admincron&amp;a=index" class="{{if $smarty.get.c=='admincron'}}active{{/if}}"><i data-lucide="clock"></i>{{$lang.nav_cron|default:'Scheduled Tasks'}}</a></li>
-        <li><a href="?c=docker&amp;a=pageList" class="{{if $smarty.get.c=='docker'}}active{{/if}}"><i data-lucide="box"></i>{{$lang.nav_docker|default:'Virtualized Containers'}}</a></li>
-        <li><a href="?c=health&amp;a=index" class="{{if $smarty.get.c=='health'}}active{{/if}}"><i data-lucide="activity"></i>{{$lang.nav_health|default:'Health Checks'}}</a></li>
-        <li><a href="?c=host&amp;a=index" class="{{if $smarty.get.c=='host'}}active{{/if}}"><i data-lucide="shield-alert"></i>{{$lang.nav_host_security|default:'Host Security'}}</a></li>
-        <li><a href="?c=filemanager&amp;a=index" class="{{if $smarty.get.c=='filemanager'}}active{{/if}}"><i data-lucide="folder"></i>{{$lang.nav_filemanager|default:'File Manager'}}</a></li>
-        <li><a href="?c=notify&amp;a=pageList" class="{{if $smarty.get.c=='notify'}}active{{/if}}"><i data-lucide="bell"></i>{{$lang.nav_notify|default:'Notification Channels'}}</a></li>
+        <li><a href="?c=admincron&amp;a=index" class="{{if $__ep_c=='admincron'}}active{{/if}}"><i data-lucide="clock"></i>{{$lang.nav_cron|default:'Scheduled Tasks'}}</a></li>
+        <li><a href="?c=docker&amp;a=pageList" class="{{if $__ep_c=='docker'}}active{{/if}}"><i data-lucide="box"></i>{{$lang.nav_docker|default:'Virtualized Containers'}}</a></li>
+        <li><a href="?c=health&amp;a=index" class="{{if $__ep_c=='health'}}active{{/if}}"><i data-lucide="activity"></i>{{$lang.nav_health|default:'Health Checks'}}</a></li>
+        <li><a href="?c=host&amp;a=index" class="{{if $__ep_c=='host'}}active{{/if}}"><i data-lucide="shield-alert"></i>{{$lang.nav_host_security|default:'Host Security'}}</a></li>
+        <li><a href="?c=filemanager&amp;a=index" class="{{if $__ep_c=='filemanager'}}active{{/if}}"><i data-lucide="folder"></i>{{$lang.nav_filemanager|default:'File Manager'}}</a></li>
+        <li><a href="?c=notify&amp;a=pageList" class="{{if $__ep_c=='notify'}}active{{/if}}"><i data-lucide="bell"></i>{{$lang.nav_notify|default:'Notification Channels'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_account|default:'Account'}}</div>
       <ul>
-        <li><a href="?c=session&amp;a=changePasswordForm" class="{{if $smarty.get.c=='session' && $smarty.get.a=='changePasswordForm'}}active{{/if}}"><i data-lucide="key"></i>{{$lang.nav_account_edit|default:'Account Settings'}}</a></li>
+        <li><a href="?c=session&amp;a=changePasswordForm" class="{{if $__ep_c=='session' && $__ep_a=='changePasswordForm'}}active{{/if}}"><i data-lucide="key"></i>{{$lang.nav_account_edit|default:'Account Settings'}}</a></li>
         <li><a href="#" data-ep-post="?c=session&amp;a=logout"><i data-lucide="log-out"></i>{{$lang.nav_logout|default:'Sign Out'}}</a></li>
       </ul>
     </nav>
@@ -316,14 +318,14 @@ document.addEventListener('DOMContentLoaded', function(){
   <main class="ep-main" id="epMainContent" role="main" tabindex="-1">
     <header class="ep-header">
       <div class="ep-breadcrumb">
-        <button type="button" class="menu-toggle" aria-label="{{$lang.header_menu_toggle|escape|default:'Toggle menu'}}" aria-expanded="false" aria-controls="epSidebar"><i data-lucide="menu"></i></button>
+        <button type="button" class="menu-toggle" aria-label="{{$lang.header_menu_toggle|default:'Toggle menu'|escape}}" aria-expanded="false" aria-controls="epSidebar"><i data-lucide="menu"></i></button>
         <a href="?c=index&amp;a=main">{{$lang.header_home|default:'Home'}}</a>
         <span class="sep">/</span>
         <span class="current">{{$breadcrumb|escape|default:$lang.header_current|default:'Current Page'}}</span>
       </div>
       <div class="ep-header-actions">
         <details class="ep-lang-menu">
-          <summary class="ep-lang-trigger" aria-label="{{$lang.lang_switch|escape|default:'Language'}}" title="{{$lang.lang_switch|escape|default:'Language'}}">
+          <summary class="ep-lang-trigger" aria-label="{{$lang.lang_switch|default:'Language'|escape}}" title="{{$lang.lang_switch|default:'Language'|escape}}">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 2.6 15.3 0 18"/><path d="M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>
             <span class="ep-lang-short">{{$ep_locale_short|escape|default:'EN'}}</span>
             <svg class="ep-lang-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -338,7 +340,7 @@ document.addEventListener('DOMContentLoaded', function(){
             {{/foreach}}
           </div>
         </details>
-        <button type="button" id="epThemeToggle" class="btn btn-sm btn-secondary" title="{{$lang.header_theme_title|escape|default:'Toggle theme (auto / light / dark)'}}" aria-label="{{$lang.header_theme|escape|default:'Toggle theme'}}">
+        <button type="button" id="epThemeToggle" class="btn btn-sm btn-secondary" title="{{$lang.header_theme_title|default:'Toggle theme (auto / light / dark)'|escape}}" aria-label="{{$lang.header_theme|default:'Toggle theme'|escape}}">
           <i data-lucide="sun"></i>
           <span class="theme-label">{{$lang.theme_light|default:'Light'}}</span>
         </button>
@@ -346,7 +348,7 @@ document.addEventListener('DOMContentLoaded', function(){
         <a href="#" data-ep-post="?c=session&amp;a=logout" class="btn btn-sm btn-danger">{{$lang.header_logout|default:'Sign Out'}}</a>
       </div>
     </header>
-    {{assign var='__ep_c' value=$smarty.get.c|default:'index'}}
+
     {{if !$hide_page_header && $__ep_c != 'index'}}
     <div class="ep-page-head-wrap">
       <header class="ep-page-header">

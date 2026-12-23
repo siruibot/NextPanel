@@ -38,6 +38,8 @@ html[data-theme="dark"]{background:#0d1019}
     登录页也加载，保证登录按钮同样有提交中状态。 *}}
 <script src="/style/public.js?v={{$ep_asset_ver}}" defer></script>
 {{* 登录页只加载主题 CSS + 轻量交互脚本：不需要 jQuery / 弹层 / 图标库 *}}
+{{assign var='__ep_c' value=$smarty.get.c|default:'index'}}
+{{assign var='__ep_a' value=$smarty.get.a|default:''}}
 {{if $layout_type != 'login'}}
 {{* CSRF：Control 基类已向所有模板 assign token；csrf.js 读取 meta 后给所有 $.ajax 与
     原生 POST 表单注入 _csrf。vhost 写请求已 enforce token（sso 免密登录自带签名校验而豁免，
@@ -218,7 +220,7 @@ document.addEventListener('DOMContentLoaded', function(){
 <a class="ep-skip-link" href="#epMainContent">{{$lang.a11y_skip|default:'Skip to main content'|escape}}</a>
 {{/if}}
 
-{{if $layout_type == 'login' || ($smarty.get.c == 'session' && ($smarty.get.a == 'loginForm' || $smarty.get.a == 'login'))}}
+{{if $layout_type == 'login' || ($__ep_c == 'session' && ($__ep_a == 'loginForm' || $__ep_a == 'login'))}}
 <!-- 登录页：head.html 不输出外壳，由 login.html 自行提供 -->
 {{else}}
 <div class="ep-layout">
@@ -235,69 +237,69 @@ document.addEventListener('DOMContentLoaded', function(){
         <h1>{{$ep_brand|escape|default:'NextPanel'}}</h1>
         <p>{{$ep_brand_core|escape|default:'Next-Gen Engine Core'}} · {{$ep_brand_cdn|escape|default:'Next-Gen Intelligent CDN'}}</p>
       </div>
-      <button type="button" class="sidebar-close" aria-label="{{$lang.header_close_menu|escape|default:'Close menu'}}"><i data-lucide="x"></i></button>
+      <button type="button" class="sidebar-close" aria-label="{{$lang.header_close_menu|default:'Close menu'|escape}}"><i data-lucide="x"></i></button>
     </div>
-    <nav class="ep-sidebar-nav" aria-label="{{$lang.nav_overview|escape|default:'Main navigation'}}">
+    <nav class="ep-sidebar-nav" aria-label="{{$lang.nav_overview|default:'Main navigation'|escape}}">
       <div class="nav-section-title">{{$lang.nav_overview|default:'Overview'}}</div>
       <ul>
-        <li><a href="?c=index&amp;a=main" class="{{if $smarty.get.c|default:'index'=='index'}}active{{/if}}"><i data-lucide="home"></i> {{$lang.nav_host_info|default:'Host Info'}}</a></li>
+        <li><a href="?c=index&amp;a=main" class="{{if $__ep_c=='index'}}active{{/if}}"><i data-lucide="home"></i> {{$lang.nav_host_info|default:'Host Info'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_site|default:'Websites'}}</div>
       <ul>
-        <li><a href="?c=domain&amp;a=show" class="{{if $smarty.get.c=='domain'}}active{{/if}}"><i data-lucide="globe"></i> {{$lang.nav_domain|default:'Domains'}}</a></li>
-        <li><a href="?c=webftp&amp;a=enter" class="{{if $smarty.get.c=='webftp'}}active{{/if}}"><i data-lucide="folder"></i> {{$lang.nav_filemanager|default:'File Manager'}}</a></li>
-        <li><a href="?c=indexfile&amp;a=indexfilefrom" class="{{if $smarty.get.c=='indexfile'}}active{{/if}}"><i data-lucide="file-text"></i> {{$lang.nav_default_docs|default:'Default Documents'}}</a></li>
+        <li><a href="?c=domain&amp;a=show" class="{{if $__ep_c=='domain'}}active{{/if}}"><i data-lucide="globe"></i> {{$lang.nav_domain|default:'Domains'}}</a></li>
+        <li><a href="?c=webftp&amp;a=enter" class="{{if $__ep_c=='webftp'}}active{{/if}}"><i data-lucide="folder"></i> {{$lang.nav_filemanager|default:'File Manager'}}</a></li>
+        <li><a href="?c=indexfile&amp;a=indexfilefrom" class="{{if $__ep_c=='indexfile'}}active{{/if}}"><i data-lucide="file-text"></i> {{$lang.nav_default_docs|default:'Default Documents'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_database|default:'Database'}}</div>
       <ul>
-        <li><a href="?c=index&amp;a=dbadmin" class="{{if $smarty.get.c=='index' && $smarty.get.a=='dbadmin'}}active{{/if}}"><i data-lucide="database"></i> MySQL</a></li>
+        <li><a href="?c=index&amp;a=dbadmin" class="{{if $__ep_c=='index' && $__ep_a=='dbadmin'}}active{{/if}}"><i data-lucide="database"></i> MySQL</a></li>
         {{* <li><a href="?c=index&amp;a=dbadmin" class=""><i data-lucide="server"></i> SQL Server</a></li> *}}
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_security|default:'Security & Acceleration'}}</div>
       <ul>
-        <li><a href="?c=ssl&amp;a=sslForm" class="{{if $smarty.get.c=='ssl'}}active{{/if}}"><i data-lucide="lock"></i> {{$lang.nav_ssl_cert|default:'SSL Certificates'}}</a></li>
-        <li><a href="?c=certledger&amp;a=list" class="{{if $smarty.get.c=='certledger'}}active{{/if}}"><i data-lucide="badge-check"></i> {{$lang.nav_cert_ledger|default:'Certificate Ledger'}}</a></li>
-        <li><a href="?c=protection&amp;a=addProtectionTableFrom" class="{{if $smarty.get.c=='protection'}}active{{/if}}"><i data-lucide="shield"></i> {{$lang.nav_hotlink|default:'Hotlink Protection'}}</a></li>
-        <li><a href="?c=banip&amp;a=addTableFrom" class="{{if $smarty.get.c=='banip'}}active{{/if}}"><i data-lucide="ban"></i> {{$lang.nav_ip_black|default:'IP Blacklist'}}</a></li>
-        <li><a href="?c=whitelist&amp;a=addTableFrom" class="{{if $smarty.get.c=='whitelist'}}active{{/if}}"><i data-lucide="shield-check"></i> {{$lang.nav_ip_white|default:'IP Whitelist'}}</a></li>
-        <li><a href="?c=realip&amp;a=realipForm" class="{{if $smarty.get.c=='realip'}}active{{/if}}"><i data-lucide="arrow-right-left"></i> {{$lang.nav_real_ip|default:'Real IP'}}</a></li>
-        {{if $geo_supported}}<li><a href="?c=geoip&amp;a=show" class="{{if $smarty.get.c=='geoip'}}active{{/if}}"><i data-lucide="globe-lock"></i> {{$lang.nav_geo|default:'Geo Blocking'}}</a></li>{{/if}}
-        <li><a href="?c=antisql&amp;a=antisqlfrom" class="{{if $smarty.get.c=='antisql'}}active{{/if}}"><i data-lucide="shield-alert"></i> {{$lang.nav_sql_guard|default:'SQL Injection Protection'}}</a></li>
-        <li><a href="?c=antiupload&amp;a=antiuploadfrom" class="{{if $smarty.get.c=='antiupload'}}active{{/if}}"><i data-lucide="shield-check"></i> {{$lang.nav_upload_guard|default:'Upload Protection'}}</a></li>
-        <li><a href="?c=webwaf&amp;a=webwafFrom" class="{{if $smarty.get.c=='webwaf'}}active{{/if}}"><i data-lucide="shield-half"></i> {{$lang.nav_waf|default:'WAF'}}</a></li>
+        <li><a href="?c=ssl&amp;a=sslForm" class="{{if $__ep_c=='ssl'}}active{{/if}}"><i data-lucide="lock"></i> {{$lang.nav_ssl_cert|default:'SSL Certificates'}}</a></li>
+        <li><a href="?c=certledger&amp;a=list" class="{{if $__ep_c=='certledger'}}active{{/if}}"><i data-lucide="badge-check"></i> {{$lang.nav_cert_ledger|default:'Certificate Ledger'}}</a></li>
+        <li><a href="?c=protection&amp;a=addProtectionTableFrom" class="{{if $__ep_c=='protection'}}active{{/if}}"><i data-lucide="shield"></i> {{$lang.nav_hotlink|default:'Hotlink Protection'}}</a></li>
+        <li><a href="?c=banip&amp;a=addTableFrom" class="{{if $__ep_c=='banip'}}active{{/if}}"><i data-lucide="ban"></i> {{$lang.nav_ip_black|default:'IP Blacklist'}}</a></li>
+        <li><a href="?c=whitelist&amp;a=addTableFrom" class="{{if $__ep_c=='whitelist'}}active{{/if}}"><i data-lucide="shield-check"></i> {{$lang.nav_ip_white|default:'IP Whitelist'}}</a></li>
+        <li><a href="?c=realip&amp;a=realipForm" class="{{if $__ep_c=='realip'}}active{{/if}}"><i data-lucide="arrow-right-left"></i> {{$lang.nav_real_ip|default:'Real IP'}}</a></li>
+        {{if $geo_supported}}<li><a href="?c=geoip&amp;a=show" class="{{if $__ep_c=='geoip'}}active{{/if}}"><i data-lucide="globe-lock"></i> {{$lang.nav_geo|default:'Geo Blocking'}}</a></li>{{/if}}
+        <li><a href="?c=antisql&amp;a=antisqlfrom" class="{{if $__ep_c=='antisql'}}active{{/if}}"><i data-lucide="shield-alert"></i> {{$lang.nav_sql_guard|default:'SQL Injection Protection'}}</a></li>
+        <li><a href="?c=antiupload&amp;a=antiuploadfrom" class="{{if $__ep_c=='antiupload'}}active{{/if}}"><i data-lucide="shield-check"></i> {{$lang.nav_upload_guard|default:'Upload Protection'}}</a></li>
+        <li><a href="?c=webwaf&amp;a=webwafFrom" class="{{if $__ep_c=='webwaf'}}active{{/if}}"><i data-lucide="shield-half"></i> {{$lang.nav_waf|default:'WAF'}}</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_cache|default:'Cache & Optimization'}}</div>
       <ul>
-        <li><a href="?c=cache&amp;a=cachefrom" class="{{if $smarty.get.c=='cache'}}active{{/if}}"><i data-lucide="zap"></i> {{$lang.nav_page_cache|default:'Page Cache'}}</a></li>
-        <li><a href="?c=cacheclean&amp;a=cachecleanfrom" class="{{if $smarty.get.c=='cacheclean'}}active{{/if}}"><i data-lucide="eraser"></i> {{$lang.nav_cache_clean|default:'Purge Cache'}}</a></li>
-        <li><a href="?c=cdn&amp;a=addTableFrom" class="{{if $smarty.get.c=='cdn'}}active{{/if}}"><i data-lucide="map"></i> {{$lang.nav_cdn|default:'Intelligent CDN'}}</a></li>
-        <li><a href="?c=http3&amp;a=show" class="{{if $smarty.get.c=='http3'}}active{{/if}}"><i data-lucide="wifi"></i> HTTP/3</a></li>
+        <li><a href="?c=cache&amp;a=cachefrom" class="{{if $__ep_c=='cache'}}active{{/if}}"><i data-lucide="zap"></i> {{$lang.nav_page_cache|default:'Page Cache'}}</a></li>
+        <li><a href="?c=cacheclean&amp;a=cachecleanfrom" class="{{if $__ep_c=='cacheclean'}}active{{/if}}"><i data-lucide="eraser"></i> {{$lang.nav_cache_clean|default:'Purge Cache'}}</a></li>
+        <li><a href="?c=cdn&amp;a=addTableFrom" class="{{if $__ep_c=='cdn'}}active{{/if}}"><i data-lucide="map"></i> {{$lang.nav_cdn|default:'Intelligent CDN'}}</a></li>
+        <li><a href="?c=http3&amp;a=show" class="{{if $__ep_c=='http3'}}active{{/if}}"><i data-lucide="wifi"></i> HTTP/3</a></li>
         {{* Gzip 压缩：本构建无对应控制器（?c=gzip 点击必崩），已从导航移除 *}}
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_rules|default:'Rewrite & Rules'}}</div>
       <ul>
-        <li><a href="?c=rewrite&amp;a=rewriteFrom" class="{{if $smarty.get.c=='rewrite'}}active{{/if}}"><i data-lucide="file-code"></i> {{$lang.nav_rewrite|default:'URL Rewrite'}}</a></li>
-        <li><a href="?c=mime&amp;a=mimefrom" class="{{if $smarty.get.c=='mime'}}active{{/if}}"><i data-lucide="clipboard-list"></i> {{$lang.nav_mime|default:'MIME Types'}}</a></li>
-        <li><a href="?c=response&amp;a=gzipFrom" class="{{if $smarty.get.c=='response'}}active{{/if}}"><i data-lucide="arrow-up-from-line"></i> {{$lang.nav_response_headers|default:'Response Headers'}}</a></li>
-        <li><a href="?c=hsts&amp;a=hstsFrom" class="{{if $smarty.get.c=='hsts'}}active{{/if}}"><i data-lucide="lock-keyhole"></i> HSTS</a></li>
+        <li><a href="?c=rewrite&amp;a=rewriteFrom" class="{{if $__ep_c=='rewrite'}}active{{/if}}"><i data-lucide="file-code"></i> {{$lang.nav_rewrite|default:'URL Rewrite'}}</a></li>
+        <li><a href="?c=mime&amp;a=mimefrom" class="{{if $__ep_c=='mime'}}active{{/if}}"><i data-lucide="clipboard-list"></i> {{$lang.nav_mime|default:'MIME Types'}}</a></li>
+        <li><a href="?c=response&amp;a=gzipFrom" class="{{if $__ep_c=='response'}}active{{/if}}"><i data-lucide="arrow-up-from-line"></i> {{$lang.nav_response_headers|default:'Response Headers'}}</a></li>
+        <li><a href="?c=hsts&amp;a=hstsFrom" class="{{if $__ep_c=='hsts'}}active{{/if}}"><i data-lucide="lock-keyhole"></i> HSTS</a></li>
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_tools|default:'Tools'}}</div>
       <ul>
-        <li><a href="?c=cron&amp;a=index" class="{{if $smarty.get.c=='cron'}}active{{/if}}"><i data-lucide="clock"></i> {{$lang.nav_cron|default:'Scheduled Tasks'}}</a></li>
-        <li><a href="?c=shell&amp;a=index" class="{{if $smarty.get.c=='shell'}}active{{/if}}"><i data-lucide="terminal"></i> {{$lang.nav_shell|default:'Web Shell'}}</a></li>
+        <li><a href="?c=cron&amp;a=index" class="{{if $__ep_c=='cron'}}active{{/if}}"><i data-lucide="clock"></i> {{$lang.nav_cron|default:'Scheduled Tasks'}}</a></li>
+        <li><a href="?c=shell&amp;a=index" class="{{if $__ep_c=='shell'}}active{{/if}}"><i data-lucide="terminal"></i> {{$lang.nav_shell|default:'Web Shell'}}</a></li>
         {{* 子目录绑定：本构建无对应控制器（?c=subdir 点击必崩），已从导航移除 *}}
         {{* 访问日志：本构建无对应控制器（?c=log 点击必崩），已从导航移除 *}}
       </ul>
 
       <div class="nav-section-title">{{$lang.nav_account|default:'Account'}}</div>
       <ul>
-        <li><a href="?c=session&amp;a=changePasswordForm" class="{{if $smarty.get.c=='session' && $smarty.get.a=='changePasswordForm'}}active{{/if}}"><i data-lucide="key"></i> {{$lang.nav_change_pwd|default:'Change Password'}}</a></li>
+        <li><a href="?c=session&amp;a=changePasswordForm" class="{{if $__ep_c=='session' && $__ep_a=='changePasswordForm'}}active{{/if}}"><i data-lucide="key"></i> {{$lang.nav_change_pwd|default:'Change Password'}}</a></li>
         <li><a href="#" data-ep-post="?c=session&amp;a=logout"><i data-lucide="log-out"></i> {{$lang.nav_logout|default:'Sign Out'}}</a></li>
       </ul>
     </nav>
@@ -306,7 +308,7 @@ document.addEventListener('DOMContentLoaded', function(){
         <div class="ep-avatar">{{if $user.name}}{{$user.name|substr:0:1|upper|escape}}{{else}}U{{/if}}</div>
         <div>
           <div class="user-name">{{$user.name|escape|default:$vhost}}</div>
-          <div class="user-role">{{$user.product_name|escape|default:$lang.role_vhost_user|default:'Hosting User'}}</div>
+          <div class="user-role">{{$user.product_name|default:($lang.role_vhost_user|default:'Hosting User')|escape}}</div>
         </div>
       </div>
     </div>
@@ -314,14 +316,14 @@ document.addEventListener('DOMContentLoaded', function(){
   <main class="ep-main" id="epMainContent" role="main" tabindex="-1">
     <header class="ep-header">
       <div class="ep-breadcrumb">
-        <button type="button" class="menu-toggle" aria-label="{{$lang.header_menu_toggle|escape|default:'Toggle menu'}}" aria-expanded="false" aria-controls="epSidebar"><i data-lucide="menu"></i></button>
+        <button type="button" class="menu-toggle" aria-label="{{$lang.header_menu_toggle|default:'Toggle menu'|escape}}" aria-expanded="false" aria-controls="epSidebar"><i data-lucide="menu"></i></button>
         <a href="?c=index&amp;a=main">{{$lang.header_home|default:'Home'}}</a>
         <span class="sep">/</span>
         <span class="current">{{$breadcrumb|escape|default:$lang.header_current|default:'Current Page'}}</span>
       </div>
       <div class="ep-header-actions">
         <details class="ep-lang-menu">
-          <summary class="ep-lang-trigger" aria-label="{{$lang.lang_switch|escape|default:'Language'}}" title="{{$lang.lang_switch|escape|default:'Language'}}">
+          <summary class="ep-lang-trigger" aria-label="{{$lang.lang_switch|default:'Language'|escape}}" title="{{$lang.lang_switch|default:'Language'|escape}}">
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.6 2.7 2.6 15.3 0 18"/><path d="M12 3c-2.6 2.7-2.6 15.3 0 18"/></svg>
             <span class="ep-lang-short">{{$ep_locale_short|escape|default:'EN'}}</span>
             <svg class="ep-lang-chev" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
@@ -336,7 +338,7 @@ document.addEventListener('DOMContentLoaded', function(){
             {{/foreach}}
           </div>
         </details>
-        <button type="button" id="epThemeToggle" class="btn btn-sm btn-secondary" title="{{$lang.header_theme_title|escape|default:'Toggle theme (auto / light / dark)'}}" aria-label="{{$lang.header_theme|escape|default:'Toggle theme'}}">
+        <button type="button" id="epThemeToggle" class="btn btn-sm btn-secondary" title="{{$lang.header_theme_title|default:'Toggle theme (auto / light / dark)'|escape}}" aria-label="{{$lang.header_theme|default:'Toggle theme'|escape}}">
           <i data-lucide="sun"></i>
           <span class="theme-label">{{$lang.theme_light|default:'Light'}}</span>
         </button>
@@ -344,7 +346,7 @@ document.addEventListener('DOMContentLoaded', function(){
         <a href="#" data-ep-post="?c=session&amp;a=logout" class="btn btn-sm btn-danger"><i data-lucide="log-out"></i> {{$lang.header_logout|default:'Sign Out'}}</a>
       </div>
     </header>
-    {{assign var='__ep_c' value=$smarty.get.c|default:'index'}}
+
     {{if !$hide_page_header && $__ep_c != 'index'}}
     <div class="ep-page-head-wrap">
       <header class="ep-page-header">
