@@ -76,6 +76,19 @@ flow_ver_check('新建流量库 busy_timeout=5000（并发写锁退避）',
 flow_ver_check('新建流量库 synchronous=NORMAL（降低高频写入 fsync 负担）',
 	intval($flow_new_pdo->query('PRAGMA synchronous')->fetchColumn()) === 1);
 
+$flow_new_pdo->beginTransaction();
+$flow_new_pdo->exec("CREATE TRIGGER block_insert BEFORE INSERT ON flow_day WHEN NEW.name='blocked' AND NEW.flow>0 BEGIN SELECT RAISE(ABORT,'blocked'); END");
+$flow_new_pdo->exec("CREATE TRIGGER block_update BEFORE UPDATE ON flow_day WHEN NEW.name='blocked' BEGIN SELECT RAISE(ABORT,'blocked'); END");
+flow_ver_check('拒写时报告失败', $flow_new->addFlow('flow_day', 'blocked', '20261216', 100), false);
+flow_ver_check('首次拒写不残留零流量记录', (int)$flow_new_pdo->query("SELECT count(*) FROM flow_day WHERE name='blocked'")->fetchColumn(), 0);
+$flow_new_pdo->exec("INSERT INTO flow_day(name,t,flow,flow_cache) VALUES ('legacy','20261216',NULL,7)");
+flow_ver_check('旧记录可累加', $flow_new->addFlow('flow_day', 'legacy', '20261216', 100, 5));
+flow_ver_check('空计数从零起算，保留已有缓存值', (int)$flow_new_pdo->query("SELECT count(*) FROM flow_day WHERE name='legacy' AND flow=100 AND flow_cache=12")->fetchColumn(), 1);
+$flow_new_pdo->exec("CREATE TRIGGER skip_insert BEFORE INSERT ON flow_day WHEN NEW.name='skipped' BEGIN SELECT RAISE(IGNORE); END");
+flow_ver_check('未写入任何行不能报告成功', $flow_new->addFlow('flow_day', 'skipped', '20261216', 100), false);
+
+$flow_new_pdo->rollBack();
+
 // 2. 旧库（无 flow_cache、user_version=0）：仍能补列并升级版本
 $old_file = $tmp . '/old_flow.db';
 $pdo_old = new PDO('sqlite:' . $old_file);

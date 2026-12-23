@@ -236,23 +236,17 @@ class Flow
 			return false;
 		}
 
-		/* 并发安全：旧实现先 UPDATE，rowCount=0 再 INSERT；两个并发 cron 同时写入
-		 * 同一新 (name,t) 时会同时走 INSERT，一个命中主键冲突丢计数。改为先
-		 * INSERT OR IGNORE 保证行存在，再原子累加，两个并发写都能落到同一行。 */
-		$st = $this->pdo->prepare('INSERT OR IGNORE INTO ' . $table . ' (name,t,flow,flow_cache) VALUES (?,?,0,0)');
-		if ($st === false) {
+		// 首次写入直接保存实际增量，避免中途失败留下零值。并发冲突时仅累加一次。
+		$st = $this->pdo->prepare('INSERT OR IGNORE INTO ' . $table . ' (name,t,flow,flow_cache) VALUES (?,?,?,?)');
+		if (!$st || !$st->execute(array((string) $name, (string) $t, $flow, $flow_cache))) {
 			return false;
 		}
-		if (!$st->execute(array((string) $name, (string) $t))) {
-			return false;
+		if ($st->rowCount() === 1) {
+			return true;
 		}
 
-		$st = $this->pdo->prepare('UPDATE ' . $table . ' SET flow=flow+?,flow_cache=flow_cache+? WHERE name=? AND t=?');
-		if ($st === false) {
-			return false;
-		}
-
-		return $st->execute(array($flow, $flow_cache, (string) $name, (string) $t));
+		$st = $this->pdo->prepare('UPDATE ' . $table . ' SET flow=COALESCE(flow,0)+?,flow_cache=COALESCE(flow_cache,0)+? WHERE name=? AND t=?');
+		return $st && $st->execute(array($flow, $flow_cache, (string) $name, (string) $t)) && $st->rowCount() === 1;
 	}
 
 	private function init()
