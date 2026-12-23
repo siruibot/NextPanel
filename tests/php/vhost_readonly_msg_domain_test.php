@@ -479,6 +479,16 @@ if ($m_flow !== '') {
 		&& strpos($m_flow, 'ep_session_release_lock();') !== false
 		&& strpos($m_flow, 'ep_session_release_lock();') < strpos($m_flow, "apicall('flow', 'getFlow'")
 		&& t117_no_warnings());
+	$GLOBALS['t117_api']['flow::getFlow'] = false;
+	$probe->viewFlow();
+	t117_check('流量读取失败不得显示为零', $probe->_tpl->vars['flow_total'] === null && $probe->_tpl->vars['flow_cache_total'] === null && $probe->_tpl->vars['cache_rate'] === null);
+	$GLOBALS['t117_api']['flow::getFlow'] = array();
+	$probe->viewFlow();
+	t117_check('空列表保留零流量', $probe->_tpl->vars['flow_total'] === 0 && $probe->_tpl->vars['cache_rate'] === 0);
+	$_REQUEST['t'] = 'year';
+	$GLOBALS['t117_api']['flow::getFlow'] = array(array('t' => '202603', 'flow' => 20, 'flow_cache' => 5));
+	$probe->viewFlow();
+	t117_check('年度流量按月标注', $probe->_tpl->vars['cate'] === "'3月'" && $probe->_tpl->vars['cache_rate'] == 25);
 }
 else {
 	t117_check('flow viewFlow 方法提取', false);

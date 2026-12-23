@@ -149,7 +149,9 @@ class Flow
 			return false;
 		}
 
-		$st->execute($params);
+		if (!$st->execute($params)) {
+			return false;
+		}
 		return $st->fetchAll(PDO::FETCH_ASSOC);
 	}
 

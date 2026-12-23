@@ -75,7 +75,7 @@ class FlowControl extends Control
 					break;
 
 				case 'year':
-					$cate .= '年';
+					$cate .= '月';
 					break;
 
 				default:
@@ -91,6 +91,9 @@ class FlowControl extends Control
 		$flow_cache .= ']';
 		// 缓存命中率：以总流量为分母，无流量时固定 0，避免除零
 		$cache_rate = $flow_total > 0 ? round($flow_cache_total * 100 / $flow_total, 1) : 0;
+		if (!is_array($flows)) {
+			$flow_total = $flow_cache_total = $cache_rate = null;
+		}
 		$this->_tpl->assign('datename', $datename);
 		$this->_tpl->assign('date', $date);
 		$this->_tpl->assign('flow', $flow);

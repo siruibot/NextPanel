@@ -7,6 +7,7 @@ function render_slave_state(slave, code, payload) {
 	var has_msg = payload && payload.msg != null && payload.msg != "";
 	ep_slave_states[slave] = {code: code, msg: has_msg ? String(payload.msg) : ""};
 	var badge = $('<span>').addClass(code == 200 && !has_msg ? 'badge badge-success' : 'badge badge-danger').text('状态');
+	if (code == null) badge.attr('class', 'badge badge-warning').text('未知');
 	if (has_msg) {
 		badge.attr('title', String(payload.msg));
 	}
@@ -17,6 +18,7 @@ function render_slave_state(slave, code, payload) {
 function check_slave(server, slave, items) {
 	if (Array.isArray(items)) {
 		items.forEach(function(it) {
+			if (!it || !it.slave) return;
 			render_slave_state(it['slave'], it['code'], it);
 		});
 		return;
@@ -27,7 +29,7 @@ function check_slave(server, slave, items) {
 		data : {slave: slave, server: server},
 		dataType : 'json',
 		success : function(msg) {
-			render_slave_state(slave, msg['code'], msg);
+			render_slave_state(slave, msg ? msg.code : null, msg);
 		}
 	});
 }
@@ -38,11 +40,12 @@ $(document).ready(function() {
 		data:null,
 		dataType:'json',
 		success:function(msg) {
-			if (msg['count'] <=0){
+			if (!msg || !Array.isArray(msg.slaves) || msg.count <= 0) {
 				return;
 			}
 			var queued = {};
-			for(i=0;i<msg['count'];i++){
+			for (var i = 0; i < msg.count && i < msg.slaves.length; i++) {
+				if (!msg.slaves[i]) continue;
 				var srv = msg['slaves'][i]['server'];
 				var slv = msg['slaves'][i]['slave'];
 				if (!queued[srv]) {
@@ -58,7 +61,7 @@ $(document).ready(function() {
 					data : {server: srv},
 					dataType : 'json',
 					success : function(res) {
-						if (!res || !res.items) {
+						if (!res || !Array.isArray(res.items)) {
 							return;
 						}
 						check_slave(null, null, res.items);
@@ -109,7 +112,7 @@ $(document).ready(function() {
                     </td>
                     <td>{{$row.slaves[$i].slave|escape}}</td>
                     <td>{{$row.slaves[$i].ns|escape}}</td>
-                    <td id='{{substr(md5($row.slaves[$i].slave),0,6)}}'></td>
+                    <td id='{{substr(md5($row.slaves[$i].slave),0,6)}}'>未知</td>
                   </tr>
                   {{/for}}
                 </table>

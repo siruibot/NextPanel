@@ -10,9 +10,16 @@ function size_format(size){
   return size.toFixed(2)+units;
 }
 $(document).ready(function () {
-  $('#flow-total').text(size_format({{$flow_total|ep_json_for_script}}));
-  $('#flow-cache').text(size_format({{$flow_cache_total|ep_json_for_script}}));
-  $('#flow-rate').text('{{$cache_rate|escape:'javascript'}}%');
+  var total = {{$flow_total|ep_json_for_script}};
+  var cached = {{$flow_cache_total|ep_json_for_script}};
+  var rate = {{$cache_rate|ep_json_for_script}};
+  if (total == null || cached == null || rate == null) {
+    $('#flow').attr('role', 'status').text('流量数据暂不可用，请稍后刷新重试。');
+    return;
+  }
+  $('#flow-total').text(size_format(total));
+  $('#flow-cache').text(size_format(cached));
+  $('#flow-rate').text(rate + '%');
   new EpChart('#flow', {
     title: '当{{$datename|escape:'javascript'}}流量示意图（按量级自动换算单位）',
     categories: [{{$cate|ep_js_source}}],

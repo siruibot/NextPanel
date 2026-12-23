@@ -12,6 +12,11 @@
 		$.getJSON('?c=index&a=getSysInfo', outInfo);
 	}
 	function outInfo(info) {
+		if (!info || typeof info !== 'object') {
+			$('#mem').text(mainStatusUnknown);
+			$('#avg, #time').text('-');
+			return;
+		}
 		var memTotal = parseInt(info['memTotal']) || 0;
 		var memReal = parseInt(info['memRealUsed']) || 0;
 		var memCached = parseInt(info['memCached']) || 0;
@@ -63,11 +68,12 @@
 			dataType: 'json',
 			timeout: 15000,
 			success: function(msg) {
-				if (msg['code'] == 400) {
+				var box = document.getElementById('dns-status');
+				if (!box || (msg && msg['code'] == 400)) {
 					return;
 				}
-				var box = document.getElementById('dns-status');
-				if (!box) {
+				if (!msg || msg.code == null) {
+					setMainStatus(box, mainDnsBadge(mainStatusUnknown, 'badge-warning'));
 					return;
 				}
 				setMainStatus(box, mainDnsBadge(msg['code'] == 200 ? mainStatusOk : mainStatusError,

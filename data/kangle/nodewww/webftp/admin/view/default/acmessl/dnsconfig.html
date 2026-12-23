@@ -1,8 +1,15 @@
 {{include file='common/head.html'}}
 <script>
-var epProviders = {{$providers|ep_json_for_script}};
-var epCreds = {{$creds|ep_json_for_script}};
+var epProviders = {{$providers|ep_json_for_script}} || {};
+var epCreds = {{$creds|ep_json_for_script}} || [];
 var epEditingId = 0;
+
+function epDnsResult(r) {
+  if (typeof r === 'string' && r) {
+    try { r = JSON.parse(r); } catch (e) { return {code: 1, msg: '返回解析失败'}; }
+  }
+  return r && r.code != null ? r : {code: 1, msg: '未收到操作结果，请刷新确认'};
+}
 
 function epShowProviderFields() {
   var p = document.getElementById('credProvider').value;
@@ -69,7 +76,7 @@ function epSaveCred() {
     timeout: 20000,
     success: function (r) {
       btn.disabled = false;
-      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
+      r = epDnsResult(r);
       msg.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + epHtml(r.msg) + '</span>';
       if (r.code == 0) setTimeout(function () { location.reload(); }, 600);
     },
@@ -81,7 +88,7 @@ function epDelCred(id, name) {
   var url = '?c=acmessl&a=dnsconfigDelete';
   var data = {id: id};
   var done = function (r) {
-    if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
+    r = epDnsResult(r);
     if (r.code == 0) location.reload(); else alert(r.msg || '删除失败');
   };
   var fail = function () { alert('请求失败'); };
@@ -105,7 +112,7 @@ function epSetDefault(id) {
     dataType: 'json',
     timeout: 15000,
     success: function (r) {
-      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
+      r = epDnsResult(r);
       if (r.code == 0) location.reload(); else alert(r.msg || '操作失败');
     },
     error: function () { alert('请求失败或超时'); }
@@ -126,7 +133,7 @@ function epTestCred(id) {
     timeout: 45000,
     success: function (r) {
       btn.disabled = false;
-      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) { r = {code: 1, msg: '返回解析失败'}; } }
+      r = epDnsResult(r);
       out.innerHTML = '<span class="' + (r.code == 0 ? 'text-success' : 'text-danger') + '">' + (r.code == 0 ? '✔ ' : '✘ ') + epHtml(r.msg) + '</span>';
     },
     error: function (xhr, status) {
@@ -164,6 +171,7 @@ function epApply() {
     timeout: 600000,
     success: function (r) {
       btn.disabled = false;
+      r = epDnsResult(r);
       if (r.code === 'throttle') {
         msg.innerHTML = '<span class="text-danger">⛔ 已节流：' + epHtml(r.msg) + '</span>';
         return;
@@ -192,7 +200,7 @@ function epClearThrottle(domain) {
     dataType: 'json',
     timeout: 15000,
     success: function (r) {
-      if (typeof r === 'string') { try { r = JSON.parse(r); } catch (e) {} }
+      r = epDnsResult(r);
       if (r.code == 0) location.reload(); else alert(r.msg || '操作失败');
     },
     error: function () { alert('请求失败或超时'); }
