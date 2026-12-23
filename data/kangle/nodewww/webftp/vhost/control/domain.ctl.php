@@ -573,9 +573,9 @@ class DomainControl extends Control
 				continue;
 			}
 
-			$d = strtolower(trim(ep_request_str('domain', $row)));
-			$subdir = trim(ep_request_str('subdir', $row));
-			$proto = trim(ep_request_str('proto', $row));
+			$d = strtolower(ep_request_str('domain', '', $row));
+			$subdir = ep_request_str('subdir', '', $row);
+			$proto = ep_request_str('proto', '', $row);
 			$proto = $proto === '' ? 'http' : $proto;
 
 			if ($d === '') {

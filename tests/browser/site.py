@@ -121,6 +121,14 @@ def check(page, db, width, password, pem, site):
     domains = page.locator('#domain_import_value')
     domains.fill('one.invalid\ntwo.invalid')
     expect(domains).to_have_value('one.invalid\ntwo.invalid')
+    with page.expect_response('**/*?c=domain&a=addBatch') as batch:
+        page.click('[data-ep-call=domain_import]')
+    assert batch.value.request.method == 'POST'
+    items = batch.value.json()['items']
+    assert [(row['domain'], row['ok']) for row in items] == [('one.invalid', False), ('two.invalid', False)]
+    expect(page.get_by_text('没有值,增加失败', exact=False).first).to_be_visible()
+    page.goto('?c=domain&a=show')
+    expect(page.get_by_text('还没有绑定域名')).to_be_visible()
 
     page.goto('?c=webftp&a=index')
     sample = page.locator('tr').filter(has_text='sample.txt').locator('input[type=checkbox]')
@@ -131,6 +139,9 @@ def check(page, db, width, password, pem, site):
     invert.click()
     expect(sample).not_to_be_checked()
 
+    with page.expect_download() as download:
+        page.locator('a[href*="a=getfile"]').filter(has_text='sample.txt').click()
+    assert download.value.path().read_bytes() == (site / 'sample.txt').read_bytes()
     folder = f'qa{width}'
     assert not (site / folder).exists()
     page.click('[data-ep-call=mkdir]')
@@ -138,6 +149,20 @@ def check(page, db, width, password, pem, site):
     page.click('[data-ep-call=addmkdir]')
     expect(page.locator('tr').filter(has_text=folder).first).to_be_visible()
     assert (site / folder).is_dir()
+    renamed = f'moved{width}'
+    page.locator('tr').filter(has_text=folder).locator('[data-ep-call=rename]').click()
+    page.fill('#renamefile', renamed)
+    page.click('[data-ep-call=addrename]')
+    remove = page.locator('tr').filter(has_text=renamed).locator('[data-ep-call=rmfile]')
+    expect(remove).to_be_visible()
+    assert not (site / folder).exists() and (site / renamed).is_dir()
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    remove.click()
+    assert (site / renamed).is_dir()
+    page.once('dialog', lambda dialog: dialog.accept())
+    remove.click()
+    expect(remove).to_have_count(0)
+    assert not (site / renamed).exists()
     page.goto('?c=webftp&a=index')
     expect(sample).to_be_attached()
 

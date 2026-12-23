@@ -148,12 +148,12 @@ foreach (['empty','populated','preview'] as $mode) {
             $html = (new $class())->$method();
             $expected = $full ? $populated : $empty;
             if (!$full && in_array($page, ['shell/index','anticc/anticcfrom'], true)
-                && str_contains($html, $populated[count($populated)-1])) {
+                && strpos($html, $populated[count($populated)-1]) !== false) {
                 throw new RuntimeException('unexpected enabled action');
             }
         }
         foreach ($expected as $text) {
-            if (!str_contains($html, $text)) throw new RuntimeException("missing $text");
+            if (strpos($html, $text) === false) throw new RuntimeException("missing $text");
         }
     } catch (Throwable $e) {
         fwrite(STDERR, "$page $mode: ".$e->getMessage().' '.basename($e->getFile()).':'.$e->getLine()."\n");

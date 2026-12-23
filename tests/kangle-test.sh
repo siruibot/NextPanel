@@ -360,12 +360,12 @@ has data/kangle/nodewww/webftp/framework/api/crontab.api.php "node_cfg" \
   && ok "每日任务遍历节点配置" || bad "每日任务仍依赖缺失 nodes DAO"
 # ── 模板回显转义（数据库/请求数据进属性上下文）──────────────
 for pair in \
-  'admin/view/default/vhostproduct/sell.html|value="{{$vhost.name|escape}}"' \
-  'vhost/view/default/domain/add.html|value="{{$domain.domain|escape}}"' \
-  'vhost/view/default/info/showErrorPage.html|value="{{$info.name|escape}}"' \
+  "admin/view/default/vhostproduct/sell.html|value=\"{{\$vhost.name|default:''|escape}}\"" \
+  "vhost/view/default/domain/add.html|value=\"{{\$domain.domain|default:''|escape}}\"" \
+  "vhost/view/default/info/showErrorPage.html|value=\"{{\$info.name|default:''|escape}}\"" \
   'admin/view/default/manynode/addfrom.html|value="{{$node.host|escape}}"' \
   'admin/view/default/acmessl/view.html|{{$v.name|escape}}' \
-  'admin/view/default/backup/index.html|placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）' \
+  "admin/view/default/backup/index.html|type=\"password\" value=\"\" placeholder=\"{{if \$setting.ftp_passwd|default:''}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}\"" \
   'admin/view/default/health/list.html|{{$nd.name|escape}}'; do
   f="${pair%%|*}"; pat="${pair#*|}"
   grep -Fq "$pat" "$ROOT/data/kangle/nodewww/webftp/$f" \
@@ -5505,7 +5505,8 @@ else
 fi
 # DAO 查询失败（返回 false）不能被 count()/下标直接消费
 VD="$ROOT/data/kangle/nodewww/webftp/framework/dao/vhost.dao.php"
-grep -Fq 'if (!is_array($dbs) || !is_array($uses))' "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
+grep -Fq 'if (!is_array($dbs)) {' "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
+  && grep -Fq 'if (!$dbobj || !is_array($uses = $dbobj->getAllUsed())) {' "$ROOT/data/kangle/nodewww/webftp/framework/api/shell.api.php" \
   && ok "库配额巡检校验 DAO 结果" || bad "库配额巡检仍 count(false)"
 grep -Fq "\$fields = array('name', 'db_name', 'db_quota', 'status')" "$VD" \
   && ! grep -Fq '$fieids =' "$VD" \
@@ -6876,15 +6877,24 @@ grep -Fq '执行状态写入数据库失败' "$ROOT/data/kangle/nodewww/webftp/f
   || bad "admincron run() 仍忽略 updateById 结果"
 
 # 任务日志轮转必须与追加处于同一临界区，否则并发追加的行会被截断重写丢掉
-grep -Fq "fopen(\$file, 'c+b')" "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
-  && grep -Fq 'ftruncate($fp, 0)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+cron_api="$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php"
+cron_lock="if (!flock(\$fp, \$mode === 'rb' ? LOCK_SH : LOCK_EX)) {"
+cron_open=$(sed -n '/private function openLockedLog(/,/^[[:blank:]]}$/p' "$cron_api")
+cron_append=$(sed -n '/private function appendLog(/,/^[[:blank:]]}$/p' "$cron_api")
+grep -Fq '$fp = @fopen($file, $mode);' <<< "$cron_open" \
+  && grep -Fq "$cron_lock" <<< "$cron_open" \
+  && grep -Fq "\$fp = \$this->openLockedLog(\$file, 'c+b');" <<< "$cron_append" \
+  && grep -Fq 'if (@ftruncate($fp, 0) && fseek($fp, 0, SEEK_SET) === 0)' <<< "$cron_append" \
   && ok "任务日志追加与轮转在同一把锁内" \
   || bad "任务日志轮转存在并发丢行"
 grep -Fq 'EP_ADMINCRON_TIMEOUT' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
   && grep -Fq 'ep_cmd_timeout($cmdline' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
   && ok "计划任务 Shell 执行有 OS 级超时（卡死不永久占锁）" \
   || bad "计划任务 Shell 无超时，卡死会长期占用 flock"
-grep -Fq 'flock($fp, LOCK_SH)' "$ROOT/data/kangle/nodewww/webftp/framework/api/admincron.api.php" \
+cron_read="\$fp = \$this->openLockedLog(\$file, 'rb');"
+grep -Fq "$cron_lock" <<< "$cron_open" \
+  && grep -Fq "$cron_read" <<< "$(sed -n '/public function getLog(/,/^[[:blank:]]}$/p' "$cron_api")" \
+  && grep -Fq "$cron_read" <<< "$(sed -n '/public function getLogFull(/,/^[[:blank:]]}$/p' "$cron_api")" \
   && ok "读取任务日志与轮转互斥" || bad "读取任务日志可能读到截断内容"
 # 首次安装 install.lock 不存在时不能对 file() 的结果直接取下标
 grep -Fq 'isset($line[0])' "$ROOT/data/kangle/nodewww/webftp/framework/api/install.api.php" \
@@ -7339,9 +7349,13 @@ grep -Fq '一次性令牌' "$ROOT/data/kangle/nodewww/webftp/admin/control/sso.c
   && ok "SSO sess_key 验签成功即作废" \
   || bad "SSO 令牌仍可重放"
 
-grep -Fq '统一返回空数组' "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php" \
-  && ok "listTable 失败统一降级为空数组" \
-  || bad "Access::listTable 仍返回 false"
+access_list=$(sed -n '/public function listTable(/,/^[[:blank:]]}$/p' "$ROOT/data/kangle/nodewww/webftp/framework/lib/access.lib.php")
+grep -Fq 'public function listTable($strict = false)' <<< "$access_list" \
+  && grep -Fq 'return $strict ? false : array();' <<< "$access_list" \
+  && grep -Fq 'if (!$strict) {' <<< "$access_list" \
+  && grep -Fq 'return is_array($tables) ? $tables : array();' <<< "$access_list" \
+  && ok "listTable 默认模式失败降级为空数组" \
+  || bad "Access::listTable 默认模式未保证返回数组"
 
 # listTable() 返回 SimpleXMLElement 节点数组，严格 in_array 恒为 false：
 # 已存在的 !safeline_waf 会被误判缺失并重复 addTable，内核回「表名称重名」，

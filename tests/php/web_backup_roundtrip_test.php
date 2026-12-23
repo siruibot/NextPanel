@@ -107,13 +107,19 @@ try {
     checkRoundtrip($archive === $tmp . '/full/site.web.7z' && is_file($archive . '.001')
         && filesize($archive . '.001') > 0, '未生成预期归档分卷');
     checkRoundtrip(chdir($tmp) && unlink($source . '/' . $path), '移除源文件失败');
-    $ok = invokeWeb(RestoreAPI::class, 'restoreWeb', [
+    $restore = [
         'backup_dir' => $tmp . '/', 'restore_dir' => ['full'],
         'setting' => ['backup_passwd' => '', 'outcmd' => ''],
-    ], $dest);
+    ];
+    $ok = invokeWeb(RestoreAPI::class, 'restoreWeb', $restore, $dest);
     checkRoundtrip($ok === true && !file_exists($dest . '/site.txt'), '站点恢复或清单清理失败');
     checkRoundtrip(is_file($dest . '/' . $path) && file_get_contents($dest . '/' . $path) === $content,
         '恢复后的中文路径或文件内容不符');
+    $changed = "本地更新\n";
+    checkRoundtrip(file_put_contents($dest . '/' . $path, $changed) === strlen($changed), '更新文件失败');
+    $ok = invokeWeb(RestoreAPI::class, 'restoreWeb', $restore, $dest);
+    checkRoundtrip($ok === true && !file_exists($dest . '/site.txt')
+        && file_get_contents($dest . '/' . $path) === $changed, '重复恢复未保留本地修改或清理清单');
 } finally {
     chdir($cwd);
     exec('rm -rf -- ' . escapeshellarg($tmp), $cleanup, $status);
