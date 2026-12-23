@@ -44,6 +44,11 @@
     return n;
   }
 
+  function reading(value) {
+    var n = Number(value);
+    return Number.isFinite(n) ? n : 0;
+  }
+
   function niceMax(v) {
     if (!isFinite(v) || v <= 0) return 1;
     var exp = Math.floor(Math.log(v) / Math.LN10);
@@ -133,9 +138,9 @@
   };
 
   EpChart.prototype.addPoint = function (y, x) {
-    if (!this.series.length) return;
+    if (!this.el || !this.series.length) return;
     var s = this.series[0];
-    s.data.push({ x: x == null ? Date.now() : x, y: Number(y) || 0 });
+    s.data.push({ x: x == null ? Date.now() : x, y: reading(y) });
     if (s.data.length > this.maxPoints) s.data.splice(0, s.data.length - this.maxPoints);
     this.render();
   };
@@ -202,23 +207,23 @@
 
     // 归一化数据：分类轴为数字数组，实时轴为 {x,y}
     var self = this;
+    var maxY = 1;
+    var count = 0;
     var rows = this.series.map(function (s) {
+      count = Math.max(count, s.data.length);
       return s.data.map(function (p) {
-        return self.live ? { x: p.x, y: Number(p.y) || 0 } : { x: null, y: Number(p) || 0 };
+        var y = reading(self.live ? p && p.y : p);
+        if (y > maxY) maxY = y;
+        return { x: self.live && p ? p.x : null, y: y };
       });
     });
-    var count = this.live
-      ? rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0)
-      : (this.opts.categories || []).length || rows.reduce(function (m, r) { return Math.max(m, r.length); }, 0);
+    var cats = this.opts.categories || [];
+    if (!this.live && cats.length) count = cats.length;
     // 无任何数据时不画空白坐标系（容易被误认为加载失败），给出明确空态
     if (count === 0) {
       stage.appendChild(el('div', 'ep-chart-empty', '暂无数据'));
       return;
     }
-    var maxY = 1;
-    rows.forEach(function (r) {
-      r.forEach(function (p) { if (p.y > maxY) maxY = p.y; });
-    });
     maxY = niceMax(maxY);
 
     var xAt = function (i) {
@@ -248,8 +253,7 @@
     }
 
     // X 轴标签
-    var cats = this.opts.categories || [];
-    var ticks = Math.min(6, Math.max(2, Math.floor(innerW / 110)));
+    var ticks = Math.min(count, 6, Math.max(2, Math.floor(innerW / 110)));
     for (var t = 0; t < ticks; t++) {
       var idx = count <= 1 ? 0 : Math.round((count - 1) * t / (ticks - 1));
       var text = '';

@@ -806,8 +806,9 @@ class SecpresetAPI extends API
 		$seen = array();
 
 		foreach ($rows as $row) {
-			if (!is_array($row) || !isset($row['name']) || !is_scalar($row['name'])) {
-				continue;
+			if (!is_array($row) || !isset($row['name']) || !is_string($row['name']) || trim($row['name']) === '') {
+				$error = '绑定域名记录不完整，保留原有防护';
+				return false;
 			}
 
 			if (isset($row['type']) && intval($row['type']) !== 0) {

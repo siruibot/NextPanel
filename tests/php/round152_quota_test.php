@@ -35,4 +35,17 @@ if ($changes !== array(array('localhost','shop',3), array('localhost','blog',0),
 $usage = false;
 $changes = array();
 if ($api->check_db_used() !== false || $changes) throw new Exception('用量查询失败时应跳过');
+$sites = array();
+if ($api->check_db_used() === false) throw new Exception('无站点时不应查询失败的用量服务');
+$usage = array();
+foreach (array('duplicate'=>0, 'overflow'=>'1e999', 'badquota'=>0, 'valid'=>0) as $name=>$size) {
+    $sites[] = array('name'=>$name, 'status'=>$name === 'overflow' ? 0 : 3, 'db_quota'=>$name === 'badquota' ? 'bad' : 1);
+    $usage[] = array('name'=>$name, 'size'=>$size);
+}
+array_unshift($usage, array('name'=>'duplicate', 'size'=>2000000));
+$usage[] = array('name'=>array(), 'size'=>0);
+ob_start();
+$api->check_db_used();
+ob_end_clean();
+if ($changes !== array(array('localhost','valid',0))) throw new Exception('不可靠读数不得改变状态');
 echo "配额巡检行为验证通过\n";

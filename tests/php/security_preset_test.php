@@ -2456,6 +2456,12 @@ if (class_exists('SecpresetAPI')) {
 		preset_check($method . ' 域名超限时保留防护、不下发', !$failed['ok'] && !$failed['changed']
 			&& $GLOBALS['pf_state']['sitehost']['chains'] === $rstate && !$GLOBALS['pf_apicalls']);
 	}
+	$GLOBALS['pf_domains'] = array(array('name'=>'only.example.com'), array('name'=>null));
+	foreach (array('refreshHostGuard', 'applyToVhost') as $method) {
+		$failed = $api->$method('sitehost');
+		preset_check($method . ' 域名记录不完整时禁止部分下发', !$failed['ok'] && !$failed['changed']
+			&& $GLOBALS['pf_state']['sitehost']['chains'] === $rstate && !$GLOBALS['pf_apicalls']);
+	}
 	$GLOBALS['pf_domains'] = array(array('name' => 'only.example.com'));
 	$rh2 = $api->refreshHostGuard('sitehost');
 	$rstate = $GLOBALS['pf_state']['sitehost']['chains'];

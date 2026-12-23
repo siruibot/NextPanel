@@ -13,8 +13,13 @@ function fixture(observe, maxPoints = 2, data = [], live = true) {
   };
   const element = () => ({ style: {}, appendChild() {}, setAttribute() {}, addEventListener() {} });
   const box = { clientWidth: 640, clientHeight: 300, renders: 0, appendChild() { this.renders++; } };
+  const svg = [];
   const document = { ...events, querySelector: () => box, createElement: element,
-    createElementNS: element, createTextNode: element };
+    createElementNS(ns, tag) {
+      const node = { ...element(), tag, attrs: {}, setAttribute(k, v) { this.attrs[k] = String(v); } };
+      svg.push(node);
+      return node;
+    }, createTextNode: element };
   const window = { ...events, document, getComputedStyle: () => ({ getPropertyValue: () => '' }),
     setTimeout(fn) { timers.add(fn); return fn; }, clearTimeout(fn) { timers.delete(fn); } };
   window.window = window;
@@ -32,7 +37,7 @@ function fixture(observe, maxPoints = 2, data = [], live = true) {
   }
   vm.runInNewContext(source, window);
   const chart = new window.EpChart('#chart', { live, maxPoints, series: [{ data }] });
-  return { box, chart, document, listeners, timers,
+  return { box, chart, document, listeners, timers, svg,
     resize() { listeners.get('resize')(); },
     flush() { for (const fn of timers) fn(); timers.clear(); },
     show() { document.hidden = false; listeners.get('visibilitychange')?.(); }
@@ -50,6 +55,19 @@ assert.equal(fixture(false, 2, history.slice(0, 10), false).chart.series[0].data
 for (const invalid of [-1, 0, 0.5, Infinity, 'bad']) {
   assert.equal(fixture(false, invalid).chart.maxPoints, 100);
 }
+
+for (const live of [true, false]) {
+  const draw = values => fixture(false, 10, live ? values.map((y, x) => ({ x, y })) : values, live);
+  const paths = values => draw(values).svg.filter(n => n.tag === 'path').map(n => n.attrs.d);
+  const actual = paths([Infinity, '3', -Infinity, NaN]);
+  assert.equal(actual.length, 2);
+  assert.deepEqual(actual, paths([0, 3, 0, 0]), '面积和折线应按零绘制非有限值');
+}
+const single = fixture(false);
+single.chart.addPoint('Infinity', 0);
+assert.equal(single.chart.series[0].data[0].y, 0);
+assert.ok(Number.isFinite(Number(single.svg.find(n => n.tag === 'circle').attrs.cy)));
+assert.equal(single.svg.filter(n => n.attrs['text-anchor'] === 'middle').length, 1);
 
 for (const observe of [true, false]) {
   const { box, chart, document, listeners, timers, resize, flush, show } = fixture(observe);
@@ -79,6 +97,8 @@ for (const observe of [true, false]) {
   chart.destroy();
   assert.equal(timers.size, 0);
   assert.equal(listeners.size, 0);
+  chart.addPoint(5);
+  assert.deepEqual(Array.from(chart.series[0].data, p => p.y), [3, 4], '销毁后不再更新数据');
   chart.render();
   assert.equal(box.renders, 4, '销毁后不能重新挂载');
 }

@@ -78,23 +78,37 @@ class ShellAPI extends API
 	public function check_db_used()
 	{
 		$db_status = 3;
-		$dbobj = apicall('nodes', 'makeDbProduct', array('localhost'));
-		if(!$dbobj) return false;
-		$uses = $dbobj->getAllUsed();
 		$dbs = daocall('vhost', 'getListvhost', array('db_use'));
-
-		// DAO 查询失败返回 false，count(false) 在 PHP 8 是 TypeError，
-		// 整个数据库配额巡检任务会直接中断；这里判空后安全退出。
-		if (!is_array($dbs) || !is_array($uses)) {
+		if (!is_array($dbs)) {
+			return false;
+		}
+		if (!$dbs) {
+			return true;
+		}
+		$dbobj = apicall('nodes', 'makeDbProduct', array('localhost'));
+		if (!$dbobj || !is_array($uses = $dbobj->getAllUsed())) {
 			return false;
 		}
 
-		// 按实际库名索引；缺失或未知用量不能当作零用量恢复站点。
-		$sizes = array_column($uses, 'size', 'name');
+		// 重复库名不能依赖返回顺序决定站点状态，保留空值标记。
+		$sizes = array();
+		foreach ($uses as $row) {
+			if (!isset($row['name']) || !is_string($row['name']) || $row['name'] === '') {
+				continue;
+			}
+			$key = $row['name'];
+			$sizes[$key] = !array_key_exists($key, $sizes) && isset($row['size']) ? $row['size'] : null;
+		}
 		unset($uses);
 		foreach ($dbs as $db) {
+			if (!isset($db['name'], $db['status'], $db['db_quota']) || !is_string($db['name']) || $db['name'] === ''
+				|| !in_array($db['status'], array(0, '0', 3, '3'), true)
+				|| !is_numeric($db['db_quota']) || !is_finite((float)$db['db_quota']) || $db['db_quota'] < 0) {
+				continue;
+			}
 			$name = isset($db['db_name']) && $db['db_name'] !== '' ? $db['db_name'] : $db['name'];
-			if (!isset($sizes[$name]) || !is_numeric($sizes[$name]) || $sizes[$name] < 0) {
+			if (!is_string($name) || !isset($sizes[$name]) || !is_numeric($sizes[$name])
+				|| !is_finite((float)$sizes[$name]) || $sizes[$name] < 0) {
 				continue;
 			}
 
