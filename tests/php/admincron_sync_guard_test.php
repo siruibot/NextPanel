@@ -250,6 +250,45 @@ $bad2 = $base;
 $bad2['cmd'] = "https://example.com/a\nb";
 ac_check('normalize 拒绝含换行的 URL', $mNorm->invoke($api, $bad2) === false);
 
+$log = $tmp . '/admin_cron/task_9.log';
+$append = $ref->getMethod('appendLog');
+if (PHP_VERSION_ID < 80100) {
+	$append->setAccessible(true);
+}
+file_put_contents($log, '旧记录');
+$reader = fopen($log, 'rb');
+ac_check('清空时保留并发句柄对应的文件', $api->clearLog(9) && is_file($log)
+	&& fstat($reader)['size'] === 0 && $api->getLogFull(9) === '');
+fclose($reader);
+$append->invoke($api, $log, str_repeat('a', 270000) . "结束\n");
+ac_check('单行过长轮转仍保留最新行尾', substr($api->getLog(9), -7) === "结束\n"
+	&& strlen($api->getLogFull(9)) <= AdmincronAPI::LOG_KEEP_SIZE);
+unlink($log);
+$other = $tmp . '/other';
+file_put_contents($other, 'original');
+foreach (array('symlink', 'link') as $create) {
+	$create($other, $log);
+	$append->invoke($api, $log, 'new');
+	ac_check($create . ' 日志拒绝读取、追加和清空', $api->getLog(9) === '' && $api->getLogFull(9) === ''
+		&& !$api->clearLog(9) && file_get_contents($other) === 'original');
+	if (file_exists($log)) unlink($log);
+}
+if (function_exists('pcntl_fork')) {
+	$children = array();
+	for ($i = 0; $i < 8; $i++) {
+		$pid = pcntl_fork();
+		if ($pid === 0) {
+			for ($j = 0; $j < 100; $j++) {
+				$append->invoke($api, $log, "$i:$j\n");
+			}
+			exit(0);
+		}
+		$children[] = $pid;
+	}
+	foreach ($children as $pid) pcntl_waitpid($pid, $status);
+	$lines = explode("\n", trim($api->getLogFull(9)));
+	ac_check('8 个进程并发追加 800 条记录无重复或缺失', count(array_unique($lines)) === 800 && count($lines) === 800);
+}
 ac_cleanup($tmp);
 
 printf("\nPHP admincron_sync_guard_test: PASS=%d FAIL=%d\n", $pass, $fail);

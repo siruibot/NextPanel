@@ -88,8 +88,15 @@
       PALETTE[2],
       PALETTE[3]
     ];
-    this._resize = this._debounce(this.render.bind(this), 120);
-    this._onResize = this.render.bind(this);
+    this._resize = this._debounce(function () {
+      if (!this.el) return;
+      if (document.hidden || !this._visible) { this._dirty = true; return; }
+      if (this.el.clientWidth !== this._width || this.el.clientHeight !== this._height) this.render();
+    }, 120);
+    this._onPage = function () {
+      if (!document.hidden && this._visible && this._dirty) this.render();
+    }.bind(this);
+    document.addEventListener('visibilitychange', this._onPage);
     if (window.ResizeObserver) {
       /* 低负载：ResizeObserver 已覆盖容器尺寸变化，不再额外挂 window.resize 重复触发重绘。 */
       this._ro = new ResizeObserver(this._resize);
@@ -116,11 +123,11 @@
   }
 
   EpChart.prototype._debounce = function (fn, wait) {
-    var t = null;
     var self = this;
     return function () {
-      clearTimeout(t);
-      t = setTimeout(function () { fn.call(self); }, wait);
+      if (!self.el) return;
+      clearTimeout(self._timer);
+      self._timer = setTimeout(function () { fn.call(self); }, wait);
     };
   };
 
@@ -145,12 +152,15 @@
     var box = this.el;
     if (!box) return;
     // 离屏时不重建 SVG：仅记录脏标记，等滚回视口后由 IntersectionObserver 补绘
-    if (this._visible === false) {
+    if (document.hidden || this._visible === false) {
       this._dirty = true;
       return;
     }
-    var width = Math.max(box.clientWidth || 0, 320);
-    var totalHeight = Math.max(box.clientHeight || 0, 220);
+    this._dirty = false;
+    this._width = box.clientWidth;
+    this._height = box.clientHeight;
+    var width = Math.max(this._width || 0, 320);
+    var totalHeight = Math.max(this._height || 0, 220);
     var height = Math.max(totalHeight - 34, 180);
     var pad = { l: 58, r: 14, t: 14, b: 30 };
     var innerW = Math.max(width - pad.l - pad.r, 10);
@@ -379,7 +389,10 @@
       this._io.disconnect();
       this._io = null;
     }
+    clearTimeout(this._timer);
+    document.removeEventListener('visibilitychange', this._onPage);
     if (this.el) this.el.textContent = '';
+    this.el = null;
   };
 
   window.EpChart = EpChart;

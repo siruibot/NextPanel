@@ -89,8 +89,11 @@ class ExtEdgeFakeAccess
 		}
 	}
 
-	public function listTable()
+	public function listTable($strict = false)
 	{
+		if (!empty($GLOBALS[$this->key]['fail_list'])) {
+			return $strict ? false : array();
+		}
 		return array_keys($GLOBALS[$this->key]['tables']);
 	}
 
@@ -359,6 +362,18 @@ if (class_exists('CdnpresetAPI')) {
 		&& $cp['strict']['web_mode'] === 'strict'
 		&& $cp['balanced']['web_mode'] === 'balanced');
 
+	$GLOBALS['ext_sites'] = array();
+	foreach (array('ext_edge_state', 'ext_edge_resp_state') as $key) {
+		$GLOBALS['ext_edge_state'] = $GLOBALS['ext_edge_resp_state'] = array('tables' => array(), 'chains' => array());
+		$GLOBALS[$key]['fail_list'] = true;
+		$GLOBALS['ext_edge_calls'] = $GLOBALS['ext_api_calls'] = array();
+		$failed = $cdn->apply('strict');
+		ext_check($key . ' 读取失败不写入请求或响应防护、不同步',
+			!$failed['ok'] && !$failed['changed'] && !empty($failed['errors'])
+			&& array_unique($failed['edge']) === array('trace' => 'failed')
+			&& !$GLOBALS['ext_edge_calls'] && !$GLOBALS['ext_api_calls']);
+	}
+	unset($GLOBALS['ext_edge_resp_state']);
 	$GLOBALS['ext_sites'] = array('site1', 'site2');
 	$GLOBALS['ext_edge_state'] = array('tables' => array(), 'chains' => array());
 	$GLOBALS['ext_edge_calls'] = array();

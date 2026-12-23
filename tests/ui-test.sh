@@ -909,6 +909,7 @@ if command -v node >/dev/null 2>&1; then
   else
     bad "ep-chart.js 语法错误"
   fi
+  node "$ROOT/tests/ui-chart.js" && ok "图表尺寸去重、隐藏补绘与销毁" || bad "图表渲染生命周期异常"
 else
   printf '\033[1;33m[SKIP]\033[0m 无 node，跳过 JS 语法检查\n'
 fi

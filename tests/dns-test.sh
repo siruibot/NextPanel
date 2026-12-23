@@ -167,6 +167,31 @@ expect "search 提取过滤非法字符" "example.com corp.local" "$(dns_current
 rm -f "$fixture"
 expect "search 文件不存在" "" "$(dns_current_search /nonexistent/resolv.conf)"
 
+# 仅加载备份/还原函数，所有操作限于临时目录，不执行主脚本的设置流程。
+check_link_restore() (
+  BK_DIR="$(mktemp -d)" || exit 1
+  trap 'rm -rf "$BK_DIR"' EXIT
+  MANIFEST="$BK_DIR/manifest.tsv"
+  local path="$BK_DIR/resolv.conf"
+  source <(awk '/^(backup_file|restore_manifest)\(\)/,/^}/' "$ROOT/dns.sh")
+  ln -s 'original resolver' "$path" || exit 1
+  backup_file "$path" || exit 1
+  rm "$path" || exit 1
+  printf 'current\n' > "$path" || exit 1
+  die() { exit 1; }
+  BK_SEQ=0
+  if ( cp() { return 1; }; backup_file "$path" ); then exit 1; fi
+  if ( ln() { return 1; }; restore_manifest ); then exit 1; fi
+  if ( mv() { return 1; }; restore_manifest ); then exit 1; fi
+  [[ -f "$path" && "$(<"$path")" == current ]] || exit 1
+  restore_manifest && [[ -L "$path" && "$(readlink "$path")" == 'original resolver' ]] || exit 1
+  printf '%s\tlink\t\t\n' "$path" > "$MANIFEST" || exit 1
+  if restore_manifest; then exit 1; fi
+  [[ "$(readlink "$path")" == 'original resolver' ]]
+)
+check_link_restore && ok '符号链接还原成功，创建失败或目标缺失时保留当前配置' \
+  || bad '符号链接备份或原子还原失败'
+
 # ── JSON 转义 ────────────────────────────────────────────
 expect "json 转义"     'a\"b\\c' "$(dns_json_escape 'a"b\c')"
 expect "json 换行转义" 'a\nb'   "$(dns_json_escape "$(printf 'a\nb')")"

@@ -44,6 +44,34 @@ if (!function_exists('daocall')) {
 }
 
 require_once $web . '/framework/api.php';
+require_once $web . '/framework/lib/whm.lib.php';
+require_once $web . '/framework/lib/access.lib.php';
+
+function apicall($module, $method, $args = null)
+{
+	return $GLOBALS['r126_whm'];
+}
+
+$GLOBALS['r126_whm'] = new class {
+	public $result = false;
+	public function call($call) { return $this->result; }
+};
+$access = new Access();
+r126_check('表列表请求失败默认兼容空数组，严格读取返回失败',
+	$access->listTable() === array() && $access->listTable(true) === false);
+$reply = $GLOBALS['r126_whm']->result = new WhmResult();
+$reply->status = 503;
+r126_check('表列表非成功状态不能当作空表', $access->listTable(true) === false);
+$reply->status = 200;
+r126_check('成功空列表允许首次建表', $access->listTable(true) === array());
+$node = new SimpleXMLElement('<table>!sec_preset_deny</table>');
+$reply->add('table', $node);
+r126_check('严格读取识别 WHM 表名，默认保留原节点',
+	$access->listTable(true) === array('!sec_preset_deny') && $access->listTable() === array($node));
+$reply->add('table', array());
+r126_check('部分表名异常时拒绝使用不完整列表', $access->listTable(true) === false);
+$reply->setResult(array('table' => false));
+r126_check('列表非数组时严格读取失败', $access->listTable(true) === false);
 require_once $web . '/framework/api/secpreset.api.php';
 require_once $web . '/framework/api/cdnpreset.api.php';
 

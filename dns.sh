@@ -320,20 +320,21 @@ init_backup() {
 }
 
 backup_file() {   # $1=path
-  local p="$1" kind backup target=""
+  local p="$1" kind backup="" target=""
   if [[ -L "$p" ]]; then
-    kind="link"; target="$(readlink "$p" 2>/dev/null || true)"
+    kind="link"; target="$(readlink "$p" 2>/dev/null)" || die "读取符号链接失败: $p"
+    [[ "$target" != *$'\t'* && "$target" != *$'\n'* ]] || die "链接目标无法写入备份清单: $p"
   elif [[ -f "$p" ]]; then
     kind="file"; BK_SEQ=$((BK_SEQ + 1)); backup="f$(printf '%04d' "$BK_SEQ")"
-    cp -a "$p" "$BK_DIR/$backup" 2>/dev/null || backup=""
+    cp -a "$p" "$BK_DIR/$backup" 2>/dev/null || die "备份失败，已停止修改: $p"
   else
     kind="absent"; backup=""
   fi
-  printf '%s\t%s\t%s\t%s\n' "$p" "$kind" "$backup" "$target" >> "$MANIFEST"
+  printf '%s\t%s\t%s\t%s\n' "$p" "$kind" "$backup" "$target" >> "$MANIFEST" || die "写入备份清单失败: $MANIFEST"
 }
 
 restore_manifest() {
-  local p kind backup target failed=0
+  local p kind backup target tmpdir failed=0
   [[ -f "$MANIFEST" ]] || return 0
   while IFS=$'\t' read -r p kind backup target; do
     [[ -n "$p" ]] || continue
@@ -351,10 +352,15 @@ restore_manifest() {
           failed=$((failed + 1))
         fi ;;
       link)
-        rm -f "$p" 2>/dev/null || true
-        if [[ -n "$target" ]]; then
-          ln -s "$target" "$p" 2>/dev/null || failed=$((failed + 1))
-        fi ;;
+        # read 会合并连续的制表符，空备份名后的链接目标被读入第三列。
+        target="${target:-$backup}"
+        [[ -n "$target" ]] || { failed=$((failed + 1)); continue; }
+        tmpdir="$(mktemp -d "$p.restore.XXXXXX")" || { failed=$((failed + 1)); continue; }
+        if ! ln -s -- "$target" "$tmpdir/link" || ! mv -fT "$tmpdir/link" "$p"; then
+          rm -f "$tmpdir/link"
+          failed=$((failed + 1))
+        fi
+        rmdir "$tmpdir" ;;
       absent)
         rm -f "$p" 2>/dev/null || failed=$((failed + 1)) ;;
     esac

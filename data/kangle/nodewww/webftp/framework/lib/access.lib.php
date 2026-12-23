@@ -12,17 +12,28 @@ class Access
 		$this->whm = apicall('nodes', 'makeWhm', array('localhost'));
 	}
 
-	public function listTable()
+	public function listTable($strict = false)
 	{
 		$result = $this->call('list_table', null);
 		if (!$result || $result->getCode() != 200) {
-			// 统一返回空数组：所有调用方都以 foreach/count 消费，返回 false 会在
-			// PHP 8 下触发 foreach() on bool 告警，进而在建表判断里误走失败分支。
-			return array();
+			return $strict ? false : array();
 		}
 
 		$tables = $result->getAll('table');
-		return is_array($tables) ? $tables : array();
+		if (!$strict) {
+			return is_array($tables) ? $tables : array();
+		}
+		if (!is_array($tables)) {
+			return false;
+		}
+		// 预设依赖完整表名判断是否建表，不能把异常响应当作首次安装。
+		foreach ($tables as $key => $table) {
+			if ((!is_string($table) && !($table instanceof SimpleXMLElement)) || trim((string)$table) === '') {
+				return false;
+			}
+			$tables[$key] = (string)$table;
+		}
+		return $tables;
 	}
 
 	public function addTable($table)

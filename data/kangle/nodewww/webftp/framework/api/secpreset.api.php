@@ -915,16 +915,11 @@ class SecpresetAPI extends API
 		}
 		load_lib('pub:access');
 		$access = new Access($vhost);
-		$tables = $access->listTable();
-		$tableMap = array();
-
-		if (is_array($tables)) {
-			foreach ($tables as $t) {
-				if (is_scalar($t)) {
-					$tableMap[strval($t)] = true;
-				}
-			}
+		$tables = $access->listTable(true);
+		if (!is_array($tables)) {
+			return array('skipped' => false) + $this->failResult($vhost, $mode, '读取防护表失败，保留原有防护');
 		}
+		$tableMap = array_fill_keys($tables, true);
 
 		$errors = array();
 		$changed = false;
@@ -1067,16 +1062,11 @@ class SecpresetAPI extends API
 
 		load_lib('pub:access');
 		$access = new Access($vhost);
-		$tables = $access->listTable();
-		$tableMap = array();
-
-		if (is_array($tables)) {
-			foreach ($tables as $t) {
-				if (is_scalar($t)) {
-					$tableMap[strval($t)] = true;
-				}
-			}
+		$tables = $access->listTable(true);
+		if (!is_array($tables)) {
+			return array('skipped' => false) + $this->failResult($vhost, $mode, '读取防护表失败，保留原有防护');
 		}
+		$tableMap = array_fill_keys($tables, true);
 
 		$currentMarker = $this->currentPresetMarker($access, $tableMap);
 		$modeChanged = ($currentMarker !== $mode);

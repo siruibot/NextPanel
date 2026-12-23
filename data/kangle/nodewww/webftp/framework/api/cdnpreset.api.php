@@ -573,16 +573,17 @@ class CdnpresetAPI extends API
 
 		load_lib('pub:access');
 		$access = new Access();
-		$tables = $access->listTable();
-		$tableMap = array();
-
-		if (is_array($tables)) {
-			foreach ($tables as $t) {
-				if (is_scalar($t)) {
-					$tableMap[strval($t)] = true;
-				}
-			}
+		// 写入前同时确认请求和响应表，避免读取失败后只更新一侧。
+		$respAccess = new Access(null, 'response');
+		$tables = $access->listTable(true);
+		$respTables = $respAccess->listTable(true);
+		if (!is_array($tables) || !is_array($respTables)) {
+			$out['ok'] = false;
+			$out['features'] = array_fill_keys($featureKeys, 'failed');
+			$out['errors'][] = '读取 CDN 防护表失败，未修改边缘规则';
+			return $out;
 		}
+		$tableMap = array_fill_keys($tables, true);
 
 		$errors = array();
 
@@ -1361,17 +1362,7 @@ class CdnpresetAPI extends API
 
 		/* 全局响应防缓存污染：即使站点尚未同步到 CDN，带 Set-Cookie 的响应
 		 * 也不得进入共享缓存。 */
-		$respAccess = new Access(null, 'response');
-		$respTables = $respAccess->listTable();
-		$respMap = array();
-
-		if (is_array($respTables)) {
-			foreach ($respTables as $t) {
-				if (is_scalar($t)) {
-					$respMap[strval($t)] = true;
-				}
-			}
-		}
+		$respMap = array_fill_keys($respTables, true);
 
 		$respErrors = array();
 

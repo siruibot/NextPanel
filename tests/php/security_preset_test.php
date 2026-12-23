@@ -100,10 +100,13 @@ class PresetFakeAccess
 		$GLOBALS['pf_calls'][] = array('vhost' => $this->vhost, 'method' => $method, 'args' => $args);
 	}
 
-	public function listTable()
+	public function listTable($strict = false)
 	{
 		$this->record('listTable', array());
 		$s = &$this->st();
+		if (!empty($s['fail_list'])) {
+			return $strict ? false : array();
+		}
 		return array_keys($s['tables']);
 	}
 
@@ -2423,6 +2426,15 @@ if (class_exists('SecpresetAPI')) {
 
 	$GLOBALS['pf_calls'] = array();
 	$GLOBALS['pf_apicalls'] = array();
+	$GLOBALS['pf_state']['sitehost']['fail_list'] = true;
+	foreach (array('refreshHostGuard', 'applyToVhost') as $method) {
+		$GLOBALS['pf_calls'] = array();
+		$failed = $api->$method('sitehost');
+		preset_check($method . ' 表列表读取失败不写入、不同步',
+			!$failed['ok'] && !$failed['changed'] && !empty($failed['errors'])
+			&& array_column($GLOBALS['pf_calls'], 'method') === array('listTable') && !$GLOBALS['pf_apicalls']);
+	}
+	unset($GLOBALS['pf_state']['sitehost']['fail_list']);
 	$GLOBALS['pf_domains'] = false;
 	foreach (array('refreshHostGuard', 'applyToVhost') as $method) {
 		$failed = $api->$method('sitehost');

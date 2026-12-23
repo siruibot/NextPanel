@@ -455,7 +455,7 @@ class AdmincronAPI extends API
 		}
 
 		$max = 8192;
-		$fp = @fopen($file, 'rb');
+		$fp = $this->openLockedLog($file, 'rb');
 
 		if (!$fp) {
 			return '';
@@ -464,8 +464,7 @@ class AdmincronAPI extends API
 		/* 与 appendLog() 的写锁互斥：轮转是「截断再写末尾」，不加锁可能读到
 		 * 截断后尚未重写的空/半截内容。持有共享锁后再取大小，避免 stat 与
 		 * 读取之间文件被轮转而 fseek 到负偏移。 */
-		flock($fp, LOCK_SH);
-		$size = @filesize($file);
+		$size = fstat($fp)['size'];
 
 		if ($size > $max) {
 			fseek($fp, 0 - $max, SEEK_END);
@@ -491,7 +490,7 @@ class AdmincronAPI extends API
 			return '';
 		}
 
-		$fp = @fopen($file, 'rb');
+		$fp = $this->openLockedLog($file, 'rb');
 
 		if (!$fp) {
 			return '';
@@ -500,7 +499,6 @@ class AdmincronAPI extends API
 		// 同 getLog()：共享锁避免与 appendLog() 的轮转截断交错；
 		// 正常日志由轮转控制在 256KiB 内，这里再设 1MiB 硬上限，防异常膨胀文件
 		// 在「查看完整日志」时整包读入内存。
-		flock($fp, LOCK_SH);
 		$log = stream_get_contents($fp, 1048576);
 		flock($fp, LOCK_UN);
 		fclose($fp);
@@ -512,11 +510,18 @@ class AdmincronAPI extends API
 	{
 		$file = $this->logDir(false) . 'task_' . intval($id) . '.log';
 
-		if (!is_file($file)) {
+		if (!file_exists($file) && !is_link($file)) {
 			return true;
 		}
 
-		return @unlink($file);
+		// 不换 inode，等待锁的追加进程不会写入已删除的文件。
+		$fp = $this->openLockedLog($file, 'r+b');
+		if (!$fp) {
+			return false;
+		}
+		$ok = ftruncate($fp, 0);
+		fclose($fp);
+		return $ok;
 	}
 
 	/**
@@ -1209,6 +1214,32 @@ class AdmincronAPI extends API
 		return $dir;
 	}
 
+	private function openLockedLog($file, $mode)
+	{
+		clearstatcache(true, $file);
+		if (is_link(dirname($file)) || is_link($file) || (file_exists($file) && !is_file($file))) {
+			return false;
+		}
+		$fp = @fopen($file, $mode);
+		if (!$fp) {
+			return false;
+		}
+		if (!flock($fp, $mode === 'rb' ? LOCK_SH : LOCK_EX)) {
+			fclose($fp);
+			return false;
+		}
+		// 等锁期间路径可能已被替换，只接受仍对应原路径的单链接普通文件。
+		clearstatcache(true, $file);
+		$stat = fstat($fp);
+		$path = @lstat($file);
+		if (!$stat || !$path || ($path['mode'] & 0170000) !== 0100000 || $stat['nlink'] !== 1
+			|| $stat['dev'] !== $path['dev'] || $stat['ino'] !== $path['ino']) {
+			fclose($fp);
+			return false;
+		}
+		return $fp;
+	}
+
 	private function appendLog($file, $text)
 	{
 		/* 追加与轮转必须在同一个 flock 临界区内完成。
@@ -1221,18 +1252,16 @@ class AdmincronAPI extends API
 			return;
 		}
 
-		$fp = @fopen($file, 'c+b');
+		$fp = $this->openLockedLog($file, 'c+b');
 
 		if (!$fp) {
 			return;
 		}
 
-		if (!flock($fp, LOCK_EX)) {
+		if (fseek($fp, 0, SEEK_END) !== 0) {
 			fclose($fp);
 			return;
 		}
-
-		fseek($fp, 0, SEEK_END);
 		/* 分块写满：单次 fwrite 在磁盘满时必须校验返回值，否则日志被截成半行；
 		 * 写入失败时保持原样，不能轮转截断已有日志。 */
 		$ok = true;
@@ -1260,12 +1289,19 @@ class AdmincronAPI extends API
 			return;
 		}
 
-		fseek($fp, $size - self::LOG_KEEP_SIZE, SEEK_SET);
+		if (fseek($fp, $size - self::LOG_KEEP_SIZE, SEEK_SET) !== 0) {
+			fclose($fp);
+			return;
+		}
 		$tail = stream_get_contents($fp, self::LOG_KEEP_SIZE);
+		if ($tail === false || strlen($tail) !== self::LOG_KEEP_SIZE) {
+			fclose($fp);
+			return;
+		}
 		$tail = preg_replace('/^[\x80-\xBF]+/', '', $tail);
 		$pos = strpos($tail, "\n");
 
-		if ($pos !== false) {
+		if ($pos !== false && $pos + 1 < strlen($tail)) {
 			$tail = substr($tail, $pos + 1);
 		}
 
