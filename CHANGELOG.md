@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### Changed
+- 综合审计与发布复核（第151轮）：完成管理员/Vhost 安全边界、可靠性、低负载、模板转义、请求超时、批量与分页路径的定向审计；确认 SQL/ORDER BY/LIMIT 与 Shell 审计项无新增可利用注入，高危静态审计为 0。`make php-test`、`make ui-test`、`make kangle-test`、`make platform-test`、`make php-lint`、`make php8-audit`、`make sql-audit`、`make exec-audit` 均通过；`make test` 的 shellcheck 因环境进程被 `SIGKILL`（退出码 137）中断，未宣称全量通过。浏览器视觉验证因 Chrome DevTools MCP 服务不可用而 BLOCKED，未宣称浏览器 PASS。
 - 可用性/安全/渲染/兼容性（第 150 轮）：统一管理端与 Vhost 公共壳层的 viewport、CSRF 元信息、键盘直达链接、主内容地标和文档收尾；补充统一焦点、窄屏、表格横向滚动与 reduced-motion 样式。公共 POST/JSON/表单入口增加重复提交锁、完成回调和页面恢复，提示统一走 Toast；首页节点/DNS 状态改用安全文本节点，节点请求增加 `fetch` 不可用时的 jQuery 回退并保留超时/JSON 解析。公共模板中的 CSRF token、主题 URL 和 phpMyAdmin 外链按上下文转义；`login_guard` 的计数文件读取限制为 8192 字节并验证大文件边界恢复。第150轮回归已接入 `Makefile` 与 `tests/kangle-test.sh`；PHP/UI/Kangle 检查结果见交付记录。浏览器视觉与交互验证因自动化后端不可用而 BLOCKED，未宣称浏览器 PASS。
 - 可靠性/安全/低负载（第 149 轮）：限制 shell 标准输入与管理员日志尾部读取的最大字节数，防止异常输入造成无界内存增长；新增第149轮回归测试并接入 `Makefile` 与 `tests/kangle-test.sh`。
 - 安全/抗投毒/抗劫持/可靠性/并发/UI/渲染（第 148 轮）：逐跳重定向校验与云元数据拒止、控制面
