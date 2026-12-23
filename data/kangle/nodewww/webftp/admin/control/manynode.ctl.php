@@ -24,10 +24,12 @@ class ManynodeControl extends control
 		if ($name !== '') {
 			$node = daocall($this->daoname, 'get', array($name));
 			$this->_tpl->assign('edit', 1);
-			$this->_tpl->assign('node', $node);
-		}else{
-			$this->_tpl->assign('node', ['port'=>3312]);
+		} else {
+			$node = ['port'=>3312];
 		}
+		$this->_tpl->assign('node', (is_array($node) ? $node : []) + [
+			'name'=>'', 'host'=>'', 'port'=>'', 'region'=>'', 'backup_host'=>'', 'skey'=>'', 'mem'=>''
+		]);
 
 		return $this->_tpl->display('manynode/addfrom.html');
 	}

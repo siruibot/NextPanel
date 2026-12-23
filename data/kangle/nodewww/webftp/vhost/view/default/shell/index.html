@@ -14,7 +14,7 @@
         </div>
       </form>
 
-      {{if $user.db_quota>0 && $user.db_type!='sqlsrv'}}
+      {{if $user.db_quota|default:0>0 && $user.db_type|default:''!='sqlsrv'}}
       <form name='mysqlout' action="?c=shell&a=mysqldumpout" method="post" target='_blank' class="ep-form ep-mt-4">
         <div class="form-group">
           <label>数据库备份:</label>

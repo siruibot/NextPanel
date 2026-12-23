@@ -1,4 +1,7 @@
 {{include file='common/head.html'}}
+{{if !isset($session.migrate_port)}}
+<div class="ep-alert ep-alert-danger">迁移配置未加载，请刷新后重试。</div>
+{{else}}
 <script>
 function migrate(val)
 {
@@ -68,4 +71,5 @@ function migrate(val)
     </div>
   </div>
 </div>
+{{/if}}
 {{include file='common/foot.html'}}

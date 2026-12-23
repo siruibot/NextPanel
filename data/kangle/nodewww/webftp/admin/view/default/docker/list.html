@@ -14,7 +14,7 @@
             <tr><th>名称</th><th>镜像</th><th>状态</th><th>创建时间</th><th>操作</th></tr>
           </thead>
           <tbody>
-          {{if $docker.success}}
+          {{if $docker.success|default:false}}
           {{foreach item=c from=$docker.list}}
             <tr data-id="{{$c.id|escape}}">
               <td>{{$c.name|escape}}</td>
@@ -41,7 +41,7 @@
           {{/foreach}}
           {{else}}
             <tr><td colspan="5">
-              <div class="ep-alert ep-alert-danger">{{$docker.msg|escape|default:'获取容器列表失败'}}</div>
+              <div class="ep-alert ep-alert-danger">{{$docker.msg|default:'获取容器列表失败'|escape}}</div>
             </td></tr>
           {{/if}}
           </tbody>

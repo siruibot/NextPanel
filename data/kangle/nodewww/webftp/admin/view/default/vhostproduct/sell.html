@@ -56,7 +56,7 @@ function display_product(va)
         <div class="form-group">
           <label>网站名:</label>
     <div class="controls">
-      <input name="name" type="text" id="name" {{if $edit}}readonly{{/if}} data-ep-blur="check_user" value="{{$vhost.name|escape}}" class="ep-w-260" required>
+      <input name="name" type="text" id="name" {{if $edit}}readonly{{/if}} data-ep-blur="check_user" value="{{$vhost.name|default:''|escape}}" class="ep-w-260" required>
             <span class="text-danger" id='check_user_result'>{{if !$edit}}*必填,不支持中文{{/if}}</span>
     </div>
   </div>
@@ -84,9 +84,9 @@ function display_product(va)
     <div class="controls">
       [<button type="button" class="ep-linklike" id='advance_link' data-ep-call="open_advance">展开</button>]
             <div style='display:none' id='advance'>
-            运行用户:<input type='text' name='uid' value='{{$vhost.uid|escape}}' class="ep-w-120"><br>
-            组/密码:<input type='text' name='gid' value='{{$vhost.gid|escape}}' class="ep-w-120"><br>
-            网站路径:<input type='text' name='doc_root' value='{{$vhost.doc_root|escape}}' class="ep-w-320">
+            运行用户:<input type='text' name='uid' {{if isset($vhost.uid)}}value='{{$vhost.uid|escape}}'{{/if}} class="ep-w-120"><br>
+            组/密码:<input type='text' name='gid' {{if isset($vhost.gid)}}value='{{$vhost.gid|escape}}'{{/if}} class="ep-w-120"><br>
+            网站路径:<input type='text' name='doc_root' {{if isset($vhost.doc_root)}}value='{{$vhost.doc_root|escape}}'{{/if}} class="ep-w-320">
             </div>
     </div>
   </div>
@@ -97,7 +97,7 @@ function display_product(va)
               <option value="null">自由类型</option>
               {{foreach from=$products item=product}}
               <option value="{{$product.id}}" {{if $product_id==$product.id}} selected {{/if}}>
-              {{$product.product_name|escape}}
+              {{$product.product_name|default:''|escape}}
               </option>
               {{/foreach}}</select>
     </div>

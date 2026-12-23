@@ -1,7 +1,7 @@
 {{include file='common/head.html'}}
 <div class="ep-content">
   <div class="ep-card">
-    <div class="ep-card-header"><h3>{{if $channel.id>0}}编辑通知渠道 #{{$channel.id}}{{else}}新增通知渠道{{/if}}</h3></div>
+    <div class="ep-card-header"><h3>{{if $channel.id|default:0>0}}编辑通知渠道 #{{$channel.id|default:0}}{{else}}新增通知渠道{{/if}}</h3></div>
     <div class="ep-card-body">
       {{if $err}}
       <div class="ep-alert ep-alert-danger ep-mb-4" role="alert">
@@ -10,7 +10,7 @@
       {{/if}}
 
       <form name="notify" action="?c=notify&amp;a=add" method="post" class="ep-form">
-        <input type="hidden" name="id" value="{{$channel.id}}">
+        <input type="hidden" name="id" value="{{$channel.id|default:0}}">
 
         <div class="form-group">
           <label>渠道名称:</label>
@@ -24,9 +24,9 @@
           <label>渠道类型:</label>
           <div class="controls">
             <select name="type" id="notifyType" data-ep-change="epNotifySwitchType">
-              <option value="webhook" {{if $channel.type=='webhook'}}selected{{/if}}>Webhook（自定义 HTTP 回调）</option>
-              <option value="smtp" {{if $channel.type=='smtp'}}selected{{/if}}>SMTP 邮件</option>
-              <option value="telegram" {{if $channel.type=='telegram'}}selected{{/if}}>Telegram Bot</option>
+              <option value="webhook" {{if $channel.type|default:''=='webhook'}}selected{{/if}}>Webhook（自定义 HTTP 回调）</option>
+              <option value="smtp" {{if $channel.type|default:''=='smtp'}}selected{{/if}}>SMTP 邮件</option>
+              <option value="telegram" {{if $channel.type|default:''=='telegram'}}selected{{/if}}>Telegram Bot</option>
             </select>
             <span class="help-text">切换类型不会带过来另一类的已填参数，保存时以当前类型的字段为准。</span>
           </div>
@@ -46,16 +46,16 @@
             <div class="controls inline-group">
               <span class="inline-item ep-w-120">
                 <select name="hook_method">
-                  <option value="POST" {{if $channel.cfg.method=='GET' || $channel.cfg.method=='PUT'}}{{else}}selected{{/if}}>POST</option>
-                  <option value="PUT" {{if $channel.cfg.method=='PUT'}}selected{{/if}}>PUT</option>
-                  <option value="GET" {{if $channel.cfg.method=='GET'}}selected{{/if}}>GET</option>
+                  <option value="POST" {{if $channel.cfg.method|default:''=='GET' || $channel.cfg.method|default:''=='PUT'}}{{else}}selected{{/if}}>POST</option>
+                  <option value="PUT" {{if $channel.cfg.method|default:''=='PUT'}}selected{{/if}}>PUT</option>
+                  <option value="GET" {{if $channel.cfg.method|default:''=='GET'}}selected{{/if}}>GET</option>
                 </select>
               </span>
               <span class="inline-item ep-w-170">
                 <select name="hook_body_type">
-                  <option value="json" {{if $channel.cfg.body_type=='form' || $channel.cfg.body_type=='text'}}{{else}}selected{{/if}}>JSON</option>
-                  <option value="form" {{if $channel.cfg.body_type=='form'}}selected{{/if}}>表单 urlencoded</option>
-                  <option value="text" {{if $channel.cfg.body_type=='text'}}selected{{/if}}>纯文本</option>
+                  <option value="json" {{if $channel.cfg.body_type|default:''=='form' || $channel.cfg.body_type|default:''=='text'}}{{else}}selected{{/if}}>JSON</option>
+                  <option value="form" {{if $channel.cfg.body_type|default:''=='form'}}selected{{/if}}>表单 urlencoded</option>
+                  <option value="text" {{if $channel.cfg.body_type|default:''=='text'}}selected{{/if}}>纯文本</option>
                 </select>
               </span>
             </div>
@@ -78,7 +78,7 @@
           <div class="form-group">
             <label>HMAC 签名密钥（可选）:</label>
             <div class="controls">
-              <input type="password" name="hook_sign_key" value="" autocomplete="new-password" placeholder="{{if $channel.secret_sign}}已保存（留空表示不修改）{{else}}留空则不签名{{/if}}" class="ep-min-w-320">
+              <input type="password" name="hook_sign_key" value="" autocomplete="new-password" placeholder="{{if $channel.secret_sign|default:''}}已保存（留空表示不修改）{{else}}留空则不签名{{/if}}" class="ep-min-w-320">
               <span class="help-text">填写后随请求附带 <code>X-Ep-Signature: sha256=&lt;hmac(body)&gt;</code> 与 <code>X-Ep-Timestamp</code>，接收端据此校验来源。</span>
             </div>
           </div>
@@ -93,14 +93,14 @@
                 <input type="text" name="smtp_host" value="{{$channel.cfg.host|default:''|escape}}" placeholder="smtp.qq.com">
               </span>
               <span class="inline-item ep-w-110">
-                <input type="text" name="smtp_port" value="{{$channel.cfg.port|escape|default:587}}" placeholder="587">
+                <input type="text" name="smtp_port" value="{{$channel.cfg.port|default:587|escape}}" placeholder="587">
               </span>
               <span class="inline-item ep-w-190">
                 <select name="smtp_secure">
-                  <option value="ssl" {{if $channel.cfg.secure=='ssl'}}selected{{/if}}>隐式 TLS（465）</option>
-                  <option value="tls" {{if $channel.cfg.secure=='tls'}}selected{{/if}}>强制 STARTTLS</option>
-                  <option value="auto" {{if $channel.cfg.secure=='tls' || $channel.cfg.secure=='ssl' || $channel.cfg.secure=='none'}}{{else}}selected{{/if}}>自动（可用则 STARTTLS）</option>
-                  <option value="none" {{if $channel.cfg.secure=='none'}}selected{{/if}}>不加密</option>
+                  <option value="ssl" {{if $channel.cfg.secure|default:''=='ssl'}}selected{{/if}}>隐式 TLS（465）</option>
+                  <option value="tls" {{if $channel.cfg.secure|default:''=='tls'}}selected{{/if}}>强制 STARTTLS</option>
+                  <option value="auto" {{if $channel.cfg.secure|default:''=='tls' || $channel.cfg.secure|default:''=='ssl' || $channel.cfg.secure|default:''=='none'}}{{else}}selected{{/if}}>自动（可用则 STARTTLS）</option>
+                  <option value="none" {{if $channel.cfg.secure|default:''=='none'}}selected{{/if}}>不加密</option>
                 </select>
               </span>
             </div>
@@ -112,7 +112,7 @@
                 <input type="text" name="smtp_user" value="{{$channel.cfg.user|default:''|escape}}" placeholder="留空表示服务器无需认证" autocomplete="off">
               </span>
               <span class="inline-item ep-flex-1">
-                <input type="password" name="smtp_pass" value="" autocomplete="new-password" placeholder="{{if $channel.secret_pass}}已保存（留空表示不修改）{{else}}授权码 / 密码{{/if}}">
+                <input type="password" name="smtp_pass" value="" autocomplete="new-password" placeholder="{{if $channel.secret_pass|default:''}}已保存（留空表示不修改）{{else}}授权码 / 密码{{/if}}">
               </span>
             </div>
             <span class="help-text">国内邮箱（QQ / 163 / exmail）这里填的是<b>SMTP 授权码</b>，不是登录密码。</span>
@@ -143,7 +143,7 @@
           <div class="form-group">
             <label>Bot Token:</label>
             <div class="controls">
-              <input type="password" name="tg_token" value="" autocomplete="new-password" placeholder="{{if $channel.secret_token}}已保存（留空表示不修改）{{else}}形如 123456:AA... （@BotFather 获取）{{/if}}" class="ep-min-w-360">
+              <input type="password" name="tg_token" value="" autocomplete="new-password" placeholder="{{if $channel.secret_token|default:''}}已保存（留空表示不修改）{{else}}形如 123456:AA... （@BotFather 获取）{{/if}}" class="ep-min-w-360">
               <span class="help-text">Token 属机密，保存后不再回显。</span>
             </div>
           </div>
@@ -154,7 +154,7 @@
                 <input type="text" name="tg_chat_id" value="{{$channel.cfg.chat_id|default:''|escape}}" placeholder="-1001234567890 或 @my_channel" required>
               </span>
               <span class="inline-item ep-flex-1">
-                <input type="text" name="tg_thread_id" value="{{$channel.cfg.thread_id|escape|default:''}}" placeholder="话题 / 主题 ID（普通会话留空）">
+                <input type="text" name="tg_thread_id" value="{{$channel.cfg.thread_id|default:''|escape}}" placeholder="话题 / 主题 ID（普通会话留空）">
               </span>
             </div>
             <span class="help-text">私聊为正数，群组 / 超级群组为负数，频道为 <code>@频道名</code>。开启 Topics 的群可填 message_thread_id。</span>
@@ -164,9 +164,9 @@
             <div class="controls inline-group">
               <span class="inline-item ep-w-150">
                 <select name="tg_parse_mode">
-                  <option value="markdown" {{if $channel.cfg.parse_mode=='markdown'}}selected{{/if}}>Markdown</option>
-                  <option value="plain" {{if $channel.cfg.parse_mode=='plain'}}selected{{/if}}>纯文本</option>
-                  <option value="html" {{if $channel.cfg.parse_mode=='markdown' || $channel.cfg.parse_mode=='plain'}}{{else}}selected{{/if}}>HTML</option>
+                  <option value="markdown" {{if $channel.cfg.parse_mode|default:''=='markdown'}}selected{{/if}}>Markdown</option>
+                  <option value="plain" {{if $channel.cfg.parse_mode|default:''=='plain'}}selected{{/if}}>纯文本</option>
+                  <option value="html" {{if $channel.cfg.parse_mode|default:''=='markdown' || $channel.cfg.parse_mode|default:''=='plain'}}{{else}}selected{{/if}}>HTML</option>
                 </select>
               </span>
               <span class="inline-item ep-flex-1">
@@ -180,7 +180,7 @@
         <div class="form-group">
           <label>单次发送超时（秒）:</label>
           <div class="controls">
-            <input type="text" name="timeout" value="{{$channel.cfg.timeout|escape|default:10}}" class="ep-w-120">
+            <input type="text" name="timeout" value="{{$channel.cfg.timeout|default:10|escape}}" class="ep-w-120">
             <span class="help-text">1~30 秒，留空或超范围按 10 秒。一次事件向多个渠道投递时各自独立计时。</span>
           </div>
         </div>
@@ -188,7 +188,7 @@
         <div class="form-group">
           <label>启用状态:</label>
           <div class="controls">
-            <label class="ep-checkbox-label"><input type="checkbox" name="enabled" value="1" {{if $channel.enabled==1}}checked{{/if}}> 启用（停用的渠道不会被投递）</label>
+            <label class="ep-checkbox-label"><input type="checkbox" name="enabled" value="1" {{if $channel.enabled|default:0==1}}checked{{/if}}> 启用（停用的渠道不会被投递）</label>
           </div>
         </div>
 
@@ -205,11 +205,11 @@
         </div>
       </form>
 
-      {{if $channel.id>0 && $channel.last_time>0}}
+      {{if $channel.id|default:0>0 && $channel.last_time|default:0>0}}
       <div class="ep-alert ep-alert-info ep-mt-4">
-        最近一次投递：{{if $channel.last_status==1}}<b>成功</b>{{else}}<b class="text-danger">失败</b>{{/if}}
+        最近一次投递：{{if $channel.last_status|default:0==1}}<b>成功</b>{{else}}<b class="text-danger">失败</b>{{/if}}
         · {{date('Y-m-d H:i:s',$channel.last_time)}}
-        {{if $channel.last_error}}· 原因：{{$channel.last_error|escape}}{{/if}}
+        {{if $channel.last_error|default:''}}· 原因：{{$channel.last_error|escape}}{{/if}}
       </div>
       {{/if}}
     </div>

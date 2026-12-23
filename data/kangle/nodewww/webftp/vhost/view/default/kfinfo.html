@@ -52,8 +52,8 @@ document.addEventListener('DOMContentLoaded', function () {
 	if (msg) {
 		art.dialog({id:'id232',time:3,content:msg,title:'提示',icon:'warning',top:'53%'});
 	}
-	epQuotaBar('.ep-quota-webdd', '{{$user.web_quota|escape:'javascript'}}', '{{$quota.web_used|escape:'javascript'}}');
-	{{if $quota.db_limit}}epQuotaBar('.ep-quota-db', '{{$quota.db_limit|escape:'javascript'}}', '{{$quota.db_used|escape:'javascript'}}');{{/if}}
+	epQuotaBar('.ep-quota-webdd', '{{$user.web_quota|default:0|escape:'javascript'}}', '{{$quota.web_used|default:0|escape:'javascript'}}');
+	{{if $quota.db_limit|default:0}}epQuotaBar('.ep-quota-db', '{{$quota.db_limit|default:0|escape:'javascript'}}', '{{$quota.db_used|default:0|escape:'javascript'}}');{{/if}}
 });
 </script>
 
@@ -72,11 +72,11 @@ document.addEventListener('DOMContentLoaded', function () {
       <div class="ep-stat-info">
         <div class="stat-label">主机状态</div>
         <div class="stat-value">
-          {{if $user.status==3}}<span class="badge badge-danger">数据库超限</span>{{elseif $user.status==2}}<span class="badge badge-danger">超流量</span>{{elseif $user.status==1}}<span class="badge badge-warning">暂停</span>{{else}}<span class="badge badge-success">正常</span>{{/if}}
+          {{if $user.status|default:''==3}}<span class="badge badge-danger">数据库超限</span>{{elseif $user.status|default:''==2}}<span class="badge badge-danger">超流量</span>{{elseif $user.status|default:''==1}}<span class="badge badge-warning">暂停</span>{{else}}<span class="badge badge-success">正常</span>{{/if}}
         </div>
       </div>
     </div>
-    {{if $user.cdn==0}}
+    {{if $user.cdn|default:0==0}}
     <div class="ep-stat-card">
       <div class="stat-icon-box"><i data-lucide="hard-drive"></i></div>
       <div class="ep-stat-info">
@@ -84,7 +84,7 @@ document.addEventListener('DOMContentLoaded', function () {
         <div class="stat-value ep-quota-webdd" aria-live="polite"><span class="badge badge-info">计算中...</span></div>
       </div>
     </div>
-    {{if $quota.db_limit}}
+    {{if $quota.db_limit|default:0}}
     <div class="ep-stat-card">
       <div class="stat-icon-box"><i data-lucide="database"></i></div>
       <div class="ep-stat-info">
@@ -98,14 +98,14 @@ document.addEventListener('DOMContentLoaded', function () {
       <div class="stat-icon-box"><i data-lucide="activity"></i></div>
       <div class="ep-stat-info">
         <div class="stat-label">本月流量</div>
-        <div class="stat-value">{{number_format($flow.flow/1024,2)}}M</div>
+        <div class="stat-value">{{number_format($flow.flow|default:0/1024,2)}}M</div>
       </div>
     </div>
     <div class="ep-stat-card">
       <div class="stat-icon-box"><i data-lucide="gauge"></i></div>
       <div class="ep-stat-info">
         <div class="stat-label">带宽限制</div>
-        <div class="stat-value">{{if $user.speed_limit==0}}不限{{else}}{{$user.speed_limit/1024/1024*8}}Mbps{{/if}}</div>
+        <div class="stat-value">{{if $user.speed_limit|default:0==0}}不限{{else}}{{$user.speed_limit|default:0/1024/1024*8}}Mbps{{/if}}</div>
       </div>
     </div>
   </div>
@@ -143,7 +143,7 @@ document.addEventListener('DOMContentLoaded', function () {
           <div class="ep-big-hint">备份恢复</div>
         </a>
 
-        {{if $user.ftp>0}}
+        {{if $user.ftp|default:0>0}}
         <a class="ep-big-card" href='?c=index&amp;a=ftpForm'>
           <div class="ep-big-icon"><i data-lucide="radio"></i></div>
           <div class="ep-big-label">FTP 设置</div>
@@ -157,7 +157,7 @@ document.addEventListener('DOMContentLoaded', function () {
           <div class="ep-big-hint">登录密码</div>
         </a>
 
-        {{if $user.cdn==0 && $user.module=='php'}}
+        {{if $user.cdn|default:0==0 && $user.module|default:''=='php'}}
         <a class="ep-big-card" href='?c=phpset&amp;a=phpset'>
           <div class="ep-big-icon"><i data-lucide="code"></i></div>
           <div class="ep-big-label">PHP 设置</div>
@@ -219,7 +219,7 @@ document.addEventListener('DOMContentLoaded', function () {
           <div class="ep-big-hint">限速</div>
         </a>
 
-        {{if $user.cdn==0 && $user.cron>0}}
+        {{if $user.cdn|default:0==0 && $user.cron|default:0>0}}
         <a class="ep-big-card" href='?c=cron&amp;a=index'>
           <div class="ep-big-icon"><i data-lucide="clock"></i></div>
           <div class="ep-big-label">计划任务</div>
@@ -227,7 +227,7 @@ document.addEventListener('DOMContentLoaded', function () {
         </a>
         {{/if}}
 
-        {{if $user.cdn==0}}
+        {{if $user.cdn|default:0==0}}
         <a class="ep-big-card" href='?c=httpauth&amp;a=index'>
           <div class="ep-big-icon"><i data-lucide="lock"></i></div>
           <div class="ep-big-label">HTTP 认证</div>
@@ -243,7 +243,7 @@ document.addEventListener('DOMContentLoaded', function () {
         </a>
         {{/if}}
 
-        {{if $user.htaccess}}
+        {{if $user.htaccess|default:0}}
         <a class="ep-big-card" href='?c=rewrites&amp;a=show'>
           <div class="ep-big-icon"><i data-lucide="file-code"></i></div>
           <div class="ep-big-label">伪静态</div>
@@ -263,7 +263,7 @@ document.addEventListener('DOMContentLoaded', function () {
           <div class="ep-big-hint">自定义页面</div>
         </a>
 
-        {{if $user.cdn==0}}
+        {{if $user.cdn|default:0==0}}
         <a class="ep-big-card" href='?c=indexfile&amp;a=indexfileFrom'>
           <div class="ep-big-icon"><i data-lucide="file-stack"></i></div>
           <div class="ep-big-label">默认文件</div>
@@ -271,7 +271,7 @@ document.addEventListener('DOMContentLoaded', function () {
         </a>
         {{/if}}
 
-        {{if $user.ssi}}
+        {{if $user.ssi|default:0}}
         <a class="ep-big-card" href='?c=ssi&amp;a=show'>
           <div class="ep-big-icon"><i data-lucide="puzzle"></i></div>
           <div class="ep-big-label">SSI 设置</div>
@@ -279,7 +279,7 @@ document.addEventListener('DOMContentLoaded', function () {
         </a>
         {{/if}}
 
-        {{if $user.cdn==0}}
+        {{if $user.cdn|default:0==0}}
         <a class="ep-big-card" href="#" data-ep-call="rebootProcess">
           <div class="ep-big-icon"><i data-lucide="refresh-cw"></i></div>
           <div class="ep-big-label">重启进程</div>
@@ -297,46 +297,46 @@ document.addEventListener('DOMContentLoaded', function () {
       <div class="ep-table-responsive">
         <table class="table ep-table-plain ep-info-table">
           <tbody>
-            <tr><td>用户名</td><td>{{$user.name|escape}}</td></tr>
-            <tr><td>创建时间</td><td>{{date("Y-m-d H:i:s",$user.create_time)}}</td></tr>
-            {{if $user.expire_time2 !=0}}
-            <tr><td>到期时间</td><td>{{date("Y-m-d H:i:s",$user.expire_time2)}}</td></tr>
+            <tr><td>用户名</td><td>{{$user.name|default:''|escape}}</td></tr>
+            <tr><td>创建时间</td><td>{{if isset($user.create_time)}}{{date("Y-m-d H:i:s",$user.create_time)}}{{else}}-{{/if}}</td></tr>
+            {{if $user.expire_time2|default:0 !=0}}
+            <tr><td>到期时间</td><td>{{date("Y-m-d H:i:s",$user.expire_time2|default:0)}}</td></tr>
             {{/if}}
-            {{if $user.cdn==0}}{{if $admin}}
-            <tr><td>网站目录</td><td>{{$user.doc_root|escape}}</td></tr>
+            {{if $user.cdn|default:0==0}}{{if $admin}}
+            <tr><td>网站目录</td><td>{{$user.doc_root|default:''|escape}}</td></tr>
             {{/if}}{{/if}}
             <tr>
               <td>主机状态</td>
               <td>
-                {{if $user.status==3}}<span class="badge badge-danger">数据库超限</span> [<a href="#" data-ep-call="refreshDbUsed">刷新</a>]
-                {{elseif $user.status==2}}<span class="badge badge-danger">超流量</span>
-                {{elseif $user.status==1}}<span class="badge badge-warning">暂停</span>
+                {{if $user.status|default:''==3}}<span class="badge badge-danger">数据库超限</span> [<a href="#" data-ep-call="refreshDbUsed">刷新</a>]
+                {{elseif $user.status|default:''==2}}<span class="badge badge-danger">超流量</span>
+                {{elseif $user.status|default:''==1}}<span class="badge badge-warning">暂停</span>
                 {{else}}<span class="badge badge-success">正常</span>{{/if}}
               </td>
             </tr>
-            {{if $user.cdn==0}}
-            <tr><td>ftp 账号</td><td>{{$user.name|escape}}</td></tr>
+            {{if $user.cdn|default:0==0}}
+            <tr><td>ftp 账号</td><td>{{$user.name|default:''|escape}}</td></tr>
             <tr><td>ftp 密码</td><td>和网站密码同步</td></tr>
             <tr><td class="ep-quota-webdd">网页空间：<span class="badge badge-info">计算中...</span></td><td></td></tr>
-            {{if $quota.db_limit}}
+            {{if $quota.db_limit|default:0}}
             <tr><td class="ep-quota-db">数据空间：<span class="badge badge-info">计算中...</span></td><td></td></tr>
-            {{if $user.db_type!='sqlsrv'}}
-            <tr><td>数据库地址</td><td>{{$node.db_host|escape}}</td></tr>
-            <tr><td>数据库端口</td><td>{{$node.db_port|escape}}</td></tr>
+            {{if $user.db_type|default:''!='sqlsrv'}}
+            <tr><td>数据库地址</td><td>{{$node.db_host|default:''|escape}}</td></tr>
+            <tr><td>数据库端口</td><td>{{$node.db_port|default:''|escape}}</td></tr>
             {{/if}}
-            <tr><td>数据库名</td><td>{{$user.db_name|escape}}</td></tr>
-            <tr><td>数据库用户名</td><td>{{$user.db_name|escape}}</td></tr>
+            <tr><td>数据库名</td><td>{{$user.db_name|default:''|escape}}</td></tr>
+            <tr><td>数据库用户名</td><td>{{$user.db_name|default:''|escape}}</td></tr>
             {{/if}}
             {{/if}}
-            <tr><td>绑定域名限制</td><td>{{if $user.domain==-1}}不限{{else}}{{$user.domain|escape}}个{{/if}}</td></tr>
-            <tr><td>最大连接数</td><td>{{if $user.max_connect==0}}不限{{else}}{{$user.max_connect}}{{/if}}</td></tr>
-            <tr><td>流量限制</td><td>{{if $user.flow_limit}}{{$user.flow_limit}}G/月{{else}}不限{{/if}}</td></tr>
-            <tr><td>本月流量</td><td>{{number_format($flow.flow/1024,2)}}M</td></tr>
-            <tr><td>缓存命中率</td><td>{{if $flow.flow>0}}{{number_format($flow.flow_cache*100/$flow.flow,2)}}%{{else}}0%{{/if}}</td></tr>
-            <tr><td>带宽</td><td>{{if $user.speed_limit==0}}不限{{else}}{{$user.speed_limit/1024/1024*8}}Mbps{{/if}}</td></tr>
-            {{if $user.cdn==0}}
-            <tr><td>语言</td><td>{{if $user.module}}{{$user.module|escape}}{{else}}{{$user.templete|escape}}:{{$user.subtemplete|escape}}{{/if}}</td></tr>
-            {{if count($subtempletes)>1 && $user.cs==1}}
+            <tr><td>绑定域名限制</td><td>{{if $user.domain|default:''==-1}}不限{{else}}{{$user.domain|default:''|escape}}个{{/if}}</td></tr>
+            <tr><td>最大连接数</td><td>{{if $user.max_connect|default:0==0}}不限{{else}}{{$user.max_connect|default:0}}{{/if}}</td></tr>
+            <tr><td>流量限制</td><td>{{if $user.flow_limit|default:0}}{{$user.flow_limit|default:0}}G/月{{else}}不限{{/if}}</td></tr>
+            <tr><td>本月流量</td><td>{{number_format($flow.flow|default:0/1024,2)}}M</td></tr>
+            <tr><td>缓存命中率</td><td>{{if $flow.flow|default:0>0}}{{number_format($flow.flow_cache|default:0*100/$flow.flow|default:0,2)}}%{{else}}0%{{/if}}</td></tr>
+            <tr><td>带宽</td><td>{{if $user.speed_limit|default:0==0}}不限{{else}}{{$user.speed_limit|default:0/1024/1024*8}}Mbps{{/if}}</td></tr>
+            {{if $user.cdn|default:0==0}}
+            <tr><td>语言</td><td>{{if $user.module|default:''}}{{$user.module|default:''|escape}}{{else}}{{$user.templete|default:''|escape}}:{{$user.subtemplete|default:''|escape}}{{/if}}</td></tr>
+            {{if count($subtempletes)>1 && $user.cs|default:0==1}}
             <tr>
               <td>版本切换</td>
               <td>
@@ -347,7 +347,7 @@ document.addEventListener('DOMContentLoaded', function () {
                       <select name='subtemplete' data-ep-change="ep_submit_form">
                         <option value=''>--请选择版本--</option>
                         {{foreach from=$subtempletes item=subtemplete}}
-                        <option value='{{$subtemplete|escape}}'{{if $subtemplete==$user.subtemplete}}selected{{/if}}>{{$subtemplete|escape}}</option>
+                        <option value='{{$subtemplete|escape}}'{{if $subtemplete==$user.subtemplete|default:''}}selected{{/if}}>{{$subtemplete|escape}}</option>
                         {{/foreach}}
                       </select>
                     </div>

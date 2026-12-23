@@ -7,12 +7,12 @@
       <form name='nodeform' action="?c=info&a={{$action}}" method="post" class="ep-form">
         <div class="form-group">
           <label>错误码</label>
-    <div class="controls"><input type='text' name='name' value="{{$info.name|escape}}">
+    <div class="controls"><input type='text' name='name' value="{{$info.name|default:''|escape}}">
           <p class="help-text">常见错误码: 404 没有找到文件</p></div>
   </div>
         <div class="form-group">
           <label>URL</label>
-    <div class="controls"><input type='text' name='value' value="{{$info.value|escape}}"></div>
+    <div class="controls"><input type='text' name='value' value="{{$info.value|default:''|escape}}"></div>
   </div>
         <div class="form-group">
           <label></label>

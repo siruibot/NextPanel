@@ -201,6 +201,12 @@ class NodesControl extends Control
 			$setting = array();
 		}
 
+		$setting += array(
+			'logs_day' => 0, 'webalizer' => 0, 'no_del_data' => 0, 'skey' => '',
+			'footer' => '', 'vhost_domain' => '', 'cname_host' => '', 'domain_bind' => 0,
+			'view_dir' => '', 'default_version' => '', 'ftp_port' => '', 'ftp_pasv_port' => ''
+		);
+
 		if(!isset($setting['phpcli_version'])){
 			$setting['phpcli_version'] = modcall('php', 'php_get_cli_version');
 		}

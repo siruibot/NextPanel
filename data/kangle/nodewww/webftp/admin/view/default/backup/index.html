@@ -84,14 +84,14 @@ function view_ftp(val)
           <div class="form-group">
             <label>自动备份开关</label>
     <div class="controls">
-    <input name='backup' id="backup" type='checkbox' value="1" {{if $setting.backup==1}}checked{{/if}}/>
+    <input name='backup' id="backup" type='checkbox' value="1" {{if $setting.backup|default:''==1}}checked{{/if}}/>
     <span class="form-hint">开启后系统将按下方计划自动执行备份</span>
   </div>
   </div>
           <div class="form-group">
             <label>上次备份时间</label>
     <div class="controls">
-    {{if $setting.backup_last_time>0}}上次备份时间:{{date('Y-m-d H:i:s',$setting.backup_last_time)}}{{/if}}
+    {{if $setting.backup_last_time|default:0>0}}上次备份时间:{{date('Y-m-d H:i:s',$setting.backup_last_time)}}{{/if}}
     <button type="button" class="ep-linklike" data-ep-post="?c=backup&amp;a=resetTime" data-ep-confirm="确认重置吗？这将导致备份时间重新计算">重置备份时间</button>
   </div>
   </div>
@@ -102,21 +102,21 @@ function view_ftp(val)
           <div class="form-group">
             <label>数据库备份</label>
     <div class="controls">
-    <label class="checkbox-inline"><input name="backup_mysql" id='mm' data-ep-change="check_binlog" type="checkbox" value="1" {{if $setting.backup_mysql}}checked{{/if}}>mysql 备份</label>
-    <label class="checkbox-inline"><input name='backup_mysql_single' type='checkbox' value='1' {{if $setting.backup_mysql_single}}checked{{/if}}>数据库独立备份</label>
+    <label class="checkbox-inline"><input name="backup_mysql" id='mm' data-ep-change="check_binlog" type="checkbox" value="1" {{if $setting.backup_mysql|default:''}}checked{{/if}}>mysql 备份</label>
+    <label class="checkbox-inline"><input name='backup_mysql_single' type='checkbox' value='1' {{if $setting.backup_mysql_single|default:''}}checked{{/if}}>数据库独立备份</label>
     <div id="logbin">
   </div></div>
   </div>
           <div class="form-group">
             <label>网站文件</label>
     <div class="controls">
-    <label class="checkbox-inline"><input name="backup_web" type="checkbox" value="1" {{if $setting.backup_web}}checked{{/if}}>网站文件备份</label>
+    <label class="checkbox-inline"><input name="backup_web" type="checkbox" value="1" {{if $setting.backup_web|default:''}}checked{{/if}}>网站文件备份</label>
   </div>
   </div>
           <div class="form-group">
             <label>运行权限</label>
     <div class="controls">
-    <label class="checkbox-inline"><input name="backup_lowrun" type="checkbox" value="1" {{if $setting.backup_lowrun}}checked{{/if}}>低权限备份(对使用中的系统影响较小)</label>
+    <label class="checkbox-inline"><input name="backup_lowrun" type="checkbox" value="1" {{if $setting.backup_lowrun|default:''}}checked{{/if}}>低权限备份(对使用中的系统影响较小)</label>
   </div>
   </div>
         </div>
@@ -126,25 +126,25 @@ function view_ftp(val)
           <div class="form-group">
             <label>备份文件目录</label>
     <div class="controls">
-    <input name="backup_dir" value="{{if $setting.backup_dir}}{{$setting.backup_dir|escape}}{{else}}{{$dir|escape}}{{/if}}" >
+    <input name="backup_dir" value="{{if $setting.backup_dir|default:''}}{{$setting.backup_dir|escape}}{{else}}{{$dir|escape}}{{/if}}" >
   </div>
   </div>
           <div class="form-group">
             <label>保存位置</label>
     <div class="controls">
     {{foreach from=$backup_save_place item=row}}
-    <label class="radio-inline"><input name="backup_save_place" type="radio" data-ep-change="view_ftp" value="{{$row[0]}}" {{if $setting.backup_save_place==$row[0]}}checked{{/if}}>{{$row[1]}}</label>
+    <label class="radio-inline"><input name="backup_save_place" type="radio" data-ep-change="view_ftp" value="{{$row[0]}}" {{if $setting.backup_save_place|default:''==$row[0]}}checked{{/if}}>{{$row[1]}}</label>
     {{/foreach}}
   </div>
   </div>
-          <div class="form-group" id='ftp' style="display:{{if $setting.backup_save_place =='l'}}none{{/if}}">
+          <div class="form-group" id='ftp' style="display:{{if $setting.backup_save_place|default:'' =='l'}}none{{/if}}">
             <label>FTP 配置</label>
             <div class="controls">
-              <span class="inline-item"><label>FTP主机地址:</label><input name="ftp_host" id='host' value="{{if $setting.ftp_host}}{{$setting.ftp_host|escape}}{{/if}}"></span>
-              <span class="inline-item"><label>FTP端口:</label><input name="ftp_port" id='port' value="{{if $setting.ftp_port}}{{$setting.ftp_port}}{{else}}21{{/if}}"></span>
-              <span class="inline-item"><label>FTP账号:</label><input name="ftp_user" id='user' value="{{if $setting.ftp_user}}{{$setting.ftp_user|escape}}{{/if}}"></span>
-              <span class="inline-item"><label>FTP密码:</label><input name="ftp_passwd" id='passwd' type="password" value="" placeholder="{{if $setting.ftp_passwd}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" autocomplete="new-password"></span>
-              <span class="inline-item"><label>FTP目录:</label><input name="ftp_dir" id='dir' value="{{if $setting.ftp_dir}}{{$setting.ftp_dir|escape}}{{/if}}"></span>
+              <span class="inline-item"><label>FTP主机地址:</label><input name="ftp_host" id='host' value="{{if $setting.ftp_host|default:''}}{{$setting.ftp_host|escape}}{{/if}}"></span>
+              <span class="inline-item"><label>FTP端口:</label><input name="ftp_port" id='port' value="{{if $setting.ftp_port|default:''}}{{$setting.ftp_port}}{{else}}21{{/if}}"></span>
+              <span class="inline-item"><label>FTP账号:</label><input name="ftp_user" id='user' value="{{if $setting.ftp_user|default:''}}{{$setting.ftp_user|escape}}{{/if}}"></span>
+              <span class="inline-item"><label>FTP密码:</label><input name="ftp_passwd" id='passwd' type="password" value="" placeholder="{{if $setting.ftp_passwd|default:''}}已保存（留空表示不修改）{{else}}请输入密码{{/if}}" autocomplete="new-password"></span>
+              <span class="inline-item"><label>FTP目录:</label><input name="ftp_dir" id='dir' value="{{if $setting.ftp_dir|default:''}}{{$setting.ftp_dir|escape}}{{/if}}"></span>
               <button type="button" class="btn btn-sm" data-ep-call="test_ftp"><i data-lucide="activity"></i> 测试连接</button>
             </div>
           </div>
@@ -156,17 +156,17 @@ function view_ftp(val)
             <label>分卷大小</label>
     <div class="controls">
     {{foreach from=$volumn_size item=row}}
-    <label class="radio-inline"><input name="volumn_size" type="radio" value="{{$row|escape}}" {{if $setting.volumn_size==$row}}checked{{/if}}>{{$row|escape}}M</label>
+    <label class="radio-inline"><input name="volumn_size" type="radio" value="{{$row|escape}}" {{if $setting.volumn_size|default:''==$row}}checked{{/if}}>{{$row|escape}}M</label>
     {{/foreach}}
   </div>
   </div>
           <div class="form-group">
             <label>全量备份</label>
             <div class="controls">
-              <span class="inline-item"><label>每</label><input name="backup_all_date" value="{{if $setting.backup_all_date}}{{$setting.backup_all_date}}{{else}}7{{/if}}"><span>天一次</span></span>
+              <span class="inline-item"><label>每</label><input name="backup_all_date" value="{{if $setting.backup_all_date|default:''}}{{$setting.backup_all_date}}{{else}}7{{/if}}"><span>天一次</span></span>
               <span class="inline-item"><label>开始备份时间:</label><select name='backup_hour'>
                 {{for $i=0;$i<24;$i++}}
-                <option value='{{$i}}' {{if $setting.backup_hour==$i}}selected{{/if}}>{{$i}}:00</option>
+                <option value='{{$i}}' {{if $setting.backup_hour|default:0==$i}}selected{{/if}}>{{$i}}:00</option>
                 {{/for}}
               </select></span>
             </div>
@@ -174,19 +174,19 @@ function view_ftp(val)
           <div class="form-group">
             <label>增量备份</label>
             <div class="controls">
-              <span class="inline-item"><label>每</label><input name="backup_date" value="{{if $setting.backup_date}}{{$setting.backup_date}}{{else}}24{{/if}}"><span>小时一次</span></span>
+              <span class="inline-item"><label>每</label><input name="backup_date" value="{{if $setting.backup_date|default:''}}{{$setting.backup_date}}{{else}}24{{/if}}"><span>小时一次</span></span>
             </div>
           </div>
           <div class="form-group">
             <label>文件保留</label>
             <div class="controls">
-              <span class="inline-item"><label>保留</label><input name="backup_save_day" value="{{if $setting.backup_save_day}}{{$setting.backup_save_day}}{{else}}30{{/if}}"><span>天</span></span>
+              <span class="inline-item"><label>保留</label><input name="backup_save_day" value="{{if $setting.backup_save_day|default:''}}{{$setting.backup_save_day}}{{else}}30{{/if}}"><span>天</span></span>
             </div>
           </div>
           <div class="form-group">
             <label>加密密码</label>
     <div class="controls">
-    <input name="backup_passwd" type="password" value="" placeholder="{{if $setting.backup_passwd}}已保存（留空表示不修改）{{else}}留空则不加密{{/if}}" autocomplete="new-password">
+    <input name="backup_passwd" type="password" value="" placeholder="{{if $setting.backup_passwd|default:''}}已保存（留空表示不修改）{{else}}留空则不加密{{/if}}" autocomplete="new-password">
   </div>
   </div>
         </div>

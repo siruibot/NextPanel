@@ -29,12 +29,12 @@
       <form name='nodeform' action="?c=info&a=addErrorPage" method="post" class="ep-form">
         <div class="form-group">
           <label>错误类型</label>
-    <div class="controls"><input type='text' name='name' value="{{$info.name|escape}}" />
+    <div class="controls"><input type='text' name='name' value="{{$info.name|default:''|escape}}" />
           <p class="help-text">常见错误类型：404 - 找不到页面</p></div>
   </div>
         <div class="form-group">
           <label>url</label>
-    <div class="controls"><input type='text' name='value' value="{{$info.value|escape}}" /></div>
+    <div class="controls"><input type='text' name='value' value="{{$info.value|default:''|escape}}" /></div>
   </div>
         <div class="form-group">
           <label></label>

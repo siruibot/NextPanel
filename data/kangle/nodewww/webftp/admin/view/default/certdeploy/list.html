@@ -1,4 +1,7 @@
 {{include file='common/head.html'}}
+{{if !isset($counts.pending)}}
+<div class="ep-alert ep-alert-danger">证书分发任务统计未加载，请刷新后重试。</div>
+{{else}}
 <div class="ep-content">
   <div class="ep-card">
     <div class="ep-card-header">
@@ -136,4 +139,5 @@
     </div>
   </div>
 </div>
+{{/if}}
 {{include file='common/foot.html'}}

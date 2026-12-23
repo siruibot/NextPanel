@@ -33,7 +33,7 @@
     <div class="controls"><select name="code" id='code'>
             <option value="301">301永久跳转</option>
             <option value="302">302临时跳转</option>
-            {{if $user.cdn}}<option value="0">改写回源域名</option>{{/if}}
+            {{if $user.cdn|default:0}}<option value="0">改写回源域名</option>{{/if}}
           </select>
           <button type="button" class="ep-linklike ep-text-danger" data-ep-call="help">帮助?</button></div>
   </div>

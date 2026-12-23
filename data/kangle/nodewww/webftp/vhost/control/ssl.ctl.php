@@ -31,6 +31,7 @@ class SslControl extends Control
 		$this->_tpl->assign('certificate', '');
 		$this->_tpl->assign('certificate_key', '');
 
+		$user += array('certificate' => '', 'certificate_key' => '', 'http2' => 0);
 		/* 证书/私钥文件名同样参与 doc_root 拼接：历史脏数据若带 `../`，即使已
 		 * 降到站点用户也会越界读取/删除站点目录外文件；非法名直接按未设置处理。 */
 		if (!empty($user['certificate']) && !ep_cert_filename_valid($user['certificate'])) {

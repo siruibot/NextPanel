@@ -282,7 +282,7 @@ class IndexControl extends Control
 		$quota += array('web_limit' => 0, 'web_used' => 0, 'db_limit' => 0, 'db_used' => 0);
 		$this->_tpl->assign('quota', $quota);
 		$this->_tpl->assign('msg', '');
-		$this->_tpl->assign('user', $user);
+		$this->_tpl->assign('user', is_array($user) ? $user : array('name' => $vhost));
 		/* 会话数据已全部写入，模板渲染只读：提前释放文件会话锁，避免
 		 * 渲染/输出阶段继续阻塞同浏览器其它标签页请求。 */
 		ep_session_release_lock();

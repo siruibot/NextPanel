@@ -23,7 +23,7 @@
   </div>
         <div class="form-group">
           <label>触发频率</label>
-    <div class="controls"><select name='frequency' id='frequency' data-request='{{$cc.request|escape}}' data-second='{{$cc.second|escape}}'>
+    <div class="controls"><select name='frequency' id='frequency' data-request='{{$cc.request|default:''|escape}}' data-second='{{$cc.second|default:''|escape}}'>
             <option value="">--未设置频率--</option>
             <option value="0,0">首次请求验证</option>
             <option value="20,10">10秒20次请求</option>
@@ -34,15 +34,15 @@
   </div>
         <div class="form-group">
           <label>请求次数</label>
-    <div class="controls"><input name='request' value='{{$cc.request|escape}}' id='request' /></div>
+    <div class="controls"><input name='request' value='{{$cc.request|default:''|escape}}' id='request' /></div>
   </div>
         <div class="form-group">
           <label>单位时间</label>
-    <div class="controls"><input name='second' value='{{$cc.second|escape}}' id='second' />&nbsp;秒</div>
+    <div class="controls"><input name='second' value='{{$cc.second|default:''|escape}}' id='second' />&nbsp;秒</div>
   </div>
         <div class="form-group">
           <label>防护模式</label>
-    <div class="controls"><select name='mode' id='mode' data-mode='{{$cc.mode|escape}}'>
+    <div class="controls"><select name='mode' id='mode' data-mode='{{$cc.mode|default:''|escape}}'>
             {{foreach from=$modes key=key item=row}}<option value="{{$key|escape}}">{{$row|escape}}</option>{{/foreach}}
           </select></div>
   </div>

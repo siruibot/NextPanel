@@ -5,7 +5,7 @@
     <div class="ep-card-header">
       <h3>
         真实 IP 还原
-        {{if $realip.enabled}}<span class="badge badge-success">已开启</span>{{else}}<span class="badge">未开启</span>{{/if}}
+        {{if $realip.enabled|default:0}}<span class="badge badge-success">已开启</span>{{else}}<span class="badge">未开启</span>{{/if}}
       </h3>
     </div>
     <div class="ep-card-body">
@@ -23,18 +23,18 @@
             <select name="header" id="realip_header" data-ep-change="realip_header_changed">
               <option value="">不开启</option>
               {{foreach from=$realip_headers item=hdr}}
-              <option value="{{$hdr|escape:'html'}}" {{if $realip.enabled && $realip.header==$hdr}}selected="selected"{{/if}}>{{$hdr|escape:'html'}}</option>
+              <option value="{{$hdr|escape:'html'}}" {{if $realip.enabled|default:0 && $realip.header|default:''==$hdr}}selected="selected"{{/if}}>{{$hdr|escape:'html'}}</option>
               {{/foreach}}
-              <option value="__custom__" {{if $realip.custom}}selected="selected"{{/if}}>自定义…</option>
+              <option value="__custom__" {{if $realip.custom|default:0}}selected="selected"{{/if}}>自定义…</option>
             </select>
             <span class="help-text">常见：X-Forwarded-For（多级代理时取第一个 IP）、X-Real-Ip（单层代理）、CF-Connecting-IP（Cloudflare）等。</span>
           </div>
         </div>
 
-        <div class="form-group" id="realip-custom-row" {{if !$realip.custom}}style="display:none;"{{/if}}>
+        <div class="form-group" id="realip-custom-row" {{if !$realip.custom|default:0}}style="display:none;"{{/if}}>
           <label>自定义 Header</label>
           <div class="controls">
-            <input type="text" name="custom_header" id="realip_custom_header" value="{{if $realip.custom}}{{$realip.header|escape:'html'}}{{/if}}" placeholder="例如 X-Client-IP" />
+            <input type="text" name="custom_header" id="realip_custom_header" value="{{if $realip.custom|default:0}}{{$realip.header|default:''|escape:'html'}}{{/if}}" placeholder="例如 X-Client-IP" />
             <span class="help-text">仅允许字母、数字与 - _ . 等 RFC7230 token 字符，不要包含冒号、空格。</span>
           </div>
         </div>
@@ -43,8 +43,8 @@
           <label></label>
           <div class="controls">
             <input type="button" id="realip_save_btn" data-ep-call="realip_save" value="保存设置" class="btn" />
-            {{if $realip.enabled}}
-            <span class="help-text">当前生效：REMOTE_ADDR 取自 <b>{{$realip.header|escape:'html'}}</b></span>
+            {{if $realip.enabled|default:0}}
+            <span class="help-text">当前生效：REMOTE_ADDR 取自 <b>{{$realip.header|default:''|escape:'html'}}</b></span>
             {{/if}}
           </div>
         </div>

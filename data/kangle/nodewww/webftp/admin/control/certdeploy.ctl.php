@@ -38,7 +38,7 @@ class CertdeployControl extends control
 		}
 
 		$page_count = 20;
-		$defaults = array('total' => 0, 'list' => array(), 'counts' => array());
+		$defaults = array('total' => 0, 'list' => null, 'counts' => null);
 		$ret = $this->normalizeResult(apicall('certtask', 'listTasks', array($status, $page, $page_count)), $defaults);
 		$count = intval($ret['total']);
 		$total_page = ceil($count / $page_count);
@@ -51,6 +51,12 @@ class CertdeployControl extends control
 			$page = $total_page;
 			$ret = $this->normalizeResult(apicall('certtask', 'listTasks', array($status, $page, $page_count)), $defaults);
 		}
+
+		if ((isset($ret['success']) && !$ret['success']) || !is_array($ret['counts']) || !is_array($ret['list'])) {
+			$this->_tpl->assign('msg', '证书分发任务读取失败，请稍后重试。');
+			return $this->_tpl->fetch('msg.html');
+		}
+		$ret['counts'] += array_fill_keys(array_slice($valid, 1), 0);
 
 		// 新建表单的候选项：持证站点 × 辅节点（只查 name 列，避免加载整张 vhost 表）
 		$vhosts = daocall('vhost', 'listCertVhostNames', array());

@@ -13,7 +13,7 @@
         <div class="form-group">
           <label for="name">任务名称</label>
           <div class="controls">
-            <input type="text" id="name" name="name" value="{{$task.name|escape}}" maxlength="100" placeholder="例如：每小时清理临时文件">
+            <input type="text" id="name" name="name" value="{{$task.name|default:''|escape}}" maxlength="100" placeholder="例如：每小时清理临时文件">
           </div>
         </div>
 
@@ -21,8 +21,8 @@
           <label for="type">任务类型</label>
           <div class="controls">
             <select id="type" name="type" class="ep-select" data-ep-change="switchType">
-              <option value="url" {{if $task.type == 'url'}}selected{{/if}}>URL（定时访问网址）</option>
-              <option value="shell" {{if $task.type == 'shell'}}selected{{/if}}>Shell（容器内执行命令）</option>
+              <option value="url" {{if $task.type|default:'' == 'url'}}selected{{/if}}>URL（定时访问网址）</option>
+              <option value="shell" {{if $task.type|default:'' == 'shell'}}selected{{/if}}>Shell（容器内执行命令）</option>
             </select>
           </div>
         </div>
@@ -30,7 +30,7 @@
         <div class="form-group">
           <label for="cmd">命令 / URL</label>
           <div class="controls">
-            <textarea id="cmd" name="cmd" rows="3" class="ep-w-full ep-mono" placeholder="http://127.0.0.1/wp-cron.php">{{$task.cmd|escape}}</textarea>
+            <textarea id="cmd" name="cmd" rows="3" class="ep-w-full ep-mono" placeholder="http://127.0.0.1/wp-cron.php">{{$task.cmd|default:''|escape}}</textarea>
             <div id="cmd_tip" class="ep-text-xs ep-text-secondary ep-mt-1"></div>
           </div>
         </div>
@@ -70,9 +70,9 @@
         <div class="form-group">
           <label>防重叠执行</label>
           <div class="controls">
-            <label class="ep-switch {{if $task.flock != 0}}is-on{{else}}is-off{{/if}}">
+            <label class="ep-switch {{if $task.flock|default:0 != 0}}is-on{{else}}is-off{{/if}}">
               <span class="track"></span>
-              <input type="checkbox" id="flock" name="flock" value="1" {{if $task.flock != 0}}checked{{/if}} style="position:absolute;opacity:0;">
+              <input type="checkbox" id="flock" name="flock" value="1" {{if $task.flock|default:0 != 0}}checked{{/if}} style="position:absolute;opacity:0;">
             </label>
             <span class="ep-ml-3 ep-text-xs ep-text-secondary">勾选后同一任务上一次未跑完时本次自动跳过（flock -n）。</span>
           </div>
@@ -224,7 +224,7 @@ $(function(){
 // —— 初始化：解析已有任务的 cron，回填周期构造器 ——
 initCronOptions();
 /* escape:'javascript' 输出无引号的 %-编码安全串（Smarty 文档用法即外包引号） */
-parseCron('{{if $task.cron}}{{$task.cron|escape:'javascript'}}{{/if}}');
+parseCron('{{if $task.cron|default:''}}{{$task.cron|escape:'javascript'}}{{/if}}');
 updateVisibility();
 buildCron();
 switchType();

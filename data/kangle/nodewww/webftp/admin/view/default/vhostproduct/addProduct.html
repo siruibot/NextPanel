@@ -19,11 +19,11 @@ jQuery(document).ready(function(){
       <h3><i data-lucide="plus-circle"></i> {{if $action=='editProduct'}}修改产品{{else}}增加产品{{/if}}</h3>
     </div>
     <div class="ep-card-body">
-      <form name='nodeform' action="?c=vhostproduct&a={{$action}}&id={{$vhost.id}}" method="post" class="ep-form">
+      <form name='nodeform' action="?c=vhostproduct&a={{$action}}&id={{$vhost.id|default:''}}" method="post" class="ep-form">
         <div class="form-group">
           <label>产品名称:</label>
     <div class="controls">
-            <input name='product_name' type='text' value="{{$vhost.product_name|escape}}" required>
+            <input name='product_name' type='text' value="{{$vhost.product_name|default:''|escape}}" required>
             <span class="help-text danger">*必填</span>
           </div>
   </div>
@@ -31,7 +31,7 @@ jQuery(document).ready(function(){
         <div class="form-group">
           <label>默认首页(多个由,分开):</label>
     <div class="controls">
-            <input name='default_index' type='text' value="{{$vhost.default_index|escape}}">
+            <input name='default_index' type='text' value="{{$vhost.default_index|default:''|escape}}">
           </div>
   </div>
         <div class="ep-flex ep-gap-2 ep-mt-4">

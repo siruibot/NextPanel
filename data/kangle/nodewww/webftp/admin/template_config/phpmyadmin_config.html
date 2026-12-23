@@ -3,9 +3,9 @@ $i = 0;
 
 $i++;
 $cfg['Servers'][$i]['auth_type'] = 'cookie';
-$cfg['Servers'][$i]['verbose'] = '{{$node.db_host}}';
-$cfg['Servers'][$i]['host'] = '{{$node.db_host}}';
-$cfg['Servers'][$i]['port'] = {{$node.db_port}};
+$cfg['Servers'][$i]['verbose'] = '{{$node.db_host|default:'localhost'}}';
+$cfg['Servers'][$i]['host'] = '{{$node.db_host|default:'localhost'}}';
+$cfg['Servers'][$i]['port'] = {{$node.db_port|default:3306|intval}};
 
 $cfg['blowfish_secret'] = '{{$db_skey}}';
 $cfg['ServerDefault'] = 1;

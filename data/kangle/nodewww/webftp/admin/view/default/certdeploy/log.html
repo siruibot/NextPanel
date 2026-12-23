@@ -1,4 +1,7 @@
 {{include file='common/head.html'}}
+{{if empty($task.id)}}
+<div class="ep-alert ep-alert-danger">任务不存在，无法查看日志。</div>
+{{else}}
 <div class="ep-content">
   <div class="ep-card">
     <div class="ep-card-header">
@@ -70,4 +73,5 @@
     </div>
   </div>
 </div>
+{{/if}}
 {{include file='common/foot.html'}}

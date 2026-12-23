@@ -10,13 +10,13 @@
           <tr>
             <th>操作</th>
             <th>域名</th>
-            <th>{{if $user.cdn}}源站IP{{else}}目录{{/if}}</th>
+            <th>{{if $user.cdn|default:0}}源站IP{{else}}目录{{/if}}</th>
           </tr>
         </thead>
         <tbody>
           {{foreach from=$list item=row}}
           <tr id='{{$row.id}}t'>
-            <td>[<button type="button" class="ep-linklike ep-text-danger" data-ep-call="domain_del" data-ep-arg0="{{$row.name|escape}}" data-ep-arg1="{{$row.id}}">删除</button>]{{if $user.cdn && $ssl}}&nbsp;[<a href="?c=ssl&a=domainSslForm&domain={{$row.name|escape:'url'}}">SSL证书</a>]{{/if}}</td>
+            <td>[<button type="button" class="ep-linklike ep-text-danger" data-ep-call="domain_del" data-ep-arg0="{{$row.name|escape}}" data-ep-arg1="{{$row.id}}">删除</button>]{{if $user.cdn|default:0 && $ssl}}&nbsp;[<a href="?c=ssl&a=domainSslForm&domain={{$row.name|escape:'url'}}">SSL证书</a>]{{/if}}</td>
             <td>
               {{if $row.ssl>0}}<i data-lucide="lock" class="ep-inline-icon-success"></i>{{/if}}
               <a href='http://{{$row.name|escape}}' target='_blank' rel="noopener noreferrer">{{$row.name|escape}}</a>
@@ -41,14 +41,14 @@
         </div>
         <div class="form-group">
           <label>域名</label>
-    <div class="controls"><input type='text' name='domain' id='domain' value="{{$domain.domain|escape}}" /></div>
+    <div class="controls"><input type='text' name='domain' id='domain' value="{{$domain.domain|default:''|escape}}" /></div>
   </div>
         {{if $subdir_flag}}
         <div class="form-group">
-          <label>{{if $user.cdn}}源站IP{{else}}目录{{/if}}</label>
+          <label>{{if $user.cdn|default:0}}源站IP{{else}}目录{{/if}}</label>
     <div class="controls"><input type='text' name='subdir' id='subdir' value="{{$default_subdir|escape}}" /></div>
   </div>
-        {{if $user.cdn}}
+        {{if $user.cdn|default:0}}
         <div class="form-group">
           <label>回源协议</label>
     <div class="controls"><select name="proto" id="proto" data-ep-change="proto_notice">

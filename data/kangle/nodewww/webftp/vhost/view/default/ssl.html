@@ -11,7 +11,7 @@
     </div>
     <div class="ep-card-body">
       <form action='?c=ssl&a=ssl' method='post' class="ep-form">
-        {{if $user.cdn}}
+        {{if $user.cdn|default:0}}
         <div class="ep-alert ep-alert-info ep-mb-4">
           此处是当前账号的SSL证书设置，对所有绑定域名生效。如果你已经设置过单个域名的SSL证书，则不需要再设置此处的证书。SSL证书优先级：域名&gt;账号
         </div>

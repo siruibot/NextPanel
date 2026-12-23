@@ -151,11 +151,11 @@
             <tr><td class="ep-muted">{{$lang.main_kangle_version|default:'Engine Core Version'}}</td><td>{{$kangle_type}} {{$kangle_version}}</td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory|default:'Memory'}}</td><td id="mem"><span class="skeleton ep-skeleton-line"></span></td></tr>
             <tr><td class="ep-muted">{{$lang.main_memory_usage|default:'Memory Usage'}}</td><td>
-              <div class="progress-bar" id="mem-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$memPct}}" aria-label="{{$lang.main_memory_usage|escape|default:'Memory Usage'}}"><div class="progress-fill {{if $memPct>80}}is-danger{{elseif $memPct>60}}is-warning{{else}}is-success{{/if}}" style="transform:scaleX({{if $memPct}}{{$memPct*0.01}}{{else}}0{{/if}})"></div></div>
+              <div class="progress-bar" id="mem-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$memPct}}" aria-label="{{$lang.main_memory_usage|default:'Memory Usage'|escape}}"><div class="progress-fill {{if $memPct>80}}is-danger{{elseif $memPct>60}}is-warning{{else}}is-success{{/if}}" style="transform:scaleX({{if $memPct}}{{$memPct*0.01}}{{else}}0{{/if}})"></div></div>
               <span id="mem-progress-val" class="ep-progress-val">{{$memPct}}%</span>
             </td></tr>
             <tr><td class="ep-muted">{{$lang.main_disk_usage|default:'Disk Usage'}}</td><td>
-              <div class="progress-bar" id="disk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$diskPct}}" aria-label="{{$lang.main_disk_usage|escape|default:'Disk Usage'}}"><div class="progress-fill {{if $diskPct>80}}is-danger{{elseif $diskPct>60}}is-warning{{else}}is-success{{/if}}" style="transform:scaleX({{if $diskPct}}{{$diskPct*0.01}}{{else}}0{{/if}})"></div></div>
+              <div class="progress-bar" id="disk-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{$diskPct}}" aria-label="{{$lang.main_disk_usage|default:'Disk Usage'|escape}}"><div class="progress-fill {{if $diskPct>80}}is-danger{{elseif $diskPct>60}}is-warning{{else}}is-success{{/if}}" style="transform:scaleX({{if $diskPct}}{{$diskPct*0.01}}{{else}}0{{/if}})"></div></div>
               <span id="disk-progress-val" class="ep-progress-val">{{$diskPct}}%</span>
             </td></tr>
             <tr><td class="ep-muted">{{$lang.main_load|default:'System Load'}}</td><td id="avg">-</td></tr>

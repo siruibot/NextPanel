@@ -1,4 +1,7 @@
 {{include file='common/head.html'}}
+{{if !isset($node.name)}}
+<div class="ep-alert ep-alert-danger">辅节点信息未加载，请刷新后重试。</div>
+{{else}}
 <div class="ep-content">
   <div class="ep-card">
     <div class="ep-card-header"><h3>增加辅节点</h3></div>
@@ -53,4 +56,5 @@
     </div>
   </div>
 </div>
+{{/if}}
 {{include file='common/foot.html'}}

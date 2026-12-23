@@ -4,7 +4,7 @@
 /* 应用卸载进度轮询：接口返回 JSON，fetch 读取后按 DOM 拼提示。
    返回按钮必须走 POST（uninstallComplete 要求 POST + CSRF），因此用
    <button> 交给 epPost，而不是拼一段伪协议链接。 */
-var uninstall_url = '{{$appinfo.uninstall|escape:'javascript'}}';
+var uninstall_url = '{{$appinfo.uninstall|default:''|escape:'javascript'}}';
 var uninstallTimer = null;
 var uninstallWait = false;
 
@@ -47,7 +47,7 @@ function epUninstallLink(href, text, blank) {
   return a;
 }
 function checkUninstall() {
-  var url = '?c=webapp&a=ajaxCheckAppinstall&op=uninstall&appid={{$app.appid|escape:'url'}}&phy_dir={{$app.phy_dir|escape:'url'}}';
+  var url = '?c=webapp&a=ajaxCheckAppinstall&op=uninstall&appid={{$app.appid|default:''|escape:'url'}}&phy_dir={{$app.phy_dir|default:''|escape:'url'}}';
   fetch(url, {
     headers: {'Accept': 'application/json'},
     credentials: 'same-origin'
@@ -78,7 +78,7 @@ function checkUninstall() {
       back.className = 'btn btn-sm btn-secondary';
       back.textContent = '[点这里返回]';
       back.addEventListener('click', function () {
-        epPost('?c=webapp&a=uninstallComplete&id={{$app.id|ep_json_for_script}}');
+        epPost('?c=webapp&a=uninstallComplete&id={{$app.id|default:''|ep_json_for_script}}');
       });
       box.appendChild(back);
     })

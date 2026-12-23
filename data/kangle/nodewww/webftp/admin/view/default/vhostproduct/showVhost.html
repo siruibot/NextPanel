@@ -7,7 +7,7 @@
     <div class="ep-card-body">
       <form name="form1" method="post" action="?c=vhost&a=showVhost" class="ep-search-form ep-mb-4">
         <label>输入ftp用户名或#uid或域名:</label>
-        <input name="user" type="text" id="user" value="{{$user|escape}}" placeholder="输入用户名/#uid/域名">
+        <input name="user" type="text" id="user" value="{{if !is_array($user)}}{{$user|escape}}{{/if}}" placeholder="输入用户名/#uid/域名">
         <button type="submit" name="Submit" class="btn btn-sm"><i data-lucide="search"></i> 搜索</button>
       </form>
     </div>

@@ -7,7 +7,7 @@
       <form name='nodeform' action="?c=domain&a={{$action}}" method="post" class="ep-form">
         <div class="form-group">
           <label>域名</label>
-    <div class="controls"><input type='text' name='domain' id='domain' value="{{$domain.domain|escape}}"></div>
+    <div class="controls"><input type='text' name='domain' id='domain' value="{{$domain.domain|default:''|escape}}"></div>
   </div>
         {{if $subdir_flag}}
         <div class="form-group">

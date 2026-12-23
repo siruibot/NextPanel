@@ -1,4 +1,7 @@
 {{include file='common/head.html'}}
+{{if !isset($node.name)}}
+<div class="ep-alert ep-alert-danger">节点信息未加载，请刷新后重试。</div>
+{{else}}
 <script>
 function rand_skey(passwd_id) {
     // 兼容两种调用：data-ep-call + ep_call_field 传进来的是字段值字符串，
@@ -229,4 +232,5 @@ function testDnsdun()
     </div>
   </div>
 </div>
+{{/if}}
 {{include file='common/foot.html'}}

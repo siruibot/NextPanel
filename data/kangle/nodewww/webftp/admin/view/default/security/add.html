@@ -150,21 +150,21 @@
         <div class="form-group">
           <label>管理员登陆图片码验证:</label>
     <div class="controls">
-    <label class="ep-switch {{if $setting.admin_login_img==1}}is-on{{else}}is-off{{/if}}">
+    <label class="ep-switch {{if $setting.admin_login_img|default:0==1}}is-on{{else}}is-off{{/if}}">
     <span class="track"></span>
-    <input type="checkbox" name="admin_login_img" value="1" {{if $setting.admin_login_img==1}}checked{{/if}} style="position:absolute;opacity:0;">
+    <input type="checkbox" name="admin_login_img" value="1" {{if $setting.admin_login_img|default:0==1}}checked{{/if}} style="position:absolute;opacity:0;">
     </label>
-    <span class="ep-ml-4">图片字数<input name="admin_login_img_sum" type='text' value="{{if $setting.admin_login_img_sum}}{{$setting.admin_login_img_sum}}{{else}}6{{/if}}" ></span>
+    <span class="ep-ml-4">图片字数<input name="admin_login_img_sum" type='text' value="{{if !empty($setting.admin_login_img_sum)}}{{$setting.admin_login_img_sum|escape}}{{else}}6{{/if}}" ></span>
   </div>
   </div>
         <div class="form-group">
           <label>用户登陆图片码验证:</label>
     <div class="controls">
-    <label class="ep-switch {{if $setting.vhost_login_img==1}}is-on{{else}}is-off{{/if}}">
+    <label class="ep-switch {{if $setting.vhost_login_img|default:0==1}}is-on{{else}}is-off{{/if}}">
     <span class="track"></span>
-    <input type="checkbox" name="vhost_login_img" value="1" {{if $setting.vhost_login_img==1}}checked{{/if}} style="position:absolute;opacity:0;">
+    <input type="checkbox" name="vhost_login_img" value="1" {{if $setting.vhost_login_img|default:0==1}}checked{{/if}} style="position:absolute;opacity:0;">
     </label>
-    <span class="ep-ml-4">图片字数<input name="vhost_login_img_sum" type='text' value="{{if $setting.vhost_login_img_sum}}{{$setting.vhost_login_img_sum}}{{else}}6{{/if}}" ></span>
+    <span class="ep-ml-4">图片字数<input name="vhost_login_img_sum" type='text' value="{{if !empty($setting.vhost_login_img_sum)}}{{$setting.vhost_login_img_sum|escape}}{{else}}6{{/if}}" ></span>
   </div>
   </div>
         <div class="ep-flex ep-gap-2 ep-mt-4">

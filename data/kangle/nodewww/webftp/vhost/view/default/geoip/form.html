@@ -17,11 +17,11 @@
             <tr><th>检测项</th><th>状态</th></tr>
           </thead>
           <tbody>
-            <tr><td>内核 KGeoMark 模块（mark_geo / geo_mark_download）</td><td>{{if $geo_status.kernel}}<span class="text-success">已编译</span>{{else}}<span class="text-danger">未编译</span>{{/if}}</td></tr>
-            <tr><td>全局请求链 mark_geo 挂载（config.xml）</td><td>{{if $geo_status.chain}}<span class="text-success">已挂载</span>{{else}}<span class="text-danger">未挂载</span>{{/if}}</td></tr>
-            <tr><td>IP 地区库文件</td><td>{{if $geo_status.data}}<span class="text-success">已就绪</span>{{else}}<span class="text-danger">缺失</span>{{/if}}</td></tr>
-            <tr><td>降级提示（hint）</td><td><code>{{$geo_status.hint|escape|default:'-'}}</code></td></tr>
-            <tr><td>上次检测时间</td><td>{{if $geo_status.checked_at}}{{date('Y-m-d H:i:s',$geo_status.checked_at)}}{{else}}-{{/if}}</td></tr>
+            <tr><td>内核 KGeoMark 模块（mark_geo / geo_mark_download）</td><td>{{if $geo_status.kernel|default:0}}<span class="text-success">已编译</span>{{else}}<span class="text-danger">未编译</span>{{/if}}</td></tr>
+            <tr><td>全局请求链 mark_geo 挂载（config.xml）</td><td>{{if $geo_status.chain|default:0}}<span class="text-success">已挂载</span>{{else}}<span class="text-danger">未挂载</span>{{/if}}</td></tr>
+            <tr><td>IP 地区库文件</td><td>{{if $geo_status.data|default:0}}<span class="text-success">已就绪</span>{{else}}<span class="text-danger">缺失</span>{{/if}}</td></tr>
+            <tr><td>降级提示（hint）</td><td><code>{{$geo_status.hint|default:''|escape|default:'-'}}</code></td></tr>
+            <tr><td>上次检测时间</td><td>{{if $geo_status.checked_at|default:0}}{{date('Y-m-d H:i:s',$geo_status.checked_at|default:0)}}{{else}}-{{/if}}</td></tr>
           </tbody>
         </table>
       </div>
