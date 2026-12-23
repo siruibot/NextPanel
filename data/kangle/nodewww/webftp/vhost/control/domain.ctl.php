@@ -531,14 +531,14 @@ class DomainControl extends Control
 		$rows = array();
 		$raw = isset($_REQUEST['rows']) ? $_REQUEST['rows'] : null;
 
+		$limit = 200;
 		if (is_array($raw)) {
 			$rows = $raw;
 		}
-		else if ($raw !== null && is_scalar($raw)) {
-			$lines = preg_split('/\r\n|\r|\n/', strval($raw));
-
-			foreach ((is_array($lines) ? $lines : array()) as $line) {
-				$line = trim(strval($line));
+		else if (is_string($raw)) {
+			// 只解析到第一个超限行，不为整份输入分配行数组。
+			for ($line = strtok($raw, "\r\n"); $line !== false; $line = strtok("\r\n")) {
+				$line = trim($line);
 
 				if ($line === '') {
 					continue;
@@ -550,7 +550,14 @@ class DomainControl extends Control
 					'subdir' => isset($parts[1]) ? trim($parts[1]) : '',
 					'proto' => 'http',
 				);
+				if (count($rows) > $limit) {
+					break;
+				}
 			}
+		}
+
+		if (count($rows) > $limit) {
+			exit(json_encode(array('code' => 400, 'msg' => "每次最多导入 {$limit} 行，请分批提交", 'items' => array())));
 		}
 
 		$replace = intval(ep_request_str('replace'));
@@ -561,9 +568,6 @@ class DomainControl extends Control
 		if (!is_array($user)) {
 			$user = array();
 		}
-
-		// 单次请求最多处理 200 行，防止长事务/长时间占用 worker。
-		$rows = array_slice($rows, 0, 200);
 
 		/* 批量导入沿用「省略 IP 继承上一行 IP」的旧交互：维护 $last_ip。 */
 		$last_ip = '';
@@ -617,10 +621,14 @@ class DomainControl extends Control
 			return '域名不合法';
 		}
 
-		$count = daocall('vhostinfo', 'getDomainCount', array($vhost));
-
-		if (isset($user['domain']) && 0 < intval($user['domain']) && $count && $user['domain'] <= $count) {
-			return '该空间绑定域名数限制为:' . $user['domain'] . '个';
+		if (!isset($user['domain']) || $user['domain'] == 0) {
+			return '该空间不允许绑定域名';
+		}
+		if (intval($user['domain']) > 0) {
+			$count = daocall('vhostinfo', 'getDomainCount', array($vhost));
+			if ($count && $user['domain'] <= $count) {
+				return '该空间绑定域名数限制为:' . $user['domain'] . '个';
+			}
 		}
 
 		if (strpos($subdir, ':') !== false && strncasecmp($subdir, 'http://', 7) != 0 && strncasecmp($subdir, 'https://', 8) != 0 && strncasecmp($subdir, 'server://', 9) != 0) {

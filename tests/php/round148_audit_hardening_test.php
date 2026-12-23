@@ -206,7 +206,7 @@ r148_check('domain.ctl 新增 addBatch/addOneRow 批量绑定（POST、200 行�
 	strpos($domainCtl, 'public function addBatch()') !== false
 	&& strpos($domainCtl, 'private function addOneRow($vhost, $user, $domain, $subdir, $proto, $replace)') !== false
 	&& strpos($domainCtl, 'ep_session_release_lock();') !== false
-	&& strpos($domainCtl, 'array_slice($rows, 0, 200)') !== false
+	&& strpos($domainCtl, '$limit = 200;') !== false && strpos($domainCtl, 'count($rows) > $limit') !== false
 	&& strpos($domainCtl, "'items' => array()") !== false);
 
 $webappCtl = r148_src($web . '/vhost/control/webapp.ctl.php');

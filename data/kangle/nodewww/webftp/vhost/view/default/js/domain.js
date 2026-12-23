@@ -52,7 +52,7 @@ function ep_domain_import()
 {
 	var html = '<div class="ep-form">';
 		html += '<div class="form-group"><label>覆盖</label><div class="controls"><input id="replace" name="replace" type="checkbox" value="1" checked> 覆盖同名记录</div></div>';
-		html += '<div class="form-group"><label>批量内容</label><div class="controls"><textarea id="domain_import_value" rows="10" cols="60" placeholder="www.cdn.com 192.168.1.2"></textarea><span class="form-hint">一行一个，域名和 IP(或目录) 用空格分割</span></div></div>';
+		html += '<div class="form-group"><label>批量内容</label><div class="controls"><textarea id="domain_import_value" rows="10" cols="60" placeholder="www.cdn.com 192.168.1.2"></textarea><span class="form-hint">每次最多 200 行，域名和 IP（或目录）用空格分隔</span><div id="domain_import_error" role="alert" class="text-danger"></div></div></div>';
 		html += '<div class="ep-flex ep-gap-2 ep-mt-4"><input type="button" class="btn btn-primary" value="导入" data-ep-call="domain_import"></div>';
 		html += '</div>';
 	domain_import_dlg = art.dialog({id:'domain_import', title:'批量添加域名绑定', content: html, icon: 'face-smile'});
@@ -61,14 +61,16 @@ function domain_import()
 {
 	var values = $("#domain_import_value").val();
 	var replace = $("#replace").prop('checked');
-	if (!values) {
+	var dialog = domain_import_dlg;
+	var error = $('#domain_import_error').text('');
+	var controls = $('#domain_import_value, #replace, [data-ep-call="domain_import"]');
+	if (!values || !values.trim()) {
+		error.text('请输入要导入的域名');
 		return false;
 	}
+	controls.prop('disabled', true);
 	if (window.epToast) {
 		window.epToast('正在批量导入，请稍候...', 'info');
-	}
-	if (domain_import_dlg) {
-		domain_import_dlg.close();
 	}
 	domain_import_first_err = null;
 	// 一次提交全部行，服务端批量处理并逐行返回结果，避免逐行串行 AJAX。
@@ -80,7 +82,14 @@ function domain_import()
 		timeout: 120000
 	}).done(function(ret) {
 		var addmsg = '';
-		var items = (ret && ret.items) ? ret.items : [];
+		if (!ret || ret.code !== 200 || !Array.isArray(ret.items) || !ret.items.length) {
+			error.text((ret && ret.msg) || '批量导入没有可处理的域名');
+			return;
+		}
+		if (dialog && dialog === domain_import_dlg) {
+			dialog.close();
+		}
+		var items = ret.items;
 		items.forEach(function(it) {
 			var ok = !!it.ok;
 			var text = String(it.domain || '') + String(it.msg || '');
@@ -101,9 +110,9 @@ function domain_import()
 		addmsg += '<div class="ep-flex ep-gap-2 ep-mt-4"><input type="button" class="btn btn-primary" value="关闭" data-ep-call="ep_reload"></div>';
 		art.dialog({id:'domain_import_msg', title:'批量导入', content: addmsg, icon: 'face-smile', esc:false});
 	}).fail(function() {
-		if (window.epToast) {
-			window.epToast('批量导入请求失败，请稍后重试', 'danger');
-		}
+		error.text('未收到完整结果，请先核对域名绑定情况再重试');
+	}).always(function() {
+		controls.prop('disabled', false);
 	});
 }
 function domain_del(val, id)

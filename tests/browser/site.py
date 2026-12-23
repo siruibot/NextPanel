@@ -119,13 +119,21 @@ def check(page, db, width, password, pem, site):
     expect(page.get_by_text('还没有绑定域名')).to_be_visible()
     page.click('#button_import')
     domains = page.locator('#domain_import_value')
-    domains.fill('one.invalid\ntwo.invalid')
-    expect(domains).to_have_value('one.invalid\ntwo.invalid')
+    limit_rows = [f'd{i}.invalid' for i in range(200)]
+    oversized = '\n'.join(limit_rows + ['extra.invalid'])
+    domains.fill(oversized)
+    with page.expect_response('**/*?c=domain&a=addBatch') as rejected:
+        page.click('[data-ep-call=domain_import]')
+    result = rejected.value.json()
+    assert result['code'] == 400 and result['items'] == [], (result['code'], len(result['items']))
+    expect(page.get_by_text('每次最多导入 200 行，请分批提交', exact=True)).to_be_visible()
+    expect(domains).to_have_value(oversized)
+    domains.fill('\n \t\n'.join(limit_rows))
     with page.expect_response('**/*?c=domain&a=addBatch') as batch:
         page.click('[data-ep-call=domain_import]')
     assert batch.value.request.method == 'POST'
     items = batch.value.json()['items']
-    assert [(row['domain'], row['ok']) for row in items] == [('one.invalid', False), ('two.invalid', False)]
+    assert [(row['domain'], row['ok']) for row in items] == [(name, False) for name in limit_rows]
     expect(page.get_by_text('没有值,增加失败', exact=False).first).to_be_visible()
     page.goto('?c=domain&a=show')
     expect(page.get_by_text('还没有绑定域名')).to_be_visible()

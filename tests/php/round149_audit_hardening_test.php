@@ -60,7 +60,7 @@ r149_check('辅节点批量检测限制数量并使用 POST',
 
 $domain = r149_src($web . '/vhost/control/domain.ctl.php');
 r149_check('域名批量绑定限制数量并释放会话锁',
-	strpos($domain, 'array_slice($rows, 0, 200)') !== false
+	strpos($domain, 'array_slice($rows, 0, 200)') === false && strpos($domain, '行，请分批提交') !== false
 	&& strpos($domain, 'ep_session_release_lock();') !== false
 	&& strpos($domain, 'public function addBatch()') !== false);
 
