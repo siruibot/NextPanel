@@ -82,7 +82,7 @@ $new_headers = array(
 $poison_ok = true;
 foreach ($new_headers as $header => $key) {
 	if (strpos($sec_src, "=> '$header'") === false
-		|| strpos($cdn_src, "'secpreset_cdn_poison_${key}_v1', '$header', 'xorig'") === false
+		|| strpos($cdn_src, "'secpreset_cdn_poison_{$key}_v1', '$header', 'xorig'") === false
 		|| strpos($add_src, $header) === false) {
 		$poison_ok = false;
 	}

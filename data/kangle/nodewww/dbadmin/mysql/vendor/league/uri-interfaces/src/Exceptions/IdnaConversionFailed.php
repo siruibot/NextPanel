@@ -20,7 +20,7 @@ final class IdnaConversionFailed extends SyntaxError
     /** @var IdnaInfo|null  */
     private $idnaInfo;
 
-    private function __construct(string $message, IdnaInfo $idnaInfo = null)
+    private function __construct(string $message, ?IdnaInfo $idnaInfo = null)
     {
         parent::__construct($message);
         $this->idnaInfo = $idnaInfo;

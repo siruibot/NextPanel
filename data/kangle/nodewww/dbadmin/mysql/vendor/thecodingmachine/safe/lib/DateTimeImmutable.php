@@ -236,9 +236,10 @@ class DateTimeImmutable extends \DateTimeImmutable
      * @param DateTime $dateTime
      * @return DateTimeImmutable
      */
+    #[\ReturnTypeWillChange]
     public static function createFromMutable($dateTime): self
     {
-        return self::createFromRegular(parent::createFromMutable($dateTime));
+        return self::createFromRegular(\DateTimeImmutable::createFromMutable($dateTime));
     }
 
     /**

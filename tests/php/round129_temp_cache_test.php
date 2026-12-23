@@ -50,7 +50,7 @@ $ok = true;
 
 foreach ($hosts as $header => $key) {
 	if (strpos($sec_src, "=> '$header'") === false
-		|| strpos($cdn_src, "'secpreset_cdn_poison_${key}_v1', '$header', 'xorig'") === false
+		|| strpos($cdn_src, "'secpreset_cdn_poison_{$key}_v1', '$header', 'xorig'") === false
 		|| strpos($tpl_src, $header) === false) {
 		$ok = false;
 	}
