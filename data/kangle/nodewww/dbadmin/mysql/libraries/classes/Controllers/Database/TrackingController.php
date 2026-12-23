@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhpMyAdmin\Controllers\Database;
 
 use PhpMyAdmin\CheckUserPrivileges;
+use PhpMyAdmin\ConfigStorage\Relation;
 use PhpMyAdmin\DatabaseInterface;
 use PhpMyAdmin\Html\Generator;
 use PhpMyAdmin\Message;
@@ -57,6 +58,12 @@ class TrackingController extends AbstractController
         $errorUrl .= Url::getCommon(['db' => $db], '&');
 
         if (! $this->hasDatabase()) {
+            return;
+        }
+
+        if ((new Relation($this->dbi))->getRelationParameters()->trackingFeature === null) {
+            echo Message::notice(__('Tracking is not configured for this database.'))->getDisplay();
+
             return;
         }
 

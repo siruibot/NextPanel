@@ -25,7 +25,7 @@
 
               <div class="btn-toolbar" role="toolbar">
                 {% if columns_list is not empty %}
-                  <div class="btn-group me-2" role="group">
+                  <div class="btn-group flex-wrap me-2" role="group">
                     <input type="button" value="SELECT *" id="selectall" class="btn btn-secondary button sqlbutton">
                     <input type="button" value="SELECT" id="select" class="btn btn-secondary button sqlbutton">
                     <input type="button" value="INSERT" id="insert" class="btn btn-secondary button sqlbutton">
@@ -34,7 +34,7 @@
                   </div>
                 {% endif %}
 
-                <div class="btn-group me-2" role="group">
+                <div class="btn-group flex-wrap me-2" role="group">
                   <input type="button" value="{% trans 'Clear' %}" id="clear" class="btn btn-secondary button sqlbutton">
                   {% if codemirror_enable %}
                     <input type="button" value="{% trans 'Format' %}" id="format" class="btn btn-secondary button sqlbutton">

@@ -10,7 +10,7 @@
 
   <div>
     {% for table in tables %}
-      <div>
+      <div class="table-responsive">
         <h2>{{ table.name }}</h2>
         {% if table.comment is not empty %}
           <p>{% trans 'Table comments:' %} <em>{{ table.comment }}</em></p>
