@@ -10,6 +10,28 @@ permissions:
   contents: read
 
 jobs:
+  browser:
+    name: Chromium 交互与站点文件恢复
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sqlite3, pdo_sqlite, mysqli, mbstring, gd, curl, zip, xml, intl
+          coverage: none
+      - name: 安装本地数据库和浏览器
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-server mariadb-client p7zip-full fonts-noto-cjk
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.61.0
+          python -m playwright install --with-deps chromium
+          echo "$RUNNER_TEMP/browser/bin" >> "$GITHUB_PATH"
+      - run: make browser-test backup-roundtrip-test
+
   shell:
     name: Shell 静态检查
     runs-on: ubuntu-latest

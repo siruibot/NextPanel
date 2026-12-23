@@ -1170,8 +1170,8 @@ Navigation.ResizeHandler = function () {
       // Make an init using the default found value
       const initialResizeValue = $('#pma_navigation').data('config-navigation-width');
       callbackSuccessGetConfigValue(initialResizeValue);
+      Functions.configGet('NavigationWidth', false, callbackSuccessGetConfigValue);
     }
-    Functions.configGet('NavigationWidth', false, callbackSuccessGetConfigValue);
   };
   this.treeInit();
 };

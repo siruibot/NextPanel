@@ -10,6 +10,17 @@ ARGS  ?=
 .DEFAULT_GOAL := help
 .PHONY: help install upgrade uninstall add-php backup lint shellcheck php-lint php-test php8-audit sql-audit exec-audit compose-config os-test dns-test kangle-test platform-test ui-test security-test security security-apply security-preset bbr bbr-revert cdn status reconcile smoke smoke-up doctor test auto-update auto-update-check auto-update-status auto-update-schedule site-sync site-sync-check site-sync-status
 
+.PHONY: browser-test admin-browser-test backup-roundtrip-test
+browser-test: ## Chromium 站点和数据库交互回归（需 Playwright、MariaDB）
+	python3 tests/browser/site.py
+	python3 tests/browser/database.py
+
+admin-browser-test: ## 本地授权实例只读检查（需 NP_ADMIN_PORT、NP_ADMIN_USER、NP_ADMIN_PASSWORD）
+	python3 tests/browser/admin.py
+
+backup-roundtrip-test: ## 临时站点文件备份恢复（需 7z）
+	php tests/php/web_backup_roundtrip_test.php
+
 help: ## 显示可用目标
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -175,6 +186,7 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/geo_cache_test.php && php tests/php/migrate_php_guard_test.php && php tests/php/webftp_upload_atomic_test.php && \
 		php tests/php/dns_views_atomic_test.php && php tests/php/cert_pair_atomic_test.php && \
 		php tests/php/backup_ftp_guard_test.php && php tests/php/vhostinfo_addbind_test.php && \
+		php tests/php/certtask_sqlite_test.php && \
 		php tests/php/node_config_guard_test.php && php tests/php/certtask_deltask_test.php && \
 		php tests/php/dns_credential_tx_test.php && php tests/php/filemanager_owner_test.php && php tests/php/template_cache_guard_test.php && \
 		php tests/php/vhost_delete_guard_test.php && php tests/php/dns_index_test.php && php tests/php/record_rollback_test.php && php tests/php/domain_delete_rollback_test.php && php tests/php/domain_update_rollback_test.php && \

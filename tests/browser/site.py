@@ -1,0 +1,185 @@
+"""PYTHONPATH=/tmp/npbrowser CHROMIUM_PATH=/tmp/chromium python3 tests/browser/site.py"""
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import shutil
+import socket
+import sqlite3
+import subprocess
+import tempfile
+import time
+from contextlib import closing, contextmanager
+
+from playwright.sync_api import expect, sync_playwright
+
+WEB = Path(__file__).resolve().parents[2] / 'data/kangle/nodewww/webftp'
+INSTALL = """
+define('APPLICATON_ROOT', getcwd().'/admin');
+define('SYS_ROOT', getcwd().'/framework');
+require SYS_ROOT.'/runtime.php';
+$db = new PDO($GLOBALS['db_cfg']['default']['dsn']);
+if (!apicall('install', 'executeSql', [$db, 'admin/control/kangle.sql']) ||
+    !apicall('install', 'writeVersion')) exit(1);
+"""
+
+
+@contextmanager
+def server(root):
+    web = shutil.copytree(WEB, root / 'web', ignore=shutil.ignore_patterns(
+        'install.lock', 'templates_c', '*.db', '*.db-*'))
+    config = web / 'config.php'
+    text = config.read_text()
+    assert '/vhs/kangle/etc/' in text
+    config.write_text(text.replace('/vhs/kangle/etc/', str(root) + '/'))
+    php = ['php', '-d', f'open_basedir={root}', '-d', f'session.save_path={root}',
+           '-d', 'allow_url_fopen=0', '-d', 'display_errors=0', '-d',
+           'disable_functions=curl_exec,curl_multi_exec,fsockopen,pfsockopen,stream_socket_client,'
+           'socket_connect,dns_get_record,gethostbynamel,gethostbyaddr,checkdnsrr,'
+           'exec,shell_exec,system,passthru,proc_open,popen,mail,ftp_connect,ftp_ssl_connect']
+    env = {'PATH': os.environ['PATH'], 'TMPDIR': str(root)}
+    drop = ''
+    if os.getuid() == 0:
+        # Start the installed PHP (possibly under /root), then drop privileges
+        # before loading the project. Never execute a copied binary from /tmp.
+        drop = 'if (posix_getuid() === 0 && (!posix_setgid(65534) || !posix_setuid(65534))) exit(1);'
+        prepend = root / 'identity.php'
+        prepend.write_text('<?php ' + drop)
+        php.extend(['-d', f'auto_prepend_file={prepend}'])
+        for folder in [root, web, *web.rglob('*')]:
+            if folder.is_dir() and not folder.is_symlink():
+                os.chown(folder, 65534, 65534)
+    subprocess.run(php + ['-r', drop + INSTALL], cwd=web, env=env, check=True)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        host, port = sock.getsockname()
+    with subprocess.Popen(php + ['-S', f'{host}:{port}'], cwd=web, env=env,
+                          stderr=subprocess.DEVNULL) as proc:
+        try:
+            for _ in range(100):
+                if proc.poll() is not None:
+                    raise RuntimeError('PHP server stopped')
+                try:
+                    socket.create_connection((host, port), timeout=1).close()
+                    break
+                except ConnectionRefusedError:
+                    time.sleep(.05)
+            else:
+                raise TimeoutError('PHP startup')
+            yield f'http://{host}:{port}'
+        finally:
+            proc.terminate()
+
+
+def layout(page, width):
+    alert = page.locator('.ep-card-body .ep-alert-info')
+    expect(alert).to_be_visible()
+    lines = alert.locator('b').evaluate_all('''nodes => nodes.map(b => {
+        const range = document.createRange();
+        range.selectNodeContents(b);
+        return range.getClientRects().length;
+    })''')
+    assert len(lines) == 3 and all(1 <= n <= 2 for n in lines), lines
+    assert page.evaluate('document.documentElement.scrollWidth') <= width
+    assert alert.evaluate('a => a.scrollWidth <= a.clientWidth')
+    print(width, 'alert lines:', lines, 'height:', alert.bounding_box()['height'])
+
+
+def check(page, db, width, password, pem, site):
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    page.set_default_timeout(5000)
+    page.goto('?c=session&a=loginForm')
+    page.fill('[name=username]', 'qaweb')
+    page.fill('[name=passwd]', password)
+    page.press('[name=passwd]', 'Enter')
+    page.wait_for_load_state('networkidle')
+    page.goto('?c=certledger&a=list')
+    expect(page.get_by_text('台账为空')).to_be_visible()
+    layout(page, width)
+    note = f'QA{width}'
+    sql = "SELECT domain,note,source FROM cert_ledger WHERE vhost='qaweb'"
+    assert db.execute(sql).fetchall() == []
+    page.get_by_text('上传手动证书', exact=True).click()
+    page.fill('#certificate', pem)
+    page.fill('#domain', 'qa.invalid')
+    page.fill('#note', note)
+    page.click('input[type=submit]')
+    page.wait_for_load_state('networkidle')
+    assert db.execute(sql).fetchall() == [('qa.invalid', note, 'manual')]
+    page.goto('?c=certledger&a=list')
+    expect(page.locator('tbody')).to_contain_text(note)
+    layout(page, width)
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.click('[data-ep-call=certledger_del]')
+    expect(page.get_by_text('台账为空')).to_be_visible()
+    assert db.execute(sql).fetchall() == []
+    print(width, 'ledger OK')
+    page.goto('?c=domain&a=show')
+    expect(page.get_by_text('还没有绑定域名')).to_be_visible()
+    page.click('#button_import')
+    domains = page.locator('#domain_import_value')
+    domains.fill('one.invalid\ntwo.invalid')
+    expect(domains).to_have_value('one.invalid\ntwo.invalid')
+
+    page.goto('?c=webftp&a=index')
+    sample = page.locator('tr').filter(has_text='sample.txt').locator('input[type=checkbox]')
+    expect(sample).not_to_be_checked()
+    invert = page.get_by_text('反选', exact=True)
+    invert.click()
+    expect(sample).to_be_checked()
+    invert.click()
+    expect(sample).not_to_be_checked()
+
+    folder = f'qa{width}'
+    assert not (site / folder).exists()
+    page.click('[data-ep-call=mkdir]')
+    page.fill('#mkdirvalue', folder)
+    page.click('[data-ep-call=addmkdir]')
+    expect(page.locator('tr').filter(has_text=folder).first).to_be_visible()
+    assert (site / folder).is_dir()
+    page.goto('?c=webftp&a=index')
+    expect(sample).to_be_attached()
+
+    # SSL-enabled accounts would query WHM even on GET. Check the local guard instead.
+    page.once('dialog', lambda dialog: dialog.accept())
+    with page.expect_event('dialog') as warning:
+        page.goto('?c=ssl&a=sslForm', wait_until='commit')
+    assert warning.value.message == '您的账号不支持设置SSL证书'
+    expect(sample).to_be_attached()
+    assert not errors, errors
+    print(width, 'domain input, file selection, mkdir, SSL guard OK')
+
+
+def main():
+    pem = subprocess.check_output(['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt',
+        'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', os.devnull, '-subj', '/CN=qa.invalid',
+        '-addext', 'subjectAltName=DNS:qa.invalid', '-days', '90'], text=True, stderr=subprocess.DEVNULL)
+    password = secrets.token_hex(12)
+    temp_parent = '/var/tmp' if os.getuid() == 0 else None
+    with tempfile.TemporaryDirectory(dir=temp_parent) as tmp, server(Path(tmp)) as origin, \
+            closing(sqlite3.connect(Path(tmp) / 'vhs.db')) as db, sync_playwright() as pw:
+        site = Path(tmp) / 'site'
+        site.mkdir()
+        (site / 'sample.txt').write_text('site sample')
+        uid, gid = os.getuid() or 65534, os.getgid() or 65534
+        if not os.getuid():
+            os.chown(site, uid, gid)
+        db.execute('INSERT INTO vhost(name,passwd,uid,gid,status,doc_root) VALUES(?,?,?,?,0,?)',
+                   ('qaweb', hashlib.md5(password.encode()).hexdigest(), uid, gid, str(site)))
+        db.commit()
+        browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'), args=[
+            '--disable-gpu', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])
+        try:
+            for width in (390, 1440):
+                context = browser.new_context(base_url=origin + '/vhost/index.php', service_workers='block',
+                                              viewport={'width': width, 'height': 844 if width == 390 else 900})
+                context.route('**/*', lambda r: r.continue_() if r.request.url.startswith(origin + '/') else r.abort())
+                check(context.new_page(), db, width, password, pem, site)
+                context.close()
+        finally:
+            browser.close()
+
+
+if __name__ == '__main__':
+    main()
