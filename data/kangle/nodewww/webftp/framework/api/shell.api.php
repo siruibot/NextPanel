@@ -89,40 +89,35 @@ class ShellAPI extends API
 			return false;
 		}
 
-		$count = count($dbs);
-
-		if ($count < 0) {
-			return false;
-		}
-
+		// 按实际库名索引；缺失或未知用量不能当作零用量恢复站点。
+		$sizes = array_column($uses, 'size', 'name');
+		unset($uses);
 		foreach ($dbs as $db) {
-			foreach ($uses as $use) {
-				if ($db['name'] == $use['name']) {
-					if ($db['db_quota'] < $use['size'] / 1048576) {
-						echo $db['db_quota'] . '<' . $use['size'] / 1048576 . '<br>';
-
-						if ($db['status'] == 0) {
-							// 定时任务里写库失败仍打印 Pause，运维日志会误以为站点已按配额关停。
-							if (apicall('vhost', 'changeStatus', array('localhost', $db['name'], $db_status))) {
-								echo 'Pause vhost =' . $db['name'] . '<br>';
-							}
-							else {
-								echo 'Pause vhost =' . $db['name'] . ' failed<br>';
-							}
-						}
-					}
-					else {
-						if ($db['status'] === $db_status) {
-							if (!apicall('vhost', 'changeStatus', array('localhost', $db['name'], 0))) {
-								echo 'Reopen vhost = ' . $db['name'] . ' failed<br>';
-							}
-							else {
-								echo 'Reopen vhost = ' . $db['name'] . '<br>';
-							}
-						}
-					}
-				}
+			$name = isset($db['db_name']) && $db['db_name'] !== '' ? $db['db_name'] : $db['name'];
+			if (!isset($sizes[$name]) || !is_numeric($sizes[$name]) || $sizes[$name] < 0) {
+				continue;
 			}
+
+			$used = $sizes[$name] / 1048576;
+			if ($used > $db['db_quota']) {
+				echo $db['db_quota'] . '<' . $used . '<br>';
+				if ((string)$db['status'] !== '0') {
+					continue;
+				}
+				$target = $db_status;
+				$message = 'Pause vhost =';
+			}
+			elseif ((string)$db['status'] === (string)$db_status) {
+				$target = 0;
+				$message = 'Reopen vhost = ';
+			}
+			else {
+				continue;
+			}
+
+			// 写库失败仍打印成功时，运维日志会误以为站点已按配额关停。
+			$ok = apicall('vhost', 'changeStatus', array('localhost', $db['name'], $target));
+			echo $message . $db['name'] . ($ok ? '' : ' failed') . '<br>';
 		}
 	}
 
