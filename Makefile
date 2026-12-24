@@ -101,8 +101,8 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 		if [ -z "$$ids" ]; then i=$$((i+1)); sleep 2; continue; fi; \
 		all_up=1; \
 		for cid in $$ids; do \
-			r=$$(docker inspect -f '{{.State.Running}}' "$$cid" 2>/dev/null || echo false); \
-			if [ "$$r" != "true" ]; then all_up=0; fi; \
+			r=$$(docker inspect -f '{{.State.Status}}' "$$cid" 2>/dev/null) || r=unknown; \
+			if [ "$$r" != "running" ]; then all_up=0; fi; \
 		done; \
 		if [ "$$all_up" -eq 1 ]; then restored=1; break; fi; \
 		i=$$((i+1)); sleep 2; \

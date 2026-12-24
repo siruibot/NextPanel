@@ -987,9 +987,13 @@ case "$*" in
   *' down --remove-orphans') touch stopped; [ "$CASE" != down ] ;;
   *' up -d') echo up >> calls; [ "$CASE" != restart ] ;;
   *' ps -q') echo mock ;;
-  *' ps -a -q') echo mock; if [ "$CASE" = partial ]; then echo exited; fi ;;
-  inspect*exited) echo false ;;
-  inspect*) echo true ;;
+  *' ps -a -q') echo running; case $CASE in partial) echo exited ;; paused|restarting) echo "$CASE" ;; esac ;;
+  'inspect -f '*)
+    case $3 in
+      '{{.State.Status}}') echo "$4" ;;
+      '{{.State.Running}}') if [ "$4" = exited ]; then echo false; else echo true; fi ;;
+      *) exit 1 ;;
+    esac ;;
   *) exit 1 ;;
 esac
 MOCK
@@ -1001,7 +1005,7 @@ MOCK
     printf '#!/bin/sh\necho 20260101-000000\n' > bin/date || exit 1
     previous=backups/manual-backup-20260101-000000.tar.gz
     echo original > "$previous" || exit 1
-  elif [ "$1" = partial ]; then
+  elif [[ $1 == partial || $1 == paused || $1 == restarting ]]; then
     printf '#!/bin/sh\nexit 0\n' > bin/sleep || exit 1
   fi
   cat > bin/tar <<'MOCK' || exit 1
@@ -1110,7 +1114,10 @@ MOCK
     [ -f "$old" ] && [ -f "$old.sha256" ] || exit 1
     mv "$old" "$old.sha256" . || exit 1
   fi
-  if [ "$1" = success ] || [ "$1" = restart ] || [ "$1" = partial ]; then
+  if [[ $1 == partial || $1 == paused || $1 == restarting ]]; then
+    grep -q '服务未能恢复运行' log || exit 1
+  fi
+  if [[ $1 == success || $1 == restart || $1 == partial || $1 == paused || $1 == restarting ]]; then
     if [ "$1" = success ]; then [ "$rc" = 0 ] || exit 1; else [ "$rc" != 0 ] || exit 1; fi
     if command -v sha256sum >/dev/null; then sha256sum -c backups/*.sha256 >/dev/null || exit 1
     else shasum -a 256 -c backups/*.sha256 >/dev/null || exit 1; fi
@@ -1119,7 +1126,7 @@ MOCK
     [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
   fi
 )
-for scenario in busy collision noLink publishFail down archive verify digest restart partial success keep08 keepQuoted keepZero keepError future; do
+for scenario in busy collision noLink publishFail down archive verify digest restart partial paused restarting success keep08 keepQuoted keepZero keepError future; do
   if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
 done
 
