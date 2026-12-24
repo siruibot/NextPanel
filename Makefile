@@ -102,9 +102,16 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	fi; \
 	echo "服务已恢复运行"; \
 	if [ "$$rc" -eq 0 ]; then \
-		keep=$$(sed -n 's/^BACKUP_KEEP=//p' .env 2>/dev/null | tail -1 | tr -d '"' | tr -d '[:space:]'); \
-		case "$$keep" in ''|*[!0-9]*) keep=5;; esac; \
-		if [ "$$keep" -gt 0 ]; then \
+		if ! [ -f .env ] || ! keep=$$(LC_ALL=C awk ' \
+			/^[[:space:]]*BACKUP_KEEP[[:space:]]*=/ { \
+				sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]*#.*$$/, ""); sub(/[[:space:]]+$$/, ""); \
+				if (/^"[[:space:]]*[0-9]+[[:space:]]*"$$/ || /^\047[[:space:]]*[0-9]+[[:space:]]*\047$$/) gsub(/[^0-9]/, ""); \
+				value = $$0; \
+			} \
+			END { if (value !~ /^[0-9]+$$/) value = "5"; sub(/^0+/, "", value); print (length(value) ? value : "0") }' .env); then \
+			echo "无法读取 BACKUP_KEEP，跳过手动备份轮转" >&2; keep=0; \
+		fi; \
+		if [[ $$keep =~ ^[1-9][0-9]{0,17}$$ ]]; then \
 			ls -1t backups/manual-backup-*.tar.gz 2>/dev/null | grep -Fxv -- "$$f" | tail -n +"$$keep" | while read -r old; do rm -f "$$old" "$$old.sha256"; done; \
 		fi; \
 	fi; \

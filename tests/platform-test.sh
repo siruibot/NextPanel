@@ -812,8 +812,13 @@ MOCK
   echo BACKUP_KEEP=1 > .env || exit 1
   old=backups/manual-backup-20000101-000000.tar.gz
   touch -t 200001010000 "$old" "$old.sha256" || exit 1
-  if [[ $1 == keep08 ]]; then
-    echo BACKUP_KEEP=08 > .env || exit 1
+  if [[ $1 == keep* ]]; then
+    case $1 in
+      keep08) echo BACKUP_KEEP=08 ;;
+      keepQuoted) printf 'BACKUP_KEEP=1\n  BACKUP_KEEP = " 008 " # eight\r\n' ;;
+      keepZero) echo " BACKUP_KEEP = '000' # disabled" ;;
+      keepError) printf '#!/bin/sh\necho 1\nexit 2\n' > bin/awk || exit 1; echo BACKUP_KEEP=0 ;;
+    esac > .env || exit 1
     for day in {2..8}; do
       file="backups/manual-backup-2000010${day}-000000.tar.gz"
       touch -t "2000010${day}0000" "$file" "$file.sha256" || exit 1
@@ -837,12 +842,14 @@ MOCK
     *) expected=$'archive\nup\nverify\ndigest' ;;
   esac
   [ "$(cat calls)" = "$expected" ] || { cat calls >&2; exit 1; }
-  if [[ $1 == keep08 || $1 == future ]]; then
-    printf '%s backup rc=%s\n' "$1" "$rc"
-    cat log
-    printf '%s\n' backups/manual-backup-*
-    [[ $rc == 0 && ! -e $old && ! -e $old.sha256 ]] || exit 1
-    if [[ $1 == keep08 ]]; then
+  if [[ $1 == keep* || $1 == future ]]; then
+    [[ $rc == 0 ]] || { cat log >&2; exit 1; }
+    if [[ $1 == keepZero || $1 == keepError ]]; then
+      if [[ $1 == keepError ]]; then grep -q '跳过手动备份轮转' log || exit 1; fi
+      mv "$old" "$old.sha256" . || exit 1
+    fi
+    [[ ! -e $old && ! -e $old.sha256 ]] || exit 1
+    if [[ $1 == keep* ]]; then
       for day in {2..8}; do
         file="backups/manual-backup-2000010${day}-000000.tar.gz"
         mv "$file" "$file.sha256" . || exit 1
@@ -867,7 +874,7 @@ MOCK
     [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
   fi
 )
-for scenario in busy collision down archive verify digest restart partial success keep08 future; do
+for scenario in busy collision down archive verify digest restart partial success keep08 keepQuoted keepZero keepError future; do
   if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
 done
 
