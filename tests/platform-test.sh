@@ -812,6 +812,15 @@ MOCK
   echo BACKUP_KEEP=1 > .env || exit 1
   old=backups/manual-backup-20000101-000000.tar.gz
   touch -t 200001010000 "$old" "$old.sha256" || exit 1
+  if [[ $1 == keep08 ]]; then
+    echo BACKUP_KEEP=08 > .env || exit 1
+    for day in {2..8}; do
+      file="backups/manual-backup-2000010${day}-000000.tar.gz"
+      touch -t "2000010${day}0000" "$file" "$file.sha256" || exit 1
+    done
+  elif [[ $1 == future ]]; then
+    touch -t 209901010000 "$old" "$old.sha256" || exit 1
+  fi
   chmod +x bin/* || exit 1
   [ -x bin/docker ] && [ -s bin/docker ] || exit 1
   rc=0
@@ -828,6 +837,21 @@ MOCK
     *) expected=$'archive\nup\nverify\ndigest' ;;
   esac
   [ "$(cat calls)" = "$expected" ] || { cat calls >&2; exit 1; }
+  if [[ $1 == keep08 || $1 == future ]]; then
+    printf '%s backup rc=%s\n' "$1" "$rc"
+    cat log
+    printf '%s\n' backups/manual-backup-*
+    [[ $rc == 0 && ! -e $old && ! -e $old.sha256 ]] || exit 1
+    if [[ $1 == keep08 ]]; then
+      for day in {2..8}; do
+        file="backups/manual-backup-2000010${day}-000000.tar.gz"
+        mv "$file" "$file.sha256" . || exit 1
+      done
+    fi
+    files=(backups/manual-backup-*)
+    [[ ${#files[@]} == 2 && ${files[0]} == *.tar.gz && ${files[1]} == "${files[0]}.sha256" ]] || exit 1
+    set -- success
+  fi
   if [ "$1" = success ]; then
     [ ! -e "$old" ] && [ ! -e "$old.sha256" ] || exit 1
   else
@@ -843,7 +867,7 @@ MOCK
     [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
   fi
 )
-for scenario in busy collision down archive verify digest restart partial success; do
+for scenario in busy collision down archive verify digest restart partial success keep08 future; do
   if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
 done
 

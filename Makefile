@@ -105,7 +105,7 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 		keep=$$(sed -n 's/^BACKUP_KEEP=//p' .env 2>/dev/null | tail -1 | tr -d '"' | tr -d '[:space:]'); \
 		case "$$keep" in ''|*[!0-9]*) keep=5;; esac; \
 		if [ "$$keep" -gt 0 ]; then \
-			ls -1t backups/manual-backup-*.tar.gz 2>/dev/null | tail -n +$$((keep + 1)) | while read -r old; do rm -f "$$old" "$$old.sha256"; done; \
+			ls -1t backups/manual-backup-*.tar.gz 2>/dev/null | grep -Fxv -- "$$f" | tail -n +"$$keep" | while read -r old; do rm -f "$$old" "$$old.sha256"; done; \
 		fi; \
 	fi; \
 	if [ "$$rc" -ne 0 ]; then echo "make backup 失败：备份未完成，请检查磁盘空间与权限"; exit 1; fi
