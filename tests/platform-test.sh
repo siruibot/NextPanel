@@ -32,6 +32,41 @@ has np.sh 'platform_ctl.php' && ok "np.sh 复用容器内 platform_ctl" || bad "
 has lib/common.sh 'atomic_write' && ok "common 提供 atomic_write" || bad "common 缺 atomic_write"
 has lib/common.sh 'dotenv_get' && ok "common 提供 dotenv_get" || bad "common 缺 dotenv_get"
 
+# 在临时副本执行真实 Makefile，PATH 中只放记录调用的替身。
+php_test_fixture() (
+  local work runner
+  runner=$(command -v make) || exit 1
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf "$work"' EXIT
+  cd "$work" || exit 1
+  mkdir -p bin tests/php || exit 1
+  cp "$ROOT/Makefile" . || exit 1
+  for file in "$ROOT"/tests/php/*_test.php; do
+    : > "tests/php/${file##*/}" || exit 1
+  done
+  run_target() { PATH="$PWD/bin" "$runner" -s "$1" >output 2>&1; }
+  if run_target php-test || ! grep -q '缺少 php' output; then exit 1; fi
+  cat >bin/php <<'PHP'
+#!/bin/bash
+echo "$1" >>calls
+[[ -f $1 && $1 != "${FAIL_AT:-}" ]] || exit 17
+PHP
+  chmod +x bin/php || exit 1
+  : >tests/php/unlisted_test.php
+  if run_target php-test || ! grep -qF '未注册：tests/php/unlisted_test.php' output || [[ -e calls ]]; then exit 1; fi
+  mv tests/php/unlisted_test.php unused || exit 1
+  export FAIL_AT=tests/php/url_test.php
+  if run_target php-test || [[ $(<calls) != $'tests/php/path_test.php\ntests/php/url_test.php' ]]; then exit 1; fi
+  unset FAIL_AT
+  : >calls
+  run_target php-test || exit 1
+  printf '%s\n' tests/php/*_test.php | grep -vF 'tests/php/web_backup_roundtrip_test.php' | sort >expected || exit 1
+  sort calls | cmp -s expected - || exit 1
+  : >calls
+  run_target backup-roundtrip-test && [[ $(<calls) == tests/php/web_backup_roundtrip_test.php ]]
+)
+php_test_fixture && ok 'php-test 失败退出、执行清单与独立备份' || bad 'php-test 隔离回归'
+
 # ── dotenv_get：引号 / CRLF（Windows 编辑过的 .env）──
 tmpd="$(mktemp -d 2>/dev/null || echo /tmp/ep-dotenv-test)"
 mkdir -p "$tmpd"

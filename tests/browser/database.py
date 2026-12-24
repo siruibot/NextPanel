@@ -112,6 +112,10 @@ def check(browser, url, query, width):
     sql = 'SELECT label FROM qa.reg_fca ORDER BY id'
     before = query(sql)
     label = f'面板回归 & {width}'
+    page.fill('#field_2_3', label + ' 未提交')
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.reload(wait_until='networkidle')
+    assert query(sql) == before
     page.fill('#field_2_3', label)
     with page.expect_response(lambda r: r.request.method == 'POST' and '/table/replace' in r.url) as reply:
         submit.click()

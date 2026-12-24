@@ -69,6 +69,10 @@ def server(root):
             yield f'http://{host}:{port}'
         finally:
             proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()  # Popen.__exit__ waits for the child.
 
 
 def layout(page, width):
@@ -110,6 +114,11 @@ def check(page, db, width, password, pem, site):
     page.goto('?c=certledger&a=list')
     expect(page.locator('tbody')).to_contain_text(note)
     layout(page, width)
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    page.click('[data-ep-call=certledger_del]')
+    page.reload()
+    expect(page.locator('tbody')).to_contain_text(note)
+    assert db.execute(sql).fetchall() == [('qa.invalid', note, 'manual')]
     page.once('dialog', lambda dialog: dialog.accept())
     page.click('[data-ep-call=certledger_del]')
     expect(page.get_by_text('台账为空')).to_be_visible()
