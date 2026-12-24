@@ -125,6 +125,92 @@ has np-auto-update.sh 'git_fetch_timeout --prune' && ok "auto-update 限制 fetc
 has upgrade.sh 'git_fetch_timeout origin' && ok "upgrade 限制 fetch 时长" || bad "upgrade fetch 无超时"
 has install.sh '--backup-keep' && ok "install.sh 支持 --backup-keep" || bad "install.sh 缺备份保留参数"
 has upgrade.sh 'prune_backups "backups"' && ok "upgrade.sh 接入备份保留" || bad "upgrade.sh 未清理旧备份"
+# 临时副本只允许调用白名单工具和替身；按顺序核对停机、备份和恢复次数。
+upgrade_case() (
+  local work rc=0 cmd
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf "$work"' EXIT
+  cd "$work" && mkdir bin lib && cp "$ROOT/upgrade.sh" . || exit 1
+  touch docker-compose.yml .env trace || exit 1
+  for cmd in bash dirname date df awk chmod rm du cut head grep sed; do
+    ln -s "$(command -v "$cmd")" bin/ || exit 1
+  done
+  cat > lib/compose.sh <<'EOF'
+compose_detect() { DC=(docker compose); }
+compose_mode_args() { MAIN_COMPOSE=docker-compose.yml; COMPOSE_ARGS=(); INSTALL_MODE=cdn; }
+wait_healthy() {
+  [[ $1 == nextpanel ]] || return 1
+  case $FAULT in
+    unhealthy) echo check >> trace; return 1 ;;
+    running|stopped|missing) echo check >> trace; return 2 ;;
+    health) grep -q reset trace ;;
+  esac
+}
+wait_port() { :; }
+EOF
+  cat > bin/mock <<'EOF'
+#!/bin/bash
+case ${0##*/}:$1 in
+  git:rev-parse) echo base ;;
+  git:reset) echo reset >> trace; [[ $FAULT != reset ]] || exit 5 ;;
+  git:diff) [[ $FAULT != local ]] || exit 1 ;;
+  git:stash) case $2 in list) echo saved ;; pop) echo pop >> trace ;; push) echo push >> trace ;; esac ;;
+  docker:inspect)
+    echo inspect >> trace
+    [[ $3 == '{{.State.Running}}' && $4 == nextpanel ]] || exit 1
+    case $FAULT in running) echo true ;; stopped) echo false ;; missing) exit 1 ;; esac ;;
+  mkdir:*) [[ $FAULT != mkdir ]] || exit 31; exec /bin/mkdir "$@" ;;
+  mktemp:*) echo probe >> trace; [[ $FAULT != probe ]] || exit 32; exec /usr/bin/mktemp "$@" ;;
+  docker:compose)
+    echo "$2" >> trace
+    case $2:$FAULT in
+      down:down|down:local|down:unhealthy|down:running|down:stopped|down:missing) exit 33 ;;
+      down:INT) kill -INT "$PPID" ;;
+      up:rebuild) exit 34 ;;
+      up:TERM) if ! grep -q reset trace; then kill -TERM "$PPID"; fi ;;
+    esac ;;
+  tar:-czf) echo tar >> trace; : > "$2" ;;
+  tar:-tzf) [[ $FAULT != tar ]] || exit 35 ;;
+  sha256sum:*) case $FAULT in checksum|reset) exit 36 ;; esac ;;
+esac
+exit 0
+EOF
+  chmod +x bin/mock || exit 1
+  for cmd in git docker mkdir mktemp tar sha256sum; do ln -s mock "bin/$cmd" || exit 1; done
+  local base=old stash=saved
+  if [[ $1 == local ]]; then base=base; stash=''; fi
+  env -i PATH="$work/bin" UPGRADE_INNER=1 UPGRADE_BASE_HEAD="$base" UPGRADE_STASH_NAME="$stash" FAULT="$1" \
+    bash upgrade.sh ${4:-} >log 2>&1 || rc=$?
+  [[ $rc == "$2" && $(paste -sd, trace) == "$3" ]] || exit 1
+  if [[ $1 == unhealthy || $1 == stopped || $1 == missing ]]; then
+    grep -q 'nextpanel.*服务可能未恢复' log && ! grep -Eq '已回滚到|已恢复到|升级完成' log
+  elif [[ $1 == running || $1 == health ]]; then
+    grep -q '已恢复到' log
+  elif [[ $1 == reset || $1 == rebuild ]]; then
+    grep -q '请手动执行' log && ! grep -Eq '已回滚到|已恢复到' log
+  fi
+)
+while read -r fault code calls opt; do
+  upgrade_case "$fault" "$code" "$calls" "$opt" && ok "升级恢复: $fault" || bad "升级恢复: $fault"
+done <<'EOF'
+mkdir 31 pop
+probe 32 probe,pop
+down 33 probe,down,reset,up,pop
+local 33 probe,down,up --no-pull
+unhealthy 33 probe,down,reset,up,check,pop
+running 33 probe,down,reset,up,check,inspect,pop
+stopped 33 probe,down,reset,up,check,inspect,pop
+missing 33 probe,down,reset,up,check,inspect,pop
+INT 130 probe,down,reset,up,pop
+TERM 143 down,up,reset,up,pop --no-backup
+tar 35 probe,down,tar,reset,up,pop
+checksum 36 probe,down,tar,reset,up,pop
+reset 36 probe,down,tar,reset,pop
+rebuild 34 down,up,reset,up,pop --no-backup
+health 1 down,up,reset,up,pop --no-backup
+success 0 probe,down,tar,up,pop
+EOF
+
 # set -e 下用 `|| rc=$?` 捕获健康检查失败，否则会跳过回退探测与 rollback
 grep -Fq 'wait_healthy nextpanel 60 || HC_RC=$?' "$ROOT/upgrade.sh" && ok "upgrade 健康检查失败不中断回滚" || bad "upgrade 健康检查失败会因 set -e 提前退出"
 has kangle/entrypoint.sh 'if openssl req -x509' && ok "默认证书失败不阻断启动" || bad "默认证书生成未做失败兜底"

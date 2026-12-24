@@ -5728,8 +5728,8 @@ has upgrade.sh 'dotenv_get AUTO_UPDATE "$PROJECT_DIR/.env"' \
   && ok "升级按统一解析读取 AUTO_UPDATE（文件参数正确）" || bad "升级 dotenv_get 参数错误，AUTO_UPDATE=0 会失效"
 grep -Fq 'AU_OFF="${au_off:-0}"' "$ROOT/upgrade.sh" \
   && ok "升级时 AUTO_UPDATE 未配置默认关闭（仅显式 =1 才补装定时任务）" || bad "升级仍会在未配置时默认开启自动更新"
-has upgrade.sh '容器停止失败，继续升级' \
-  && ok "停机失败时明确提示备份为热拷贝" || bad "停机失败被静默忽略"
+has upgrade.sh '容器停止失败，中止升级' \
+  && ok "停机失败时中止升级" || bad "停机失败仍继续升级"
 has np-auto-update.sh 'MAX_FAILED_RETRIES' \
   && ok "自动更新有失败重试上限" || bad "自动更新缺少失败重试上限"
 grep -Fq 'attempts=$((FAILED_ATTEMPTS + 1))' "$ROOT/np-auto-update.sh" \
