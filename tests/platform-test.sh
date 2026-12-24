@@ -807,6 +807,19 @@ for file in "$WORK"/backups/manual-backup-*; do
   [ ! -e "$file" ] || [ -e "$WORK/before/${file##*/}" ] || echo "$file" >> "$WORK/early"
 done
 MOCK
+  if [[ $1 == noLink || $1 == publishFail ]]; then
+    export REAL_LN="$(command -v ln)"
+    cat > bin/ln <<'MOCK' || exit 1
+#!/bin/sh
+if [ "$CASE" = noLink ]; then touch attempted; exit 127; fi
+case "$3" in
+  backups/manual-backup-*.tar.gz)
+    [ -s "$3.sha256" ] && touch attempted
+    exit 1 ;;
+esac
+exec "$REAL_LN" "$@"
+MOCK
+  fi
   export WORK="$work"
   cat > bin/sha256sum <<'MOCK' || exit 1
 #!/bin/sh
@@ -819,6 +832,8 @@ MOCK
   export REAL_TAR="$(command -v tar)" REAL_SHA="$(command -v sha256sum || :)"
   echo BACKUP_KEEP=1 > .env || exit 1
   old=backups/manual-backup-20000101-000000.tar.gz
+  echo history > "$old" || exit 1
+  echo checksum > "$old.sha256" || exit 1
   touch -t 200001010000 "$old" "$old.sha256" || exit 1
   if [[ $1 == keep* ]]; then
     case $1 in
@@ -841,6 +856,14 @@ MOCK
   CASE="$1" PATH="$PWD/bin:$PATH" make -f "$ROOT/Makefile" backup > log 2>&1 || rc=$?
   [[ ! -e early ]] || { echo '验证结束前已出现正式文件' >&2; cat early >&2; exit 1; }
   if compgen -G 'backups/.manual.*' | grep -Fvx backups/.manual.lock; then exit 1; fi
+  if [[ $1 == noLink || $1 == publishFail ]]; then
+    [[ $rc != 0 && -e attempted ]] || exit 1
+    cmp "$old" "before/${old##*/}" && cmp "$old.sha256" "before/${old##*/}.sha256" || exit 1
+    files=(backups/manual-backup-*)
+    [[ ${#files[@]} == 2 ]] || exit 1
+    if [[ $1 == noLink ]]; then [[ ! -e stopped && ! -e calls ]]; exit $?; fi
+    [[ -e stopped ]] || exit 1
+  fi
   if [ "$1" = busy ] || [ "$1" = collision ]; then
     [ "$rc" != 0 ] && [ ! -e stopped ] && [ ! -e calls ] || exit 1
     if [ "$1" = collision ]; then [ "$(cat "$previous")" = original ] || exit 1; fi
@@ -885,7 +908,7 @@ MOCK
     [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
   fi
 )
-for scenario in busy collision down archive verify digest restart partial success keep08 keepQuoted keepZero keepError future; do
+for scenario in busy collision noLink publishFail down archive verify digest restart partial success keep08 keepQuoted keepZero keepError future; do
   if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
 done
 

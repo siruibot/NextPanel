@@ -62,6 +62,11 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	cleanup() { if [ "$$tmp.sha256" -ef "$$f.sha256" ] && ! [ "$$tmp" -ef "$$f" ]; then rm -f "$$f.sha256"; fi; rm -rf "$$stage"; }; \
 	trap cleanup EXIT; \
 	mkdir "$$stage/backups"; \
+	probe="$$stage/backups/.probe"; \
+	if ! : > "$$probe" || ! ln -T "$$probe" "$$stage/.link" || ! [ "$$probe" -ef "$$stage/.link" ]; then \
+		echo "备份目录硬链接探测失败，请检查 ln -T 和文件系统支持，已取消备份" >&2; exit 1; \
+	fi; \
+	rm -f "$$probe" "$$stage/.link"; \
 	echo "短暂停机以获取一致性备份..."; \
 	trap 'echo "尝试恢复服务..."; $$dc $$files up -d || echo "服务恢复失败，请手动执行: $$dc $$files up -d"; cleanup' EXIT; \
 	if ! $$dc $$files down --remove-orphans >/dev/null 2>&1; then \
