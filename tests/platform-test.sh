@@ -797,13 +797,21 @@ MOCK
 #!/bin/sh
 case "$1" in
   -czf) echo archive >> calls; if [ "$CASE" = archive ]; then echo partial > "$2"; exit 1; fi ;;
-  -tzf) echo verify >> calls; [ "$CASE" != verify ] || exit 1 ;;
+  -tzf) echo verify >> calls; check-hidden; [ "$CASE" != verify ] || exit 1 ;;
 esac
 exec "$REAL_TAR" "$@"
 MOCK
+  cat > bin/check-hidden <<'MOCK' || exit 1
+#!/bin/sh
+for file in "$WORK"/backups/manual-backup-*; do
+  [ ! -e "$file" ] || [ -e "$WORK/before/${file##*/}" ] || echo "$file" >> "$WORK/early"
+done
+MOCK
+  export WORK="$work"
   cat > bin/sha256sum <<'MOCK' || exit 1
 #!/bin/sh
-echo digest >> calls
+echo digest >> "$WORK/calls"
+check-hidden
 if [ "$CASE" = digest ]; then echo partial; exit 1; fi
 if [ -n "$REAL_SHA" ]; then exec "$REAL_SHA" "$@"; fi
 exec shasum -a 256 "$@"
@@ -829,7 +837,10 @@ MOCK
   chmod +x bin/* || exit 1
   [ -x bin/docker ] && [ -s bin/docker ] || exit 1
   rc=0
+  mkdir before && cp backups/manual-backup-* before/ || exit 1
   CASE="$1" PATH="$PWD/bin:$PATH" make -f "$ROOT/Makefile" backup > log 2>&1 || rc=$?
+  [[ ! -e early ]] || { echo '验证结束前已出现正式文件' >&2; cat early >&2; exit 1; }
+  if compgen -G 'backups/.manual.*' | grep -Fvx backups/.manual.lock; then exit 1; fi
   if [ "$1" = busy ] || [ "$1" = collision ]; then
     [ "$rc" != 0 ] && [ ! -e stopped ] && [ ! -e calls ] || exit 1
     if [ "$1" = collision ]; then [ "$(cat "$previous")" = original ] || exit 1; fi

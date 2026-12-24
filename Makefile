@@ -58,8 +58,12 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	if command -v sha256sum >/dev/null 2>&1; then digest=sha256sum; \
 	elif command -v shasum >/dev/null 2>&1; then digest="shasum -a 256"; \
 	else echo "未找到 SHA-256 校验工具，已取消备份"; exit 1; fi; \
+	stage=$$(mktemp -d backups/.manual.XXXXXXXX); tmp="$$stage/$$f"; \
+	cleanup() { if [ "$$tmp.sha256" -ef "$$f.sha256" ] && ! [ "$$tmp" -ef "$$f" ]; then rm -f "$$f.sha256"; fi; rm -rf "$$stage"; }; \
+	trap cleanup EXIT; \
+	mkdir "$$stage/backups"; \
 	echo "短暂停机以获取一致性备份..."; \
-	trap 'echo "尝试恢复服务..."; $$dc $$files up -d || echo "服务恢复失败，请手动执行: $$dc $$files up -d"' EXIT; \
+	trap 'echo "尝试恢复服务..."; $$dc $$files up -d || echo "服务恢复失败，请手动执行: $$dc $$files up -d"; cleanup' EXIT; \
 	if ! $$dc $$files down --remove-orphans >/dev/null 2>&1; then \
 		echo "无法确认容器已停止，已放弃备份（避免生成不一致快照）"; exit 1; \
 	fi; \
@@ -72,16 +76,18 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	if [ -f docker-compose.override.yml ]; then targets="$$targets docker-compose.override.yml"; fi; \
 	if [ -f .install_mode ]; then targets="$$targets .install_mode"; fi; \
 	if [ -z "$$targets" ]; then echo "未发现可备份内容（未生成备份）"; rc=1; else \
-		( umask 077; tar -czf "$$f" $$targets ) || rc=1; \
+		( umask 077; tar -czf "$$tmp" $$targets ) || rc=1; \
 	fi; \
 	up_rc=0; echo "恢复服务..."; \
 	$$dc $$files up -d || up_rc=$$?; \
-	trap - EXIT; \
+	trap cleanup EXIT; \
 	if [ "$$up_rc" -ne 0 ]; then echo "服务恢复失败，请手动执行: $$dc $$files up -d"; fi; \
 	if [ -n "$$targets" ]; then \
-		if [ "$$rc" -eq 0 ] && tar -tzf "$$f" >/dev/null && ( umask 077; $$digest "$$f" > "$$f.sha256" ) && test -s "$$f.sha256"; then \
+		if [ "$$rc" -eq 0 ] && tar -tzf "$$tmp" >/dev/null && \
+			( umask 077; cd "$$stage" && $$digest "$$f" > "$$f.sha256" ) && test -s "$$tmp.sha256" && \
+			ln -T "$$tmp.sha256" "$$f.sha256" && ln -T "$$tmp" "$$f"; then \
 			echo "备份完成并已校验: $$f"; \
-		else rm -f "$$f" "$$f.sha256"; echo "打包或校验失败（未生成可用备份）"; rc=1; fi; \
+		else echo "打包、校验或发布失败（未生成可用备份）"; rc=1; fi; \
 	fi; \
 	if [ "$$up_rc" -ne 0 ]; then exit 1; fi; \
 	restored=0; i=0; \
