@@ -55,7 +55,8 @@ function daocall($dao, $method, $args) {
     switch ("$dao.$method") {
         case 'vhost.getVhost': return $full ? $user : false;
         case 'setting.get': return $args[0] === 'cname_host' ? '*.edge.test' : '';
-        case 'vhostinfo.getDomain': return $full ? [['name'=>'bound.test', 'value'=>'/www/site']] : false;
+        case 'vhostinfo.getDomainCount':
+        case 'vhostinfo.getDomainPage': return $GLOBALS['domainDao']->$method(...$args);
         case 'vhostinfo.getInfo': return $full ? [['name'=>'404', 'value'=>'/missing.htm']] : false;
         case 'vhostwebapp.getapp': return ['id'=>17, 'appid'=>'blog', 'phy_dir'=>'site'];
         default: throw new LogicException("$dao.$method");
@@ -123,6 +124,19 @@ register_shutdown_function(static function () use ($dir) {
     rmdir($dir);
 });
 $failed = false;
+if ($page === 'domain/show') {
+    define('DBPRE', '');
+    require SYS_ROOT.'/dao.php';
+    require SYS_ROOT.'/dao/vhostinfo.dao.php';
+    $db = new PDO('sqlite::memory:');
+    $db->exec('CREATE TABLE vhost_info(vhost TEXT,type INTEGER,name TEXT,value TEXT,id INTEGER DEFAULT 1000)');
+    $domainDao = new class extends VhostinfoDAO {
+        protected function executex($sql, $type = 'result') {
+            $st = $GLOBALS['db']->query($sql);
+            return $type === 'row' ? $st->fetch(PDO::FETCH_ASSOC) : $st->fetchAll(PDO::FETCH_ASSOC);
+        }
+    };
+}
 foreach (['empty','populated','preview'] as $mode) {
     $_SESSION = [];
     $_REQUEST = ['id'=>17];
@@ -145,7 +159,29 @@ foreach (['empty','populated','preview'] as $mode) {
             $html = $tpl->fetch($page.'.html');
             $expected = ['<'];
         } else {
+            if ($page === 'domain/show' && $full) {
+                $db->exec("INSERT INTO vhost_info VALUES ('other',0,'foreign.test','/',1000),('demo',5,'mime','/',1000),('demo',0,'bound.test','/www/site',1000)");
+                $db->exec("WITH RECURSIVE seq(i) AS (VALUES(2) UNION ALL SELECT i+1 FROM seq WHERE i<50003)
+                    INSERT INTO vhost_info SELECT 'demo',0,i||'.test','server://nodes=192.0.2.1:443s:1;proto=https;x.crt;x.key',1000 FROM seq");
+            }
             $html = (new $class())->$method();
+            if ($page === 'domain/show' && !$full) $empty[] = '还没有绑定域名';
+            if ($page === 'domain/show' && $full) {
+                $populated[] = '共 50003 个域名';
+                $user['cdn'] = 1;
+                $user['port'] = '443s';
+                $tpl->assign('user', $user);
+                foreach ([[2,51,50],[2,51,50],[1001,50001,3],[str_repeat('9',40),50001,3],[0,1,50],[-1,1,50],[[],1,50]] as [$input,$first,$size]) {
+                    $_REQUEST['page'] = $input;
+                    $result = (new DomainControl())->show();
+                    preg_match_all('/data-ep-call="domain_del" data-ep-arg0="([^"]+)"/', $result, $matches);
+                    $names = array_map(fn($i) => $i === 1 ? 'bound.test' : "$i.test", range($first,$first+$size-1));
+                    if ($matches[1] !== $names || strpos($result,'192.0.2.1') === false || strpos($result,'(https)') === false
+                        || strpos($result,'SSL证书') === false || strpos($result,'data-lucide="lock"') === false
+                        || (strpos($result,'上一页') !== false) !== ($first > 1)
+                        || (strpos($result,'下一页') !== false) !== ($size === 50)) throw new RuntimeException("domain page starting $first");
+                }
+            }
             $expected = $full ? $populated : $empty;
             if (!$full && in_array($page, ['shell/index','anticc/anticcfrom'], true)
                 && strpos($html, $populated[count($populated)-1]) !== false) {

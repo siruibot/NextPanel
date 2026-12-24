@@ -297,7 +297,11 @@ function daocall($mod, $func, $args = array())
 		return false;
 	}
 
-	if ($mod === 'vhostinfo' && $func === 'getDomain') {
+	if ($mod === 'vhostinfo' && $func === 'getDomainCount') {
+		return count(array_filter((array) $GLOBALS['t104_domain_rows'], 'is_array'));
+	}
+
+	if ($mod === 'vhostinfo' && $func === 'getDomainPage') {
 		return $GLOBALS['t104_domain_rows'];
 	}
 

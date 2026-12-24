@@ -316,6 +316,15 @@ class VhostinfoDAO extends DAO
 		return $this->update($arr, $where);
 	}
 
+	public function getDomainPage($vhost, $offset, $limit)
+	{
+		$where = $this->getFieldValue2('vhost', $vhost) . ' AND ' . $this->getFieldValue2('type', 0);
+		// vhost_info.id 默认 1000，并不唯一。按 SQLite 行号保持绑定顺序。
+		$sql = 'SELECT name, value FROM ' . $this->_TABLE . ' WHERE ' . $where
+			. ' ORDER BY rowid ASC LIMIT ' . max(1, min(100, intval($limit))) . ' OFFSET ' . max(0, intval($offset));
+		return $this->executex($sql, 'rows');
+	}
+
 	public function getDomain($vhost)
 	{
 		$where = $this->getFieldValue2('vhost', $vhost) . ' AND ' . $this->getFieldValue2('type', 0);

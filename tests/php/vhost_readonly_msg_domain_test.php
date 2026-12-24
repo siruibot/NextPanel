@@ -541,7 +541,8 @@ if ($m_show !== '') {
 		'subdir' => array('bad'),
 	);
 	$GLOBALS['t117_dao'] = array(
-		'vhostinfo::getDomain' => array(
+		'vhostinfo::getDomainCount' => 2,
+		'vhostinfo::getDomainPage' => array(
 			array('name' => 'a.example.com', 'value' => '/'),
 			'dirty-row',
 			array('name' => 'b.example.com'),

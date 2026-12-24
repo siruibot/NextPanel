@@ -62,10 +62,13 @@ class DomainControl extends Control
 		/* CDN 站点会用到 $ssl 决定是否展示 SSL 入口；非 CDN 站点模板因短路
 		 * 不会读，但 CDN 且端口不带 s 时此前取未定义变量。统一先给 0。 */
 		$this->_tpl->assign('ssl', 0);
-		$list = daocall('vhostinfo', 'getDomain', array($vhost));
-
-		// getDomain 在没有任何绑定域名时返回空数组；若直接沿用可能得到 false，
-		// 后面的 count() 在 PHP 8 下会抛 TypeError，导致域名页白屏 500。
+		$pageSize = 50;
+		$sum = max(0, intval(daocall('vhostinfo', 'getDomainCount', array($vhost))));
+		$totalPage = max(1, (int) ceil($sum / $pageSize));
+		$input = isset($_REQUEST['page']) ? $_REQUEST['page'] : 1;
+		$page = is_scalar($input) && preg_match('/^[0-9]+$/D', (string) $input) ? (int) $input : 1;
+		$page = min($totalPage, max(1, $page));
+		$list = $sum ? daocall('vhostinfo', 'getDomainPage', array($vhost, ($page - 1) * $pageSize, $pageSize)) : array();
 		if (!is_array($list)) {
 			$list = array();
 		}
@@ -157,7 +160,8 @@ class DomainControl extends Control
 			$this->_tpl->assign('ssl', 1);
 		}
 
-		$sum = count($list);
+		$this->_tpl->assign('page', $page);
+		$this->_tpl->assign('total_page', $totalPage);
 		$this->_tpl->assign('sum', $sum);
 		$this->_tpl->assign('list', $list);
 		return $this->fetch('domain/show.html');

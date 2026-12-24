@@ -34,6 +34,20 @@
           {{/foreach}}
         </tbody>
       </table></div>
+      {{if $sum|default:0}}
+      <nav class="ep-flex ep-gap-2 ep-mb-4 ep-pagination" aria-label="域名分页">
+        <span>共 {{$sum}} 个域名</span>
+        {{if $page>1}}
+        <a href="?c=domain&amp;a=show&amp;page=1" class="btn btn-sm btn-secondary">首页</a>
+        <a href="?c=domain&amp;a=show&amp;page={{$page-1}}" class="btn btn-sm btn-secondary">上一页</a>
+        {{/if}}
+        <span aria-current="page" class="ep-page-info">{{$page}}/{{$total_page}}</span>
+        {{if $page<$total_page}}
+        <a href="?c=domain&amp;a=show&amp;page={{$page+1}}" class="btn btn-sm btn-secondary">下一页</a>
+        <a href="?c=domain&amp;a=show&amp;page={{$total_page}}" class="btn btn-sm btn-secondary">尾页</a>
+        {{/if}}
+      </nav>
+      {{/if}}
 
       <form name='nodeform' action="?" method="get" class="ep-form">
         <div class="ep-alert ep-alert-warning ep-mb-4">
@@ -72,5 +86,5 @@
 </div>
 {{include file='common/foot.html'}}
 <script>
-  nodeform.domain.focus();
+  nodeform.domain.focus({preventScroll: true});
 </script>
