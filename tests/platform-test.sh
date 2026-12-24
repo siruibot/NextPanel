@@ -760,9 +760,48 @@ grep -Fq 'DNS 可能未按 --dns-set=' "$ROOT/install.sh" \
   && grep -Fq 'DNS 设置: ' "$ROOT/install.sh" \
   && ok "--dns-set 失败在摘要中如实反映" \
   || bad "显式指定的 DNS 设置失败仅留 warn，摘要不提"
-grep -Fq '本次为热备份，MySQL 数据一致性无法完全保证' "$ROOT/Makefile" \
-  && ok "make backup 热备份会明确告警" \
-  || bad "容器停不下来仍静默生成热备份"
+# 使用独立工作目录和模拟 Docker，实际执行打包、校验和恢复流程。
+manual_backup_case() (
+  set -e
+  work=$(mktemp -d) || exit 1
+  trap 'rm -rf "$work"' EXIT
+  cd "$work" || exit 1
+  mkdir -p bin data/mysql || exit 1
+  echo sample > data/mysql/sample
+  echo cdn > .install_mode
+  cat > bin/docker <<'MOCK'
+#!/bin/sh
+case "$*" in
+  'compose version') exit 0 ;;
+  *' down --remove-orphans') [ "$CASE" != down ] ;;
+  *' up -d') echo up >> calls; [ "$CASE" != restart ] ;;
+  *' ps -q') [ "$CASE" != down ] || exit 1; echo mock ;;
+  inspect*) echo true ;;
+  *) exit 1 ;;
+esac
+MOCK
+  if [ "$1" = digest ]; then
+    printf '#!/bin/sh\necho partial\nexit 1\n' > bin/sha256sum || exit 1
+  elif [ "$1" = archive ]; then
+    printf '#!/bin/sh\nexit 1\n' > bin/tar || exit 1
+  fi
+  chmod +x bin/* || exit 1
+  [ -x bin/docker ] && [ -s bin/docker ] || exit 1
+  rc=0
+  CASE="$1" PATH="$PWD/bin:$PATH" make -f "$ROOT/Makefile" backup > log 2>&1 || rc=$?
+  [ -f calls ] && [ "$(cat calls)" = up ] || exit 1
+  if [ "$1" = success ] || [ "$1" = restart ]; then
+    if [ "$1" = success ]; then [ "$rc" = 0 ] || exit 1; else [ "$rc" != 0 ] || exit 1; fi
+    if command -v sha256sum >/dev/null; then sha256sum -c backups/*.sha256 >/dev/null || exit 1
+    else shasum -a 256 -c backups/*.sha256 >/dev/null || exit 1; fi
+    [ "$(tar -xOzf backups/*.tar.gz data/mysql/sample)" = sample ]
+  else
+    [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
+  fi
+)
+for scenario in down archive digest restart success; do
+  if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
+done
 
 grep -Fq '缺少 sha256sum / shasum，无法校验备份完整性' "$ROOT/tools/doctor.sh" \
   && ok "doctor 在缺校验工具时不再误报备份损坏" \

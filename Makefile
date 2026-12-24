@@ -51,15 +51,13 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	elif [ "$$(/bin/bash -c '. ./lib/common.sh >/dev/null 2>&1; dotenv_get KANGLE_MODE .env' 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "cdn" ]; then co="docker-compose.cdn.yml"; fi; \
 	files="-f $$co"; \
 	if [ "$$co" = "docker-compose.yml" ] && [ -f docker-compose.override.yml ]; then files="$$files -f docker-compose.override.yml"; fi; \
+	if command -v sha256sum >/dev/null 2>&1; then digest=sha256sum; \
+	elif command -v shasum >/dev/null 2>&1; then digest="shasum -a 256"; \
+	else echo "未找到 SHA-256 校验工具，已取消备份"; exit 1; fi; \
 	echo "短暂停机以获取一致性备份..."; \
+	trap 'echo "尝试恢复服务..."; $$dc $$files up -d || echo "服务恢复失败，请手动执行: $$dc $$files up -d"' EXIT; \
 	if ! $$dc $$files down --remove-orphans >/dev/null 2>&1; then \
-		if [ -n "$$($$dc $$files ps -q 2>/dev/null)" ]; then \
-			echo "无法停止容器，已放弃备份（避免生成不一致快照）"; \
-			$$dc $$files up -d >/dev/null 2>&1 || true; \
-			exit 1; \
-		else \
-			echo "警告：容器停止失败（可能 Docker 守护进程异常），本次为热备份，MySQL 数据一致性无法完全保证"; \
-		fi; \
+		echo "无法确认容器已停止，已放弃备份（避免生成不一致快照）"; exit 1; \
 	fi; \
 	rc=0; \
 	targets=""; \
@@ -70,13 +68,11 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	if [ -f docker-compose.override.yml ]; then targets="$$targets docker-compose.override.yml"; fi; \
 	if [ -f .install_mode ]; then targets="$$targets .install_mode"; fi; \
 	if [ -z "$$targets" ]; then echo "未发现可备份内容（未生成备份）"; rc=1; else \
-		if ( umask 077; tar -czf "$$f" $$targets ) && tar -tzf "$$f" >/dev/null 2>&1; then \
-			chmod 600 "$$f" 2>/dev/null || true; \
-			if command -v sha256sum >/dev/null 2>&1; then ( umask 077; sha256sum "$$f" > "$$f.sha256" ); \
-				elif command -v shasum >/dev/null 2>&1; then ( umask 077; shasum -a 256 "$$f" > "$$f.sha256" ); fi; \
+		if ( umask 077; tar -czf "$$f" $$targets && tar -tzf "$$f" >/dev/null && $$digest "$$f" > "$$f.sha256" && test -s "$$f.sha256" ); then \
 			echo "备份完成并已校验: $$f"; \
-		else rm -f "$$f" "$$f.sha256"; echo "备份失败（未生成可用备份）"; rc=1; fi; \
+		else rm -f "$$f" "$$f.sha256"; echo "打包或校验失败（未生成可用备份）"; rc=1; fi; \
 	fi; \
+	trap - EXIT; \
 	echo "恢复服务..."; $$dc $$files up -d || { echo "服务恢复失败，请手动执行: $$dc $$files up -d"; exit 1; }; \
 	restored=0; i=0; \
 	while [ "$$i" -lt 15 ]; do \
@@ -91,7 +87,7 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 		i=$$((i+1)); sleep 2; \
 	done; \
 	if [ "$$restored" -ne 1 ]; then \
-		echo "备份虽已完成，但服务未能恢复运行；请执行: $$dc $$files ps 查看"; \
+		echo "服务未能恢复运行；请执行: $$dc $$files ps 查看"; \
 		exit 1; \
 	fi; \
 	echo "服务已恢复运行"; \
@@ -107,13 +103,12 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 lint: shellcheck php-lint php8-audit sql-audit exec-audit compose-config ## 全量静态校验
 
 shellcheck: ## Shell 语法与静态检查（仅 error 级阻断）
-	@for f in install.sh upgrade.sh uninstall.sh add_php.sh mirror.sh dns.sh cdn.sh np.sh security.sh np-auto-update.sh site-sync.sh lib/*.sh tools/*.sh tests/*.sh mysql/init/*.sh kangle/entrypoint.sh kangle/healthcheck.sh php-fpm/np-entrypoint.sh php-fpm/90-np-opt.sh; do \
+	@check=0; if command -v shellcheck >/dev/null 2>&1; then check=1; \
+	else echo "shellcheck 未安装，仅运行 bash -n"; fi; \
+	for f in install.sh upgrade.sh uninstall.sh add_php.sh mirror.sh dns.sh cdn.sh np.sh security.sh np-auto-update.sh site-sync.sh lib/*.sh tools/*.sh tests/*.sh mysql/init/*.sh kangle/entrypoint.sh kangle/healthcheck.sh php-fpm/np-entrypoint.sh php-fpm/90-np-opt.sh; do \
 		bash -n "$$f" || exit 1; \
+		if [ "$$check" = 1 ]; then shellcheck -x -S error "$$f" || { rc=$$?; echo "ShellCheck 失败：$$f（退出码 $$rc）" >&2; exit "$$rc"; }; fi; \
 	done
-	@if command -v shellcheck >/dev/null 2>&1; then \
-		shellcheck -x -S error install.sh upgrade.sh uninstall.sh add_php.sh \
-			mirror.sh dns.sh cdn.sh np.sh security.sh np-auto-update.sh site-sync.sh lib/*.sh tools/*.sh tests/*.sh mysql/init/*.sh kangle/entrypoint.sh kangle/healthcheck.sh php-fpm/np-entrypoint.sh php-fpm/90-np-opt.sh; \
-	else echo "shellcheck 未安装，已跳过（bash -n 已通过）"; fi
 
 php-lint: ## 面板 PHP 语法检查
 	@set -o pipefail; if command -v php >/dev/null 2>&1; then \

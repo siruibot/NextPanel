@@ -5932,7 +5932,8 @@ grep -Fq 'make backup 失败：备份未完成' "$ROOT/Makefile" \
   && ok "make backup 失败时返回非零" || bad "make backup 备份失败仍返回成功"
 grep -Fq '服务恢复失败，请手动执行' "$ROOT/Makefile" \
   && ok "make backup 恢复服务失败有明确提示" || bad "make backup 恢复失败静默"
-grep -Fq 'shasum -a 256 "$$f" > "$$f.sha256"' "$ROOT/Makefile" \
+grep -Fq 'digest="shasum -a 256"' "$ROOT/Makefile" \
+  && grep -Fq '$$digest "$$f" > "$$f.sha256"' "$ROOT/Makefile" \
   && ok "make backup 无 sha256sum 时回退 shasum 生成校验文件" \
   || bad "缺 sha256sum 的宿主（macOS）备份无 .sha256 校验"
 
