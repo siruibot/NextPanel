@@ -72,12 +72,18 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	if [ -f docker-compose.override.yml ]; then targets="$$targets docker-compose.override.yml"; fi; \
 	if [ -f .install_mode ]; then targets="$$targets .install_mode"; fi; \
 	if [ -z "$$targets" ]; then echo "未发现可备份内容（未生成备份）"; rc=1; else \
-		if ( umask 077; tar -czf "$$f" $$targets && tar -tzf "$$f" >/dev/null && $$digest "$$f" > "$$f.sha256" && test -s "$$f.sha256" ); then \
+		( umask 077; tar -czf "$$f" $$targets ) || rc=1; \
+	fi; \
+	up_rc=0; echo "恢复服务..."; \
+	$$dc $$files up -d || up_rc=$$?; \
+	trap - EXIT; \
+	if [ "$$up_rc" -ne 0 ]; then echo "服务恢复失败，请手动执行: $$dc $$files up -d"; fi; \
+	if [ -n "$$targets" ]; then \
+		if [ "$$rc" -eq 0 ] && tar -tzf "$$f" >/dev/null && ( umask 077; $$digest "$$f" > "$$f.sha256" ) && test -s "$$f.sha256"; then \
 			echo "备份完成并已校验: $$f"; \
 		else rm -f "$$f" "$$f.sha256"; echo "打包或校验失败（未生成可用备份）"; rc=1; fi; \
 	fi; \
-	trap - EXIT; \
-	echo "恢复服务..."; $$dc $$files up -d || { echo "服务恢复失败，请手动执行: $$dc $$files up -d"; exit 1; }; \
+	if [ "$$up_rc" -ne 0 ]; then exit 1; fi; \
 	restored=0; i=0; \
 	while [ "$$i" -lt 15 ]; do \
 		ids=$$($$dc $$files ps -a -q 2>/dev/null) || ids=; \

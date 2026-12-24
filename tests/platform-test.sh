@@ -792,11 +792,26 @@ MOCK
     echo original > "$previous" || exit 1
   elif [ "$1" = partial ]; then
     printf '#!/bin/sh\nexit 0\n' > bin/sleep || exit 1
-  elif [ "$1" = digest ]; then
-    printf '#!/bin/sh\necho partial\nexit 1\n' > bin/sha256sum || exit 1
-  elif [ "$1" = archive ]; then
-    printf '#!/bin/sh\nexit 1\n' > bin/tar || exit 1
   fi
+  cat > bin/tar <<'MOCK' || exit 1
+#!/bin/sh
+case "$1" in
+  -czf) echo archive >> calls; if [ "$CASE" = archive ]; then echo partial > "$2"; exit 1; fi ;;
+  -tzf) echo verify >> calls; [ "$CASE" != verify ] || exit 1 ;;
+esac
+exec "$REAL_TAR" "$@"
+MOCK
+  cat > bin/sha256sum <<'MOCK' || exit 1
+#!/bin/sh
+echo digest >> calls
+if [ "$CASE" = digest ]; then echo partial; exit 1; fi
+if [ -n "$REAL_SHA" ]; then exec "$REAL_SHA" "$@"; fi
+exec shasum -a 256 "$@"
+MOCK
+  export REAL_TAR="$(command -v tar)" REAL_SHA="$(command -v sha256sum || :)"
+  echo BACKUP_KEEP=1 > .env || exit 1
+  old=backups/manual-backup-20000101-000000.tar.gz
+  touch -t 200001010000 "$old" "$old.sha256" || exit 1
   chmod +x bin/* || exit 1
   [ -x bin/docker ] && [ -s bin/docker ] || exit 1
   rc=0
@@ -806,7 +821,19 @@ MOCK
     if [ "$1" = collision ]; then [ "$(cat "$previous")" = original ] || exit 1; fi
     exit 0
   fi
-  [ -f calls ] && [ "$(cat calls)" = up ] || exit 1
+  case "$1" in
+    down) expected=up ;;
+    archive) expected=$'archive\nup' ;;
+    verify) expected=$'archive\nup\nverify' ;;
+    *) expected=$'archive\nup\nverify\ndigest' ;;
+  esac
+  [ "$(cat calls)" = "$expected" ] || { cat calls >&2; exit 1; }
+  if [ "$1" = success ]; then
+    [ ! -e "$old" ] && [ ! -e "$old.sha256" ] || exit 1
+  else
+    [ -f "$old" ] && [ -f "$old.sha256" ] || exit 1
+    mv "$old" "$old.sha256" . || exit 1
+  fi
   if [ "$1" = success ] || [ "$1" = restart ] || [ "$1" = partial ]; then
     if [ "$1" = success ]; then [ "$rc" = 0 ] || exit 1; else [ "$rc" != 0 ] || exit 1; fi
     if command -v sha256sum >/dev/null; then sha256sum -c backups/*.sha256 >/dev/null || exit 1
@@ -816,7 +843,7 @@ MOCK
     [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
   fi
 )
-for scenario in busy collision down archive digest restart partial success; do
+for scenario in busy collision down archive verify digest restart partial success; do
   if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
 done
 
