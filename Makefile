@@ -42,7 +42,11 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	@mkdir -p backups
 	@chmod 700 backups 2>/dev/null || true
 	@set -e; \
+	command -v flock >/dev/null 2>&1 || { echo "缺少 flock，无法保证备份互斥，已取消备份"; exit 1; }; \
+	exec 9>>backups/.manual.lock; \
+	flock -n 9 || { echo "无法获取手动备份锁，请确认是否已有备份运行"; exit 1; }; \
 	ts=$$(date '+%Y%m%d-%H%M%S'); f="backups/manual-backup-$$ts.tar.gz"; \
+	if [ -e "$$f" ] || [ -e "$$f.sha256" ]; then echo "同名备份或校验文件已存在，取消备份: $$f"; exit 1; fi; \
 	if docker compose version >/dev/null 2>&1; then dc="docker compose"; \
 	elif command -v docker-compose >/dev/null 2>&1; then dc="docker-compose"; \
 	else echo "未找到 docker compose"; exit 1; fi; \
@@ -76,7 +80,7 @@ backup: ## 离线一致性备份（短暂停机 + 完整性校验）
 	echo "恢复服务..."; $$dc $$files up -d || { echo "服务恢复失败，请手动执行: $$dc $$files up -d"; exit 1; }; \
 	restored=0; i=0; \
 	while [ "$$i" -lt 15 ]; do \
-		ids=$$($$dc $$files ps -q 2>/dev/null || true); \
+		ids=$$($$dc $$files ps -a -q 2>/dev/null) || ids=; \
 		if [ -z "$$ids" ]; then i=$$((i+1)); sleep 2; continue; fi; \
 		all_up=1; \
 		for cid in $$ids; do \

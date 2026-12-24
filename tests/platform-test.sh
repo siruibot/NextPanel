@@ -773,14 +773,26 @@ manual_backup_case() (
 #!/bin/sh
 case "$*" in
   'compose version') exit 0 ;;
-  *' down --remove-orphans') [ "$CASE" != down ] ;;
+  *' down --remove-orphans') touch stopped; [ "$CASE" != down ] ;;
   *' up -d') echo up >> calls; [ "$CASE" != restart ] ;;
-  *' ps -q') [ "$CASE" != down ] || exit 1; echo mock ;;
+  *' ps -q') echo mock ;;
+  *' ps -a -q') echo mock; if [ "$CASE" = partial ]; then echo exited; fi ;;
+  inspect*exited) echo false ;;
   inspect*) echo true ;;
   *) exit 1 ;;
 esac
 MOCK
-  if [ "$1" = digest ]; then
+  mkdir backups || exit 1
+  if [ "$1" = busy ]; then
+    exec 8>backups/.manual.lock || exit 1
+    flock -n 8 || exit 1
+  elif [ "$1" = collision ]; then
+    printf '#!/bin/sh\necho 20260101-000000\n' > bin/date || exit 1
+    previous=backups/manual-backup-20260101-000000.tar.gz
+    echo original > "$previous" || exit 1
+  elif [ "$1" = partial ]; then
+    printf '#!/bin/sh\nexit 0\n' > bin/sleep || exit 1
+  elif [ "$1" = digest ]; then
     printf '#!/bin/sh\necho partial\nexit 1\n' > bin/sha256sum || exit 1
   elif [ "$1" = archive ]; then
     printf '#!/bin/sh\nexit 1\n' > bin/tar || exit 1
@@ -789,8 +801,13 @@ MOCK
   [ -x bin/docker ] && [ -s bin/docker ] || exit 1
   rc=0
   CASE="$1" PATH="$PWD/bin:$PATH" make -f "$ROOT/Makefile" backup > log 2>&1 || rc=$?
+  if [ "$1" = busy ] || [ "$1" = collision ]; then
+    [ "$rc" != 0 ] && [ ! -e stopped ] && [ ! -e calls ] || exit 1
+    if [ "$1" = collision ]; then [ "$(cat "$previous")" = original ] || exit 1; fi
+    exit 0
+  fi
   [ -f calls ] && [ "$(cat calls)" = up ] || exit 1
-  if [ "$1" = success ] || [ "$1" = restart ]; then
+  if [ "$1" = success ] || [ "$1" = restart ] || [ "$1" = partial ]; then
     if [ "$1" = success ]; then [ "$rc" = 0 ] || exit 1; else [ "$rc" != 0 ] || exit 1; fi
     if command -v sha256sum >/dev/null; then sha256sum -c backups/*.sha256 >/dev/null || exit 1
     else shasum -a 256 -c backups/*.sha256 >/dev/null || exit 1; fi
@@ -799,7 +816,7 @@ MOCK
     [ "$rc" != 0 ] && ! compgen -G 'backups/manual-backup-*' >/dev/null
   fi
 )
-for scenario in down archive digest restart success; do
+for scenario in busy collision down archive digest restart partial success; do
   if manual_backup_case "$scenario"; then ok "手动备份与恢复 $scenario"; else bad "手动备份与恢复 $scenario"; fi
 done
 
