@@ -514,16 +514,19 @@ run_update() {
     local head_after=""
     head_after="$(git rev-parse HEAD 2>/dev/null || true)"
     printf '%s %s\n' "$REMOTE_HEAD" "$attempts" > "$FAILED_FILE" 2>/dev/null || true
-    # upgrade.sh 失败时尽量回滚，但回滚也可能失败（容器重建 / reset 异常）。
-    # 不能无条件写「已回滚」：自动化与告警会据此以为服务仍是旧版本可用。
-    # 以 HEAD 是否回到升级前提交作为可验证的判据。
+    # HEAD 只反映代码位置，不能证明容器已重建或服务可用。
+    local service rollback
+    service=$(docker inspect --format '{{.State.Status}}:{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' nextpanel 2>/dev/null) || service=unknown
+    warn "自动更新失败（exit=$code，第 ${attempts}/${MAX_FAILED_RETRIES} 次），nextpanel=${service}。"
     if [[ -n "$head_after" && "$head_after" == "$LOCAL_HEAD" ]]; then
-      warn "自动更新失败（exit=$code，第 ${attempts}/${MAX_FAILED_RETRIES} 次），已回滚到升级前提交 ${LOCAL_HEAD:0:7}。"
-      write_status "failed" "$(git rev-parse --short "$REMOTE_HEAD")" "upgrade failed (attempt ${attempts}/${MAX_FAILED_RETRIES}), rolled back to ${LOCAL_HEAD:0:7}"
+      warn "代码 HEAD 与升级前提交 ${LOCAL_HEAD:0:7} 一致。"
+      rollback="HEAD matches pre-upgrade ${LOCAL_HEAD:0:7}"
     else
-      warn "自动更新失败（exit=$code，第 ${attempts}/${MAX_FAILED_RETRIES} 次），当前 HEAD=${head_after:0:7} 与升级前 ${LOCAL_HEAD:0:7} 不一致，自动回滚可能未完成，请手动检查 git status / docker ps。"
-      write_status "failed" "${head_after:0:7}" "upgrade failed (attempt ${attempts}/${MAX_FAILED_RETRIES}), rollback may be incomplete"
+      warn "当前 HEAD=${head_after:0:7}，自动回滚可能未完成，请手动检查 git status。"
+      rollback="rollback may be incomplete"
     fi
+    [[ $service == running:healthy ]] || warn "无法确认 nextpanel 健康，服务可能未恢复，请检查 docker ps -a 和 docker logs nextpanel。"
+    write_status "failed" "${head_after:0:7}" "upgrade failed (attempt ${attempts}/${MAX_FAILED_RETRIES}), $rollback, nextpanel=$service"
     return 3
   fi
 }

@@ -445,9 +445,67 @@ has np-auto-update.sh '同一天按两个时间各升级一次' \
 has lib/compose.sh '缺少 CDN 模式编排文件' \
   && ok "CDN 模式缺少 cdn 编排时拒绝回落全量" \
   || bad "docker-compose.cdn.yml 缺失时静默回落到全量，会意外拉起 MySQL/php-fpm"
-has np-auto-update.sh '自动回滚可能未完成' \
-  && ok "auto-update 升级失败后按 HEAD 判定回滚是否完成" \
-  || bad "auto-update 无条件宣称已回滚，回滚失败时状态/告警失真"
+# 仅提取失败分支和凭据保存后的摘要入口，不执行安装或升级入口。
+update_failure=$(sed -n '/^    local code="[$]up_rc"/,/^    return 3$/p' "$ROOT/np-auto-update.sh")
+install_finish=$(sed -n '/^# 最终就绪检查/,/安装完成/p' "$ROOT/install.sh")
+readiness_case() (
+  local scenario=$1 expected=$2 output rc=0
+  local fragment=$install_finish
+  if [[ $scenario == update* ]]; then
+    fragment="failure() { $update_failure
+}; failure"
+  fi
+  # 变量由隔离子 shell 展开。
+  # shellcheck disable=SC2016
+  output=$(PATH=/nonexistent /bin/bash -eu -c '
+    scenario=$1
+    warn() { echo "$*"; }
+    write_status() { echo "status:$*"; }
+    git() { if [[ $scenario == update_changed ]]; then echo new; else echo old; fi; }
+    docker() {
+      [[ $1 == inspect ]] || return 1
+      case ${!#}:$scenario in
+        mysql8:cdn|*:missing|*:update_missing) return 1 ;;
+        mysql8:mysql) echo running:unhealthy ;;
+        nextpanel:*bad) echo running:unhealthy ;;
+        nextpanel:*none) echo running:none ;;
+        nextpanel:*stopped) echo exited:none ;;
+        *) echo running:healthy ;;
+      esac
+    }
+    wait_port() { [[ $1 != "$scenario" ]]; }
+    up_rc=42 FAILED_ATTEMPTS=0 FAILED_FILE=/dev/null MAX_FAILED_RETRIES=3 LOCAL_HEAD=old REMOTE_HEAD=new
+    INSTALL_MODE=full PANEL_LOGIN_OK=1 CRED_FILE=
+    [[ $scenario != cdn ]] || INSTALL_MODE=cdn
+    [[ $scenario != login ]] || PANEL_LOGIN_OK=0
+    eval "$2"
+  ' bash "$scenario" "$fragment" 2>&1) || rc=$?
+  case $scenario in
+    update*) [[ $rc == 3 && $output == *"status:failed "*"$expected"* && $output != *已回滚到* && $output != *已恢复* ]] ;;
+    *) if [[ $expected == ready ]]; then [[ $rc == 0 && $output == *安装完成* ]]; else [[ $rc == 1 && $output == *未就绪* && $output != *安装完成* ]]; fi ;;
+  esac
+)
+while read -r scenario expected; do
+  if readiness_case "$scenario" "$expected"; then ok "就绪判断 $scenario"; else bad "就绪判断 $scenario"; fi
+done <<'CASES'
+update_ok nextpanel=running:healthy
+update_bad nextpanel=running:unhealthy
+update_none nextpanel=running:none
+update_stopped nextpanel=exited:none
+update_missing nextpanel=unknown
+update_changed rollback may be incomplete
+full ready
+cdn ready
+none ready
+bad fail
+missing fail
+stopped fail
+mysql fail
+3311 fail
+3312 fail
+80 fail
+login fail
+CASES
 has_fixed install.sh "INSTALL_MODE=\"\$(printf '%s' \"\$INSTALL_MODE\" | tr '[:upper:]' '[:lower:]')\"" \
   && ok "install 复用旧 .env 时模式大小写不敏感" \
   || bad "KANGLE_MODE=CDN 会让一键安装误报模式非法"

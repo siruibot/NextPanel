@@ -1213,8 +1213,7 @@ if [[ -n "$SITE_SYNC_TARGET" ]]; then
 fi
 
 # ───────────────────────── 完成摘要 ─────────────────────────
-# 走到这里说明编排已启动且关键步骤完成：放行模式标记（失败路径由 EXIT trap 恢复）。
-INSTALL_OK=1
+# 先保存凭据，即使最终检查失败也便于人工排查。
 # 摘要里的地址必须能直接点开：尽力探测公网 IP，失败才回退占位符。
 _np_host="<服务器IP>"
 if declare -F np_public_ip >/dev/null 2>&1; then
@@ -1247,6 +1246,27 @@ if [[ "$(id -u)" -eq 0 ]]; then
     CRED_FILE=""
   fi
 fi
+# 最终就绪检查：初始化可能重启容器，重新取状态，但不重复提交登录。
+not_ready=()
+for container in nextpanel mysql8; do
+  [[ $container == mysql8 && $INSTALL_MODE == cdn ]] && continue
+  state=$(docker inspect --format '{{.State.Status}}:{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$container" 2>/dev/null) || state=unknown
+  case $state in
+    running:healthy) ;;
+    running:none) warn "$container 无 healthcheck，仅确认容器运行中" ;;
+    *) not_ready+=("$container=$state") ;;
+  esac
+done
+for p in 3311 3312 80; do
+  wait_port "$p" 2 || not_ready+=("端口$p")
+done
+[[ ${PANEL_LOGIN_OK:-0} == 1 ]] || not_ready+=("NextPanel登录")
+if (( ${#not_ready[@]} )); then
+  warn "安装未就绪：${not_ready[*]}。请运行 ./np.sh status 和 ./tools/doctor.sh 排查。"
+  [[ -z $CRED_FILE ]] || warn "初始凭据已保存：$CRED_FILE（仅 root 可读）"
+  exit 1
+fi
+INSTALL_OK=1
 echo
 echo "=================================================================="
 echo -e "  \033[1;32m安装完成\033[0m"
