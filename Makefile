@@ -147,11 +147,12 @@ php-lint: ## 面板 PHP 语法检查
 		echo "PHP 语法检查通过"; \
 	else echo "php 未安装，已跳过"; fi
 
-compose-config: ## 校验两份 compose 编排可解析
+compose-config: ## 校验标准版、CDN 版及 socket-proxy 合并编排
 	@set -e; if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then \
 		envf=".env"; [ -f "$$envf" ] || envf=".env.example"; \
 		docker compose --env-file "$$envf" -f docker-compose.yml config > /dev/null; \
 		docker compose --env-file "$$envf" -f docker-compose.cdn.yml config > /dev/null; \
+		docker compose --env-file "$$envf" -f docker-compose.yml -f docker-compose.socket-proxy.yml config > /dev/null; \
 		echo "compose 编排校验通过"; \
 	else echo "docker compose 不可用，已跳过"; fi
 

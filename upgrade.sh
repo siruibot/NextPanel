@@ -182,13 +182,13 @@ restore_code() {
 }
 
 restore_service() {
-  local hc=0 running
+  local hc=0 status
   warn "正在恢复到升级前状态（$BASE_SHORT）..."
   restore_code || return 1
   if "${DC[@]}" "${COMPOSE_FILES[@]}" up -d --build >/dev/null 2>&1; then
     wait_healthy nextpanel 60 || hc=$?
     if (( hc == 2 )); then
-      running=$(docker inspect --format '{{.State.Running}}' nextpanel 2>/dev/null) && [[ $running == true ]] || return 3
+      status=$(docker inspect --format '{{.State.Status}}' nextpanel 2>/dev/null) && [[ $status == running ]] || return 3
     elif (( hc != 0 )); then
       return 3
     fi
@@ -248,7 +248,12 @@ cleanup_on_exit() {
   trap - EXIT
   set +e
   if (( rc != 0 )); then
-    if [[ $_STAGE == post-down ]]; then rollback; fi
+    if [[ $_STAGE == post-down ]]; then
+      rollback
+    elif [[ $_STAGE == pulled ]]; then
+      # 尚未停机，只恢复代码，避免下次自动更新把未部署的 HEAD 当成已最新。
+      restore_code || warn "停机前代码回退失败，请手动检查 git status。"
+    fi
     if [[ -n $STASH_NAME ]]; then restore_stash_on_abort; fi
   fi
   exit "$rc"
@@ -258,6 +263,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 # 容器此时仍在运行；拉取失败直接退出，服务不受任何影响。
 if [[ "$INNER" -eq 1 ]]; then
+  _STAGE=pulled
   log "自更新模式：代码拉取已由外层完成，跳过"
 elif [[ "$DO_PULL" -eq 1 ]]; then
   # 只关心已跟踪文件的改动（untracked / gitignore 的运行期数据不影响 merge）
@@ -289,6 +295,7 @@ elif [[ "$DO_PULL" -eq 1 ]]; then
   if ! git merge --ff-only "origin/$BRANCH" 2>&1 | sed 's/^/[git] /'; then
     die "本地提交与远端 origin/$BRANCH 分叉，已拒绝自动合并（服务未受影响）。请手动 git pull --rebase 处理后重试。"
   fi
+  _STAGE=pulled
   ok "代码已就绪"
 
   # 自更新：若 upgrade.sh 自身随本次拉取被更新，立即切换到新脚本重新执行。

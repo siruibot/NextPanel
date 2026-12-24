@@ -41,18 +41,8 @@ jobs:
       - name: 安装 shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
-      - name: bash 语法检查
-        run: |
-          for f in install.sh upgrade.sh uninstall.sh add_php.sh mirror.sh dns.sh cdn.sh np.sh security.sh np-auto-update.sh \
-                   lib/*.sh tools/*.sh tests/*.sh mysql/init/*.sh kangle/entrypoint.sh kangle/healthcheck.sh php-fpm/np-entrypoint.sh php-fpm/90-np-opt.sh; do
-            echo "== bash -n $f"
-            bash -n "$f"
-          done
-
-      - name: shellcheck（error 级阻断）
-        run: |
-          shellcheck -x -S error install.sh upgrade.sh uninstall.sh add_php.sh \
-            mirror.sh dns.sh cdn.sh np.sh security.sh np-auto-update.sh lib/*.sh tools/*.sh tests/*.sh mysql/init/*.sh kangle/entrypoint.sh kangle/healthcheck.sh php-fpm/np-entrypoint.sh php-fpm/90-np-opt.sh
+      - name: Bash 语法与 ShellCheck（error 级阻断）
+        run: shellcheck --version && make shellcheck
 
       - name: PHP 8 兼容审计
         run: tools/php8-audit.sh --strict

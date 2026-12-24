@@ -132,17 +132,27 @@ upgrade_case() (
   trap 'rm -rf "$work"' EXIT
   cd "$work" && mkdir bin lib && cp "$ROOT/upgrade.sh" . || exit 1
   touch docker-compose.yml .env trace || exit 1
-  for cmd in bash dirname date df awk chmod rm du cut head grep sed; do
+  for cmd in bash dirname date df awk chmod rm du cut head grep sed touch; do
     ln -s "$(command -v "$cmd")" bin/ || exit 1
   done
   cat > lib/compose.sh <<'EOF'
+# exec 后重新加载此库，进程 PID 不变，且必须继承外层基线和 stash。
+if [[ $FAULT == selfupdate ]]; then
+  if [[ -f outer_pid ]]; then
+    [[ $$ == "$(<outer_pid)" && $UPGRADE_INNER == 1 && $UPGRADE_BASE_HEAD == old && $UPGRADE_STASH_NAME == "$(<stash)" ]] || exit 41
+    echo inner >> trace
+  else
+    echo "$$" > outer_pid
+    echo outer >> trace
+  fi
+fi
 compose_detect() { DC=(docker compose); }
 compose_mode_args() { MAIN_COMPOSE=docker-compose.yml; COMPOSE_ARGS=(); INSTALL_MODE=cdn; }
 wait_healthy() {
   [[ $1 == nextpanel ]] || return 1
   case $FAULT in
     unhealthy) echo check >> trace; return 1 ;;
-    running|stopped|missing) echo check >> trace; return 2 ;;
+    running|stopped|missing|paused|restarting) echo check >> trace; return 2 ;;
     health) grep -q reset trace ;;
   esac
 }
@@ -151,20 +161,35 @@ EOF
   cat > bin/mock <<'EOF'
 #!/bin/bash
 case ${0##*/}:$1 in
-  git:rev-parse) echo base ;;
-  git:reset) echo reset >> trace; [[ $FAULT != reset ]] || exit 5 ;;
-  git:diff) [[ $FAULT != local ]] || exit 1 ;;
-  git:stash) case $2 in list) echo saved ;; pop) echo pop >> trace ;; push) echo push >> trace ;; esac ;;
+  git:rev-parse) if [[ ( $FAULT == pull || $FAULT == selfupdate ) && ! -f merged ]]; then echo old; else echo base; fi ;;
+  git:merge) echo merge >> trace; touch merged ;;
+  git:reset) [[ $2 == --hard && $3 == old ]] || exit 5; echo reset >> trace; [[ $FAULT != reset ]] || exit 5; rm -f merged ;;
+  git:diff)
+    [[ $FAULT != local ]] || exit 1
+    if [[ $FAULT == selfupdate ]]; then
+      [[ -f stash ]] || exit 1
+      [[ $* != 'diff --quiet old HEAD -- upgrade.sh' ]] || exit 1
+    fi ;;
+  git:stash)
+    case $2 in
+      list) if [[ $FAULT == selfupdate ]]; then echo "$(<stash)"; else echo saved; fi ;;
+      pop) echo pop >> trace; rm -f stash ;;
+      push) echo push >> trace; echo "$4" > stash ;;
+    esac ;;
   docker:inspect)
     echo inspect >> trace
-    [[ $3 == '{{.State.Running}}' && $4 == nextpanel ]] || exit 1
-    case $FAULT in running) echo true ;; stopped) echo false ;; missing) exit 1 ;; esac ;;
+    [[ $4 == nextpanel && $FAULT != missing ]] || exit 1
+    case $3 in
+      '{{.State.Running}}') if [[ $FAULT == stopped ]]; then echo false; else echo true; fi ;;
+      '{{.State.Status}}') if [[ $FAULT == stopped ]]; then echo exited; else echo "$FAULT"; fi ;;
+      *) exit 1 ;;
+    esac ;;
   mkdir:*) [[ $FAULT != mkdir ]] || exit 31; exec /bin/mkdir "$@" ;;
-  mktemp:*) echo probe >> trace; [[ $FAULT != probe ]] || exit 32; exec /usr/bin/mktemp "$@" ;;
+  mktemp:*) echo probe >> trace; case $FAULT in probe|pull|unchanged|selfupdate) exit 32 ;; esac; exec /usr/bin/mktemp "$@" ;;
   docker:compose)
     echo "$2" >> trace
     case $2:$FAULT in
-      down:down|down:local|down:unhealthy|down:running|down:stopped|down:missing) exit 33 ;;
+      down:down|down:local|down:unhealthy|down:running|down:stopped|down:missing|down:paused|down:restarting) exit 33 ;;
       down:INT) kill -INT "$PPID" ;;
       up:rebuild) exit 34 ;;
       up:TERM) if ! grep -q reset trace; then kill -TERM "$PPID"; fi ;;
@@ -177,12 +202,14 @@ exit 0
 EOF
   chmod +x bin/mock || exit 1
   for cmd in git docker mkdir mktemp tar sha256sum; do ln -s mock "bin/$cmd" || exit 1; done
-  local base=old stash=saved
+  local base=old stash=saved inner=1
   if [[ $1 == local ]]; then base=base; stash=''; fi
-  env -i PATH="$work/bin" UPGRADE_INNER=1 UPGRADE_BASE_HEAD="$base" UPGRADE_STASH_NAME="$stash" FAULT="$1" \
+  if [[ $1 == unchanged ]]; then base=base; fi
+  if [[ $1 == pull || $1 == selfupdate ]]; then inner=0; base=''; stash=''; fi
+  env -i PATH="$work/bin" UPGRADE_INNER="$inner" UPGRADE_BASE_HEAD="$base" UPGRADE_STASH_NAME="$stash" FAULT="$1" \
     bash upgrade.sh ${4:-} >log 2>&1 || rc=$?
-  [[ $rc == "$2" && $(paste -sd, trace) == "$3" ]] || exit 1
-  if [[ $1 == unhealthy || $1 == stopped || $1 == missing ]]; then
+  [[ $rc == "$2" && $(paste -sd, trace) == "$3" && ! -f merged && ! -f stash ]] || exit 1
+  if [[ $1 == unhealthy || $1 == stopped || $1 == missing || $1 == paused || $1 == restarting ]]; then
     grep -q 'nextpanel.*服务可能未恢复' log && ! grep -Eq '已回滚到|已恢复到|升级完成' log
   elif [[ $1 == running || $1 == health ]]; then
     grep -q '已恢复到' log
@@ -193,8 +220,13 @@ EOF
 while read -r fault code calls opt; do
   upgrade_case "$fault" "$code" "$calls" "$opt" && ok "升级恢复: $fault" || bad "升级恢复: $fault"
 done <<'EOF'
-mkdir 31 pop
-probe 32 probe,pop
+mkdir 31 reset,pop
+probe 32 probe,reset,pop
+paused 33 probe,down,reset,up,check,inspect,pop
+restarting 33 probe,down,reset,up,check,inspect,pop
+pull 32 merge,probe,reset
+selfupdate 32 outer,push,merge,inner,probe,reset,pop --yes
+unchanged 32 probe,pop --no-pull
 down 33 probe,down,reset,up,pop
 local 33 probe,down,up --no-pull
 unhealthy 33 probe,down,reset,up,check,pop

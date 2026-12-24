@@ -89,6 +89,80 @@ def layout(page, width):
     print(width, 'alert lines:', lines, 'height:', alert.bounding_box()['height'])
 
 
+def domain_pages(page, db, width):
+    url = '?c=domain&a=show'
+    nav = page.locator('nav[aria-label="域名分页"]')
+    expect(nav).to_have_count(0)
+    names = [f'p{i}.example.com' for i in range(101)]
+    with db:
+        db.executemany('INSERT INTO vhost_info(vhost,type,name,value) VALUES(?,?,?,?)',
+                       [('other', 0, 'other.invalid', ''), ('qaweb', 1, 'alias.invalid', '')] +
+                       [('qaweb', 0, name, f'dir{i}') for i, name in enumerate(names)])
+
+    def verify(number):
+        total = (len(names) + 49) // 50
+        expect(nav.locator('span').first).to_have_text(f'共 {len(names)} 个域名')
+        expect(nav.locator('[aria-current=page]')).to_have_text(f'{number}/{total}')
+        links = ['首页', '上一页'] if number > 1 else []
+        if number < total:
+            links += ['下一页', '尾页']
+        assert nav.locator('a').all_text_contents() == links
+        expect(page.locator('tbody td:nth-child(2) a')).to_have_text(names[(number-1)*50:number*50])
+        assert page.evaluate('document.documentElement.scrollWidth') <= width
+        assert nav.evaluate('n => n.scrollWidth <= n.clientWidth')
+        expect(page.locator('tbody tr').first).to_be_in_viewport()
+
+    for query, number in [('page=0', 1), ('page=-2', 1), ('page=2x', 1), ('page[]=2', 1), ('page=999', 3)]:
+        page.goto(url + '&' + query)
+        verify(number)
+    for label, number in [('首页', 1), ('尾页', 3), ('上一页', 2), ('上一页', 1), ('下一页', 2)]:
+        nav.get_by_text(label, exact=True).click()
+        verify(number)
+    page.locator('[data-ep-call=domain_edit]').first.click()
+    domain = page.locator('#domain')
+    directory = page.locator('#subdir')
+    expect(domain).to_have_value(names[50])
+    expect(domain).to_be_disabled()
+    expect(directory).to_have_value('dir50')
+    expect(page.locator('#button_import')).to_be_hidden()
+    expect(page.locator('#button_cancel')).to_be_in_viewport()
+    page.click('#button_cancel')
+    expect(domain).to_be_enabled()
+    expect(domain).to_have_value('')
+    expect(directory).to_have_value('www')
+    expect(page.locator('#button_import')).to_be_visible()
+    expect(page.locator('#button_cancel')).to_be_hidden()
+    page.locator('[data-ep-call=domain_edit]').first.click()
+    expect(directory).to_have_value('dir50')
+    directory.fill('updated')
+    page.click('#button')
+    expect(page.locator('tbody tr').first).to_contain_text('updated')
+    expect(domain).to_be_enabled()
+    assert db.execute("SELECT name FROM vhost_info WHERE value='updated'").fetchall() == [(names[50],)]
+    nav.get_by_text('下一页').click()
+    verify(3)
+    delete = page.locator('[data-ep-call=domain_del]')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    delete.click()
+    page.reload()
+    verify(3)
+    page.once('dialog', lambda dialog: dialog.accept())
+    with page.expect_response('**/*?c=domain&a=del') as removed:
+        delete.click()
+    assert removed.value.ok and removed.value.request.method == 'POST'
+    names.pop()
+    verify(2)
+    assert db.execute("SELECT name FROM vhost_info WHERE vhost='qaweb' AND type=0 ORDER BY rowid").fetchall() == [(n,) for n in names]
+    with db:
+        db.execute("DELETE FROM vhost_info WHERE vhost='qaweb' AND type=0")
+    page.reload()
+    expect(nav).to_have_count(0)
+    expect(page.get_by_text('还没有绑定域名')).to_be_visible()
+    with db:
+        db.execute("DELETE FROM vhost_info WHERE name IN ('alias.invalid','other.invalid')")
+    print(width, 'domain pagination, edit cancel, delete 101 -> 100 OK')
+
+
 def check(page, db, width, password, pem, site):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
@@ -147,6 +221,7 @@ def check(page, db, width, password, pem, site):
     page.goto('?c=domain&a=show')
     expect(page.get_by_text('还没有绑定域名')).to_be_visible()
 
+    domain_pages(page, db, width)
     page.goto('?c=webftp&a=index')
     sample = page.locator('tr').filter(has_text='sample.txt').locator('input[type=checkbox]')
     expect(sample).not_to_be_checked()
@@ -209,6 +284,7 @@ def main():
             os.chown(site, uid, gid)
         db.execute('INSERT INTO vhost(name,passwd,uid,gid,status,doc_root) VALUES(?,?,?,?,0,?)',
                    ('qaweb', hashlib.md5(password.encode()).hexdigest(), uid, gid, str(site)))
+        db.execute("UPDATE vhost SET domain=150, max_subdir=150, subdir_flag=1, subdir='www' WHERE name='qaweb'")
         db.commit()
         browser = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'), args=[
             '--disable-gpu', '--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1'])

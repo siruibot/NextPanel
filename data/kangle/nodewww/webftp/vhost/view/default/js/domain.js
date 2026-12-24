@@ -151,6 +151,7 @@ function domain_edit(val)
 				$("#button_import").hide();
 				$("#button_cancel").show();
 				replace = 1;
+				document.nodeform.scrollIntoView({block: 'center'});
 			}else{
 				ep_domain_alert(data.msg ? data.msg : '读取域名信息失败');
 			}
@@ -164,10 +165,8 @@ function cancel_edit(val)
 {
 	$("#domain").val("");
 	$("#domain").prop("disabled", false);
-	if($("#proto").length>0){
-		$("#subdir").val("");
-		$("#proto").val('http');
-	}
+	$("#subdir").val(function(){ return this.defaultValue; });
+	$("#proto").val('http');
 	$("#button_import").show();
 	$("#button_cancel").hide();
 	replace = 0;
