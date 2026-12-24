@@ -182,8 +182,8 @@ ui-test: ## UI 主题/静态资源/轻量图表回归（离线）
 security-test: ## 安全基线 / BBR 自适应夹具测试（离线）
 	@tests/security-test.sh
 
-php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零依赖库，失败退出非 0）
-	@if command -v php >/dev/null 2>&1; then \
+# 显式命令链同时用于执行和核对测试注册，保留原顺序。
+PHP_TEST_CHAIN = \
 		php tests/php/path_test.php && php tests/php/url_test.php && \
 		php tests/php/mysqlcnf_test.php && php tests/php/safe_cron_test.php && \
 		php tests/php/safe_webapp_test.php && php tests/php/da_api_test.php && php tests/php/session_logout_test.php && php tests/php/sso_session_test.php && php tests/php/acme_output_test.php && \
@@ -292,8 +292,16 @@ php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零�
 		php tests/php/round150_audit_hardening_test.php && \
 		php tests/php/round152_quota_test.php && \
 		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
-		else php tests/php/process_test.php; fi; \
-	else echo "php 未安装，已跳过 php-test"; fi
+		else php tests/php/process_test.php; fi
+
+php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零依赖库，失败退出非 0）
+	@command -v php >/dev/null 2>&1 || { echo '缺少 php，无法运行 php-test' >&2; exit 1; }
+	@for f in tests/php/*_test.php; do \
+		[[ $$f == tests/php/web_backup_roundtrip_test.php ]] && continue; \
+		[[ ' $(subst ;, ,$(PHP_TEST_CHAIN)) ' == *" php $$f "* ]] || \
+			{ echo "php-test 未注册：$$f" >&2; exit 1; }; \
+	done
+	@$(PHP_TEST_CHAIN)
 
 security: ## 服务器安全体检（只读：安全基线 / BBR / fail2ban / SSH）
 	@./security.sh
