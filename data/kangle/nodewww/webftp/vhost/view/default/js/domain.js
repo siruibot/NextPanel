@@ -3,6 +3,8 @@ var domain_import_dlg = null;
 var domain_import_first_err = null;
 var domain_import_pending = false;
 var domain_edit_revision = 0;
+var domain_edit_target = null;
+var domain_deleting = Object.create(null);
 function ep_domain_alert(msg) {
 	if (typeof show_sync == 'function') {
 		/* 部分页面定义 show_sync 打开同步进度层，提示类错误统一走 toast */
@@ -147,21 +149,31 @@ function domain_import()
 }
 function domain_del(val, id)
 {
-	if (confirm("确定要删除?") != true) {
+	var key = String(val).toLowerCase();
+	if (domain_deleting[key] || !confirm("确定要删除?")) {
 		return;
+	}
+	domain_deleting[key] = true;
+	// Only invalidate a pending read for this domain, not another row's edit.
+	if (domain_edit_target === key) {
+		++domain_edit_revision;
+		domain_edit_target = null;
 	}
 	$.ajax({
 		type:'POST',
 		url: '?c=domain&a=del',
+		timeout: 120000,
 		data: {domain: val},
 		success:function(msg){
 			if(msg != "成功"){
+				delete domain_deleting[key];
 				return ep_domain_alert(msg);
 			}
 			show_sync();
 			window.location.reload();
 		},
 		error:function() {
+			delete domain_deleting[key];
 			ep_domain_alert('删除失败：网络或服务器错误');
 		}
 	});
@@ -169,6 +181,9 @@ function domain_del(val, id)
 function domain_edit(val)
 {
 	// 仅最后一次编辑操作可以回填表单。取消编辑也会让未返回的读取失效。
+	var key = String(val).toLowerCase();
+	if (domain_deleting[key]) return;
+	domain_edit_target = key;
 	var revision = ++domain_edit_revision;
 	$.ajax({
 		type:'GET',
@@ -196,6 +211,7 @@ function domain_edit(val)
 }
 function cancel_edit(val)
 {
+	domain_edit_target = null;
 	++domain_edit_revision;
 	$("#domain").val("");
 	$("#domain").prop("disabled", false);

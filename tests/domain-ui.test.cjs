@@ -135,3 +135,46 @@ test('a malformed edit response preserves the previous selection', () => {
     assert.equal(context.replace,0);
     assert.equal(notices.length,1);
 });
+
+
+test('delete: only one in-flight request per domain; cancellation and failure allow retry', () => {
+    const {context, requests, notices} = setup();
+    let prompts = 0;
+    context.confirm = () => ++prompts !== 1;
+    context.domain_del('a.test', 1);
+    assert.equal(requests.length, 0);
+    context.domain_del('a.test', 1);
+    context.domain_del('A.TEST', 1);
+    context.domain_del('b.test', 2);
+    assert.equal(requests.length, 2);
+    assert.equal(prompts, 3);
+    assert.equal(requests[1].options.data.domain, 'b.test');
+    requests[0].options.error();
+    context.domain_del('a.test', 1);
+    requests[2].options.success('删除失败');
+    context.domain_del('a.test', 1);
+    assert.equal(requests.length, 4);
+    assert.equal(notices.length, 2);
+});
+
+test('delete: a late edit must not repopulate a row being removed', () => {
+    const {context, $, requests} = setup();
+    context.confirm = () => true;
+    context.domain_edit('a.test');
+    context.domain_del('a.test', 1);
+    requests[0].options.success({code:0,subdir:'obsolete'});
+    assert.equal($('#domain').val(), '');
+    assert.equal(context.replace, 0);
+});
+
+test('delete: cancelling or removing another domain preserves a current edit request', () => {
+    const {context, $, requests} = setup();
+    context.confirm = () => false;
+    context.domain_edit('a.test');
+    context.domain_del('a.test', 1);
+    context.confirm = () => true;
+    context.domain_del('b.test', 2);
+    requests[0].options.success({code:0,subdir:'current'});
+    assert.equal($('#domain').val(), 'a.test');
+    assert.equal($('#subdir').val(), 'current');
+});

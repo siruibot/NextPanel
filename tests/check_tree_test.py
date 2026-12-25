@@ -2,6 +2,10 @@
 from pathlib import Path
 import json
 import runpy
+import io
+from contextlib import redirect_stdout
+import shutil
+from unittest.mock import patch
 import subprocess
 import sys
 import tempfile
@@ -9,6 +13,111 @@ import unittest
 
 GATE = Path(__file__).resolve().parents[1] / 'tools' / 'check-tree.py'
 CLASSIFY = runpy.run_path(str(GATE))['classify']
+
+
+class PhpLintTests(unittest.TestCase):
+    def setUp(self):
+        self.gate = runpy.run_path(str(GATE))
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.names = ['one file.php', '-option.php', 'third.php']
+        for name in self.names:
+            (self.root / name).write_text('<?php echo 1;', encoding='utf8')
+        self.acks = [f'No syntax errors detected in ./{name}' for name in self.names]
+
+    def test_version_guard(self):
+        supports = self.gate['supports_multi_lint']
+        for version in ('PHP 7.4.33', 'PHP 8.2.18 (cli)', 'other', 'PHP 8.x'):
+            self.assertFalse(supports(version))
+        for version in ('PHP 8.3.0 (cli)', 'PHP 8.4.1', 'PHP 9.0.0'):
+            self.assertTrue(supports(version))
+
+    def lint(self, lines, code=0, error=None):
+        result = subprocess.CompletedProcess([], code, ('\r\n'.join(lines) + '\r\n').encode())
+        with patch.object(subprocess, 'run', return_value=result, side_effect=error) as launch:
+            rows = self.gate['lint_php_group'](self.names, self.root, 'php', {})
+        return rows, launch
+
+    def test_acknowledge_each_file_in_order(self):
+        rows, launch = self.lint(self.acks)
+        self.assertEqual([r['file'] for r in rows], self.names)
+        self.assertTrue(all(r['status'] == 'pass' and r['batchSize'] == 3 for r in rows))
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.args[0][-3:], ['./' + n for n in self.names])
+
+    def test_ambiguous_or_failed_batch_requires_single_file_retry(self):
+        for lines in (self.acks[:-1], self.acks[::-1], self.acks + ['extra'],
+                      self.acks + [self.acks[0]], ['Warning: unexpected'] + self.acks):
+            self.assertIsNone(self.lint(lines)[0])
+        self.assertIsNone(self.lint(self.acks, code=255)[0])
+        self.assertIsNone(self.lint([], error=OSError('too long'))[0])
+        self.assertIsNone(self.lint([], error=subprocess.TimeoutExpired('php', 25))[0])
+
+    def test_silent_success_falls_back_and_fails_without_a_receipt(self):
+        # A CLI wrapper can discard stdout and still exit 0. No file is verified then.
+        (self.root / 'Makefile').touch()
+        (self.root / 'tests/php').mkdir(parents=True)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'report.json'
+            argv = [str(GATE), '--root', str(self.root), '--out', str(out), '--jobs', '1']
+            with patch.object(sys, 'argv', argv), patch.object(shutil, 'which', return_value='php'), \
+                    patch.object(subprocess, 'check_output', return_value=b'PHP 8.3.0 (cli)\n'), \
+                    patch.object(subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, b'')) as launch, \
+                    redirect_stdout(io.StringIO()):
+                code = self.gate['main']()
+            self.assertEqual(launch.call_count, 1 + len(self.names))
+            self.assertEqual(code, 1)
+            rows = json.loads(out.read_bytes())['checks']
+            self.assertEqual([r['file'] for r in rows], sorted(self.names))
+            self.assertTrue(all(r['status'] == 'diagnostic' and r['output'] for r in rows))
+
+    def test_single_retry_rejects_a_receipt_for_a_different_path(self):
+        (self.root / 'Makefile').touch()
+        (self.root / 'tests/php').mkdir(parents=True)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'report.json'
+            argv = [str(GATE), '--root', str(self.root), '--out', str(out), '--jobs', '1']
+            response = subprocess.CompletedProcess([], 0, b'No syntax errors detected in ./third.php\n')
+            with patch.object(sys, 'argv', argv), patch.object(shutil, 'which', return_value='php'), \
+                    patch.object(subprocess, 'check_output', return_value=b'PHP 8.2.0 (cli)\n'), \
+                    patch.object(subprocess, 'run', return_value=response) as launch, \
+                    redirect_stdout(io.StringIO()):
+                code = self.gate['main']()
+            self.assertEqual(launch.call_count, len(self.names))
+            self.assertEqual(code, 1)
+            report = json.loads(out.read_bytes())
+            self.assertEqual(report['totals'], {'php:pass': 1, 'php:diagnostic': 2})
+            self.assertEqual([r['file'] for r in report['checks'] if r['status'] == 'pass'],
+                             ['third.php'])
+
+    def test_invalid_path_prevents_batch_execution(self):
+        self.names.append('missing.php')
+        rows, launch = self.lint(self.acks)
+        self.assertIsNone(rows)
+        launch.assert_not_called()
+
+    @unittest.skipUnless(shutil.which('php'), 'PHP CLI not installed')
+    def test_bad_files_and_diagnostics_match_single_mode(self):
+        (self.root / 'tests/php').mkdir(parents=True)
+        (self.root / 'Makefile').touch()
+        (self.root / 'bad.php').write_text('<?php function (', encoding='utf8')
+        (self.root / 'bad2.php').write_text('<?php if (', encoding='utf8')
+        (self.root / 'mixed.json').write_text('{}', encoding='utf8')
+        reports = []
+        for size in ('1', '3', '64'):
+            dest = self.root.parent / (self.root.name + '-' + size + '.json')
+            self.addCleanup(dest.unlink, missing_ok=True)
+            proc = subprocess.run([sys.executable, '-B', str(GATE), '--root', str(self.root),
+                                   '--out', str(dest), '--php-batch-size', size],
+                                  capture_output=True, timeout=45)
+            self.assertEqual(proc.returncode, 1, proc.stderr)
+            report = json.loads(dest.read_bytes())
+            self.assertEqual(report['totals'], {'php:pass': 3, 'php:fail': 2, 'json:pass': 1})
+            reports.append([(r['file'], r['status'], r['exit'], r.get('output'))
+                            for r in report['checks']])
+        self.assertEqual(reports[0], reports[1])
+        self.assertEqual(reports[0], reports[2])
 
 
 class CheckTreeTest(unittest.TestCase):

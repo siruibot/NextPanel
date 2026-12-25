@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Check NextPanel source syntax and explicitly selected offline PHP tests.
 
-Python >=3.10. Syntax checks never execute application source. Invoke on a clean
+Python >=3.10. PHP 8.3+ checks up to 48 files per invocation by default.
+Use --php-batch-size 1 for individual checks. Failed or incomplete groups are
+retried individually; batchSize marks rows with amortized elapsed time.
+Syntax checks never execute application source. Invoke on a clean
 checkout. Test mode runs project code, so only select trusted offline fixtures.
 Exit: 0 all selected checks passed; 1 failures/diagnostics/skips; 2 setup error.
 """
@@ -86,11 +89,55 @@ def classify(code: int, output: str, test: bool) -> str:
     return 'pass'
 
 
+PHP_LINT_FLAGS = ('-n', '-d', 'short_open_tag=1', '-l')
+
+
+def supports_multi_lint(version: str) -> bool:
+    # Older PHP silently ignores all but the first filename.
+    match = re.match(r'^PHP (\d+)\.(\d+)\.', version)
+    return bool(match and (int(match[1]), int(match[2])) >= (8, 3))
+
+
+def require_file(root: Path, name: str) -> Path:
+    path = root / name
+    if path.is_symlink() or not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
+        raise ValueError('invalid path')
+    return path
+
+
+def lint_php_group(names: list[str], root: Path, php: str,
+                   env: dict[str, str]) -> list[dict[str, Any]] | None:
+    """Accept only a complete positive receipt. None requests per-file diagnostics."""
+    started = time.monotonic()
+    if len(names) < 2:
+        return None
+    try:
+        for name in names:
+            require_file(root, name)
+        args = ['./' + name for name in names]
+        proc = subprocess.run([php, *PHP_LINT_FLAGS, *args], cwd=root, env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, timeout=25)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        return None
+    expected = [b'No syntax errors detected in ' + os.fsencode(arg) for arg in args]
+    if proc.returncode or proc.stdout.splitlines() != expected:
+        return None
+    # Preserve the per-file schema. ms is an amortized share, not a standalone timing.
+    elapsed = round(1000 * (time.monotonic() - started))
+    share, remainder = divmod(elapsed, len(names))
+    return [{'kind': 'php', 'file': name, 'status': 'pass', 'exit': 0,
+             'ms': share + int(i < remainder), 'batchSize': len(names)}
+            for i, name in enumerate(names)]
+
+
 def main() -> int:
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--root',type=Path,default=Path(__file__).resolve().parents[1])
     cli.add_argument('--out',type=Path,required=True,help='new JSON file outside checkout')
     cli.add_argument('--jobs',type=int,choices=range(1,9),default=4)
+    cli.add_argument('--php-batch-size', type=int, default=48, choices=range(1, 65),
+                     metavar='N', help='PHP 8.3+ lint group size (1-64; 1 disables batching)')
     cli.add_argument('--tests-only',action='store_true')
     cli.add_argument('--tests',nargs='+',default=[],metavar='NAME',help='PHP test stems, e.g. dao_update_test')
     a = cli.parse_args()
@@ -134,18 +181,16 @@ def main() -> int:
     def check(task: tuple[str,str]) -> dict[str, Any]:
         kind, name = task
         start = time.monotonic()
-        path = root/name
         code, output, status = 0, '', 'pass'
         try:
-            if path.is_symlink() or not path.resolve(strict=True).is_relative_to(root) or not path.is_file():
-                raise ValueError('invalid path')
+            path = require_file(root, name)
             if kind == 'python':
                 compile(path.read_bytes(),name,'exec',dont_inherit=True)
             elif kind == 'json':
                 json.loads(path.read_text(encoding='utf-8-sig'), parse_constant=reject_constant,
                            object_pairs_hook=unique_object)
             else:
-                args = {'php':['-n','-d','short_open_tag=1','-l'], 'shell':['-n','--'], 'js':['--check'],
+                args = {'php':PHP_LINT_FLAGS, 'shell':['-n','--'], 'js':['--check'],
                         'test':['-d','display_errors=1','-d','log_errors=0']}[kind]
                 def invoke(child: dict[str,str]) -> subprocess.CompletedProcess[bytes]:
                     return subprocess.run([tools[kind],*args,'./'+name],cwd=root,env=child,stdin=subprocess.DEVNULL,
@@ -159,6 +204,14 @@ def main() -> int:
                     output = proc.stdout.decode('utf-8','replace')
                 code = proc.returncode
                 status = classify(code,output,kind=='test')
+                if kind == 'php' and status == 'pass':
+                    # A zero exit or an acknowledgement for another file proves nothing.
+                    accepted = {f'No syntax errors detected in {p}'
+                                for p in (name, './' + name, str(path), path.as_posix(),
+                                          '.' + os.sep + str(Path(name)))}
+                    if output.rstrip('\r\n') not in accepted:
+                        status = 'diagnostic'
+                        output = f'Unconfirmed PHP lint result for {name}: {output[:800]}'
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, SyntaxError) as exc:
             code, output, status = -1,str(exc),'fail'
         row = {'kind':kind,'file':name,'status':status,'exit':code,'ms':round(1000*(time.monotonic()-start))}
@@ -169,8 +222,25 @@ def main() -> int:
             row['output'] = ('\n'.join(details) or output)[-1600:]
         return row
 
+    size = a.php_batch_size if supports_multi_lint(versions.get('php', '')) else 1
+
+    def check_group(group: list[tuple[str, str]]) -> list[dict[str, Any]]:
+        if len(group) > 1:
+            result = lint_php_group([name for _, name in group], root, tools['php'], env)
+            if result is not None:
+                return result
+        return [check(task) for task in group]
+
+    # Keep jobs bounded and preserve inventory order even when a group is retried.
+    groups: list[list[tuple[str, str]]] = []
+    for task in syntax:
+        if (task[0] == 'php' and groups and groups[-1][0][0] == 'php'
+                and len(groups[-1]) < size):
+            groups[-1].append(task)
+        else:
+            groups.append([task])
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
-        rows = list(pool.map(check,syntax))
+        rows = [row for group in pool.map(check_group, groups) for row in group]
     # PHP fixtures can share static caches; never parallelize them.
     rows.extend(check(t) for t in tasks[len(syntax):])
     counters = Counter(f"{r['kind']}:{r['status']}" for r in rows)
