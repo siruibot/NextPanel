@@ -554,6 +554,15 @@ class VhostAPI extends API
 		return daocall('vhost', 'updatePassword', array($name, $passwd));
 	}
 
+	/** 域名事务提交后再重载；批量导入只需一次，迁移时先释放原站点配置。 */
+	public function reloadDomainBindings($user, $previous = null)
+	{
+		if ($previous !== null && $previous !== $user) {
+			$this->noticeChange($this->getNode($previous), $previous);
+		}
+		$this->noticeChange($this->getNode($user), $user);
+	}
+
 	public function delInfo($user, $name, $type, $value = null)
 	{
 		$node = $this->getNode($user);

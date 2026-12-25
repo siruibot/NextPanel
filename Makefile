@@ -209,7 +209,8 @@ PHP_TEST_CHAIN = \
 		php tests/php/setting_add_many_test.php && php tests/php/dns_dao_query_test.php && \
 		php tests/php/geo_cache_test.php && php tests/php/migrate_php_guard_test.php && php tests/php/webftp_upload_atomic_test.php && \
 		php tests/php/dns_views_atomic_test.php && php tests/php/cert_pair_atomic_test.php && \
-		php tests/php/backup_ftp_guard_test.php && php tests/php/vhostinfo_addbind_test.php && \
+		php tests/php/backup_ftp_guard_test.php && php tests/php/backup_controller_test.php && php tests/php/vhostinfo_addbind_test.php && \
+		php tests/php/domain_binding_integration_test.php && \
 		php tests/php/certtask_sqlite_test.php && \
 		php tests/php/node_config_guard_test.php && php tests/php/certtask_deltask_test.php && \
 		php tests/php/dns_credential_tx_test.php && php tests/php/filemanager_owner_test.php && php tests/php/template_cache_guard_test.php && \
@@ -292,17 +293,37 @@ PHP_TEST_CHAIN = \
 		php tests/php/round149_audit_hardening_test.php && \
 		php tests/php/round150_audit_hardening_test.php && \
 		php tests/php/round152_quota_test.php && \
-		if command -v timeout >/dev/null 2>&1; then timeout 60 php tests/php/process_test.php; \
-		else php tests/php/process_test.php; fi
+		php tests/php/process_test.php
 
-php-test: ## PHP 纯函数单元测试（pathguard / urlguard / process 等零依赖库，失败退出非 0）
-	@command -v php >/dev/null 2>&1 || { echo '缺少 php，无法运行 php-test' >&2; exit 1; }
-	@for f in tests/php/*_test.php; do \
+# 只接受「php 文件 && php 文件」；先双向核对，再按同一份清单执行。
+# 仅用 Bash 内建命令，保证隔离夹具中 PATH 只有替身 php 时也能检查。
+.PHONY: php-test-list
+php-test-list: ## 校验并按执行顺序列出默认 PHP 回归（不执行）
+php-test: ## PHP 离线回归（首个失败即退出，非 0）
+php-test php-test-list:
+	@if [[ '$@' == php-test ]] && ! command -v php >/dev/null 2>&1; then \
+		echo '缺少 php，无法运行 php-test' >&2; exit 1; \
+	fi; \
+	read -r -a files <<< '$(filter tests/php/%,$(PHP_TEST_CHAIN))'; \
+	chain=''; \
+	for f in "$${files[@]}"; do \
+		[[ $$f =~ ^tests/php/[a-zA-Z0-9_-]+_test\.php$$ && -f $$f && $$f != tests/php/web_backup_roundtrip_test.php ]] || \
+			{ echo "php-test 注册无效：$$f" >&2; exit 1; }; \
+		[[ " $$chain " != *" php $$f "* ]] || { echo "php-test 重复注册：$$f" >&2; exit 1; }; \
+		chain+="$${chain:+ && }php $$f"; \
+	done; \
+	[[ -n $$chain && $$chain == '$(strip $(PHP_TEST_CHAIN))' ]] || \
+		{ echo 'PHP_TEST_CHAIN 命令格式错误（仅允许 php 文件，以 && 连接）' >&2; exit 1; }; \
+	for f in tests/php/*_test.php; do \
 		[[ $$f == tests/php/web_backup_roundtrip_test.php ]] && continue; \
-		[[ ' $(subst ;, ,$(PHP_TEST_CHAIN)) ' == *" php $$f "* ]] || \
-			{ echo "php-test 未注册：$$f" >&2; exit 1; }; \
+		[[ " $$chain " == *" php $$f "* ]] || { echo "php-test 未注册：$$f" >&2; exit 1; }; \
+	done; \
+	if [[ '$@' == php-test-list ]]; then printf '%s\n' "$${files[@]}"; exit $$?; fi; \
+	for f in "$${files[@]}"; do \
+		if [[ $$f == tests/php/process_test.php ]] && command -v timeout >/dev/null 2>&1; then \
+			timeout 60 php "$$f" || exit $$?; \
+		else php "$$f" || exit $$?; fi; \
 	done
-	@$(PHP_TEST_CHAIN)
 
 security: ## 服务器安全体检（只读：安全基线 / BBR / fail2ban / SSH）
 	@./security.sh

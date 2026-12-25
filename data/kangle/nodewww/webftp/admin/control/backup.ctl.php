@@ -43,9 +43,7 @@ class BackupControl extends control
 			$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
 		}
 		else {
-			if (!is_dir($backup_dir)) {
-				@mkdir($backup_dir, 0755, true);
-			}
+			// 只读向导：目录由备份任务创建，不由查看页面的请求创建。
 			$listdir = apicall('restore', 'listLocalDirFile', array($backup_dir));
 		}
 
@@ -74,49 +72,31 @@ class BackupControl extends control
 		$this->_tpl->assign('cmd', '');
 
 		if (!empty($_REQUEST['dir'])) {
-			// 该值会同时写入模板的 JS 字符串与展示用的 shell 命令：
-			// 先按路径白名单收敛（拒绝 .. 与 shell 元字符），命令里再用
-			// escapeshellarg 包裹，避免反射型 XSS 或复制执行时被注入。
-			$dir = filterParam(ep_strip_html_chars(ep_request_str('dir')), 'path');
-
-			if ($dir === '') {
+			// 与 RestoreAPI::restore 的单层目录约束一致，过期选择或列举失败时不提供命令。
+			$dir = ep_request_str('dir');
+			if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/D', $dir)
+				|| strpos($dir, '..') !== false || !in_array($dir, $listdir, true)) {
 				return $this->fetch('backup/restore.html');
 			}
 
 			$vhost_arg = '';
-
-			$vhost_req = ep_request_str('vhost');
-
-			if ($vhost_req !== '' && preg_match('/^[A-Za-z0-9._-]+$/', $vhost_req)) {
-				$vhost_arg = ' ' . escapeshellarg($vhost_req);
+			if (array_key_exists('vhost', $_REQUEST)) {
+				$vhost = ep_request_str('vhost');
+				// 仅完全省略 vhost 才表示全站；无效选择不能扩大恢复范围。
+				if (!$this->validRestoreVhost($vhost)) {
+					return $this->fetch('backup/restore.html');
+				}
+				$vhost_arg = ' ' . escapeshellarg($vhost);
 			}
 
-			/* 恢复命令不再携带 HTML 标签：由模板输出按钮与提示，命令本身经 |escape 后只读展示。 */
-			$cmd = '';
-
-		if (strncasecmp(PHP_OS, 'WIN', 3) != 0) {
-			$cmd .= 'nohup ';
-		}
-		else {
-			$cmd .= '"';
-		}
-
-		$cmd .= ep_php_cli_binary();
-
-		if (strncasecmp(PHP_OS, 'WIN', 3) == 0) {
-			$cmd .= '.exe';
-			$cmd .= '"';
-		}
-
-		$php_ini = ep_php_cli_ini();
-
-		if ($php_ini !== '') {
-			$cmd .= ' -c "' . $php_ini . '" ';
-		}
-
-			$cmd .= ' -f "';
-			$cmd .= dirname(dirname(dirname(__FILE__))) . '/framework/shell.php"' . ' restore ' . escapeshellarg($dir) . $vhost_arg;
-
+			$cmd = $this->panelShell();
+			if ($cmd === false) {
+				return $this->fetch('backup/restore.html');
+			}
+			if (strncasecmp(PHP_OS, 'WIN', 3) != 0) {
+				$cmd = 'nohup ' . $cmd;
+			}
+			$cmd .= ' restore ' . escapeshellarg($dir) . $vhost_arg;
 			$this->_tpl->assign('dir', $dir);
 			$this->_tpl->assign('cmd', $cmd);
 		}
@@ -124,23 +104,31 @@ class BackupControl extends control
 		return $this->fetch('backup/restore.html');
 	}
 
+	private function validRestoreVhost($name)
+	{
+		// RestoreAPI 用 if ($vhname) 区分单站/全站，字符串 '0' 也会被当成全站。
+		return is_string($name) && $name !== '0' && preg_match('/^[A-Za-z0-9._-]+$/D', $name);
+	}
+
+	private function panelShell()
+	{
+		$cmd = apicall('process', 'get_easypanel_shell', array());
+		return is_string($cmd) && trim($cmd) !== '' && preg_match('//u', $cmd) ? $cmd : false;
+	}
+
 	public function getVhosts()
 	{
-		$vhs = apicall('vhost', 'get', array(
-	null,
-	'rows',
-	array('name')
-	));
-
-		// apicall 失败返回 false，原实现 count(false) 在 PHP 8 抛 TypeError，
-		// 恢复页站点下拉框请求直接 500。
-		if (!is_array($vhs)) {
-			$vhs = array();
+		$rows = apicall('vhost', 'get', array(null, 'rows', array('name')));
+		$vhs = array();
+		// 重新编号，确保 JSON 始终为前端可按 length 遍历的数组。
+		if (is_array($rows)) {
+			foreach ($rows as $row) {
+				if (is_array($row) && isset($row['name']) && $this->validRestoreVhost($row['name'])) {
+					$vhs[] = array('name' => $row['name']);
+				}
+			}
 		}
-
-		$json['vhs'] = $vhs;
-		$json['count'] = count($vhs);
-		exit(json_encode($json));
+		exit(json_encode(array('vhs' => $vhs, 'count' => count($vhs))));
 	}
 
 	public function addForm()
@@ -162,11 +150,12 @@ class BackupControl extends control
 			'ftp_host' => '', 'ftp_port' => '', 'ftp_user' => '', 'ftp_passwd' => '', 'ftp_dir' => ''
 		);
 
-		$ftp_dir = daocall('setting', 'get', array('ftp_dir'));
 		$dir = '/backup/';
-
 		if (strncasecmp(PHP_OS, 'WIN', 3) == 0) {
-			$dir = $GLOBALS['node_cfg']['localhost']['dev'] . '/backup/';
+			$dev = $GLOBALS['node_cfg']['localhost']['dev'] ?? '';
+			if (is_string($dev) && $dev !== '') {
+				$dir = rtrim($dev, '/\\') . '/backup/';
+			}
 		}
 
 		$volumn_size = array('200', '650', '1800');
@@ -322,19 +311,24 @@ class BackupControl extends control
 	public function backupNow()
 	{
 		$this->require_post();
-		$cmd = apicall('process', 'get_easypanel_shell');
+		$cmd = $this->panelShell();
+		if ($cmd === false) {
+			exit(json_encode(array(
+				'result' => false,
+				'code' => 'SHELL_UNAVAILABLE',
+				'msg' => '生成备份命令失败，请检查面板 CLI 配置。',
+			)));
+		}
 		$cmd .= ' backup all';
-
 		if (strncasecmp(PHP_OS, 'WIN', 3) != 0) {
 			$cmd .= ' &';
 		}
 
-		/* 旧实现把命令与 <script> 一起 echo 回前端，靠 jQuery .html() 执行脚本
-		   去显示隐藏块；现在统一返回 JSON，由弹层负责渲染。 */
+		// 模板用 .text() 显示结果，HTML 标签和实体会原样进入用户复制的命令。
 		exit(json_encode(array(
 			'result' => true,
 			'code' => 'OK',
-			'msg' => '请在容器内命令行执行以下命令开始一次全量备份：<pre>' . htmlspecialchars($cmd) . '</pre>',
+			'msg' => "请在容器内命令行执行以下命令开始一次全量备份：\n" . $cmd,
 		)));
 	}
 

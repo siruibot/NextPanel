@@ -201,6 +201,23 @@ cts_check('首见持证站点时为缺失节点建任务（返回 1）', $touche
 cts_check('缺失节点走 insertTask 且仅 1 次', $GLOBALS['cts_insert_calls'] === 1);
 cts_check('缺失节点场景 findByVhostNode 仅 upsert 内 1 次', $GLOBALS['cts_find_calls'] === 1);
 
+// 同一个逻辑节点即使重复出现也只能调度一次。
+$GLOBALS['cts_nodes'][] = array('name' => 'n2');
+$GLOBALS['cts_nodes'][] = array('name' => '');
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('未建任务的重复节点仅调度一次', $touched === 1 && $GLOBALS['cts_insert_calls'] === 1 && $GLOBALS['cts_find_calls'] === 1);
+
+$GLOBALS['cts_index'] = array(
+	"vh1\x1fn1" => array('id' => 11, 'vhost' => 'vh1', 'node' => 'n1', 'status' => 'pending', 'mtime' => 1000),
+	"vh1\x1fn2" => array('id' => 12, 'vhost' => 'vh1', 'node' => 'n2', 'status' => 'success', 'mtime' => 9000),
+);
+cts_check('能单独更改测试文件的修改时间', touch($tmp . '/ssl.key', 12000));
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('仅密钥更新：不重开 pending，且 success 只更新一次', $touched === 1 && $GLOBALS['cts_update_calls'] === 1 && $GLOBALS['cts_find_calls'] === 1);
+$GLOBALS['cts_nodes'] = array(array('name' => 'n1'), array('name' => 'n2'));
+
 // 场景 4：索引接口返回非数组时安全降级（不抛错）
 $GLOBALS['cts_index'] = false;
 cts_reset_counters();

@@ -565,75 +565,49 @@ else {
 	t117_check('domain show 方法提取', false);
 }
 
-/* 6.2 add()：findDomain 缺 vhost 键/数组 vhost 时 fail-closed */
-$m_add = t117_extract_method($dom_src, 'public function add()');
-
-if ($m_add !== '') {
-	$m_add_x = str_replace('exit(', 'throw new T117Exit(', $m_add);
-	eval('class T117DomainAddProbe {
-		public $_tpl;
-		public function __construct() { $this->_tpl = new T117Tpl(); }
-		public function require_post() {}
-		public function releaseForeignDomain($owner, $domain, $current) {
-			$GLOBALS[\'t117_release\'][] = array($owner, $domain, $current);
-			return false;
-		}
-		' . $m_add_x . '
-	}');
-
-	foreach (array(
-		'missing_vhost' => array('other' => 'x'),
-		'array_vhost' => array('vhost' => array('bad')),
-	) as $label => $row) {
-		$probe = new T117DomainAddProbe();
-		$GLOBALS['t117_release'] = array();
-		$GLOBALS['t117_find_map'] = array('x.example.com' => $row);
-		$GLOBALS['t117_setting'] = array();
-		$GLOBALS['t117_roles'] = array('vhost' => 'attacker', 'admin' => false);
-		$GLOBALS['t117_lock'] = 0;
-		$_SESSION = array();
-		$_REQUEST = array('domain' => 'x.example.com');
-		t117_reset_warnings();
-		$msg = null;
-
-		try {
-			$probe->add();
-		}
-		catch (T117Exit $e) {
-			$msg = $e->getMessage();
-		}
-
-		t117_check('domain add 对 ' . $label . ' 脏归属 fail-closed 且释放锁',
-			$msg === '该域名已被他人绑定，请联系管理员'
-			&& $GLOBALS['t117_lock'] === 1
-			&& count($GLOBALS['t117_release']) === 1
-			&& $GLOBALS['t117_release'][0][0] === ''
-			&& t117_no_warnings());
-	}
+/* 6.2 add()：脏归属在事务内被拒绝，且不执行重载、同步等副作用。 */
+$probe_src = str_replace(array('class DomainControl extends Control', 'exit('),
+	array('class T117DomainProbe extends T117DomainBase', 'throw new T117Exit('), $dom_src);
+class T117DomainBase {
+	public function __construct() {}
+	public function __destruct() {}
+	public function require_post() {}
 }
-else {
-	t117_check('domain add 方法提取', false);
+eval('?>' . $probe_src);
+foreach (array(
+	'missing_vhost' => array('name' => 'x.example.com'),
+	'array_vhost' => array('name' => 'x.example.com', 'vhost' => array('bad')),
+	'dirty_parent' => array('name' => '*.example.com', 'vhost' => array('bad')),
+	'foreign_parent' => array('name' => '*.example.com', 'vhost' => 'another'),
+) as $label => $row) {
+	$GLOBALS['t117_setting'] = array();
+	$GLOBALS['t117_roles'] = array('vhost' => 'vh1', 'admin' => false);
+	$GLOBALS['t117_vhost_user'] = array('domain' => 2, 'cdn' => 0);
+	$GLOBALS['t117_dao'] = array('vhostinfo::begin' => true, 'vhostinfo::getDomainBindings' => array($row), 'vhostinfo::rollback' => true);
+	$GLOBALS['t117_api_log'] = array();
+	$GLOBALS['t117_lock'] = 0;
+	$_REQUEST = array('domain' => 'x.example.com', 'replace' => '1');
+	t117_reset_warnings();
+	$msg = null;
+	try {
+		(new T117DomainProbe())->add();
+	} catch (T117Exit $e) {
+		$msg = $e->getMessage();
+	}
+	t117_check('domain add 对 ' . $label . ' 归属 fail-closed 且释放锁',
+		$msg === '该域名已被他人绑定，请联系管理员'
+		&& $GLOBALS['t117_lock'] === 1 && !$GLOBALS['t117_api_log'] && t117_no_warnings());
 }
 
 /* 6.3 del()：缺 recordid 不告警不误调远端；标量 recordid 传整数 */
-$m_del = t117_extract_method($dom_src, 'public function del()');
-
-if ($m_del !== '') {
-	$m_del_x = str_replace('exit(', 'throw new T117Exit(', $m_del);
-	eval('class T117DomainDelProbe {
-		public $_tpl;
-		public function __construct() { $this->_tpl = new T117Tpl(); }
-		public function require_post() {}
-		' . $m_del_x . '
-	}');
-
+if (method_exists('T117DomainProbe', 'del')) {
 	$GLOBALS['t117_roles'] = array('vhost' => 'vh1', 'admin' => false);
 	$GLOBALS['t117_setting'] = array('vhost_domain' => '.test');
 	$GLOBALS['t117_vhost_user'] = array('cdn' => 0);
-	$_REQUEST = array('domain' => 'x.test');
+	$_REQUEST = array('domain' => 'vh1.test');
 
 	/* 缺 recordid 键 */
-	$probe = new T117DomainDelProbe();
+	$probe = new T117DomainProbe();
 	$GLOBALS['t117_dao'] = array(
 		'vhost::getVhost' => array('status' => 1),
 	);
@@ -664,7 +638,7 @@ if ($m_del !== '') {
 		$msg === '成功' && $called === 0 && $GLOBALS['t117_lock'] === 1 && t117_no_warnings());
 
 	/* 标量 recordid 传整数 */
-	$probe = new T117DomainDelProbe();
+	$probe = new T117DomainProbe();
 	$GLOBALS['t117_dao'] = array(
 		'vhost::getVhost' => array('status' => 1, 'recordid' => '123'),
 	);
@@ -701,17 +675,6 @@ else {
 	t117_check('domain del 方法提取', false);
 }
 
-/* 源级接线：泛域与主域归属守卫 */
-t117_check('domain add 保留泛域统一授权入口并对脏 owner 标量归一',
-	strpos($dom_src, '$owner !== strval($vhost)') !== false
-	&& strpos($dom_src, "\$ret['vhost'] = '';") !== false
-	&& strpos($dom_src, "releaseForeignDomain(\$ret['vhost'], \$domain2, \$vhost)") !== false
-	&& strpos($dom_src, "if (\$ret && (!isset(\$ret['vhost']) || \$ret['vhost'] != \$vhost))") !== false);
-
-t117_check('domain releaseForeignDomain 参数先标量化再比较',
-	strpos($dom_src, "\$owner = is_scalar(\$owner) ? strval(\$owner) : '';") !== false
-	&& strpos($dom_src, "\$domain = is_scalar(\$domain) ? strval(\$domain) : '';") !== false
-	&& strpos($dom_src, "\$current = is_scalar(\$current) ? strval(\$current) : '';") !== false);
 
 /* ── 7. admin/control/domain.ctl.php 写保留域名前释放会话锁 ───────── */
 $adm_dom = (string) @file_get_contents($web . '/admin/control/domain.ctl.php');

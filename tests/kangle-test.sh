@@ -29,6 +29,28 @@ body_has() {
   esac
 }
 
+# 只执行明确列出的离线夹具。退出码和最后一行均须匹配，防止 PHP 提前 exit(0) 假通过。
+run_offline_fixture() {
+  local file="tests/php/$1.php" summary="$2" label="$3" out rc last
+  if ! need_file "$file" || ! grep -Fq "php $file" "$ROOT/Makefile"; then
+    bad "$file 不存在或未注册到 Makefile"
+    return
+  fi
+  if ! command -v php >/dev/null 2>&1; then
+    printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 %s\n' "$file"
+    return
+  fi
+  out="$(php "$ROOT/$file" 2>&1)"
+  rc=$?
+  last=${out##*$'\n'}
+  if [[ $rc == 0 && ${last%$'\r'} =~ ^${summary}$ && $out != *'[FAIL]'* ]]; then
+    ok "$label ($last)"
+  else
+    bad "$label ($file rc=$rc)"
+    printf '%s\n' "$out"
+  fi
+}
+
 # ── 语法 ─────────────────────────────────────────────────
 for f in kangle/entrypoint.sh kangle/healthcheck.sh install.sh \
          lib/panel.sh lib/mysql.sh lib/acme.sh; do
@@ -1276,248 +1298,181 @@ else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过证书文件名校验\n'
 fi
 
-# ── 域名占用不能因对方暂停而被普通站点用户强制解除 ──────────────
-_domown_tmp="$(mktemp -d 2>/dev/null || true)"
-if [ -n "$_domown_tmp" ] && command -v php >/dev/null 2>&1; then
-  cat > "$_domown_tmp/probe.php" <<'PHPEOF'
-<?php
-if (!function_exists('ep_session_release_lock')) { function ep_session_release_lock() { return true; } }
-$src = file_get_contents($argv[1]);
-function ep_probe_extract($src, $needle)
-{
-    $start = strpos($src, $needle);
-    if ($start === false) return '';
-    $open = strpos($src, '{', $start);
-    $depth = 0;
-    $len = strlen($src);
-    for ($i = $open; $i < $len; ++$i) {
-        if ($src[$i] === '{') ++$depth;
-        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
-    }
-    return '';
-}
-$GLOBALS['ep_admin'] = false;
-$GLOBALS['ep_status'] = 1;
-$GLOBALS['ep_delete_ok'] = true;
-$GLOBALS['ep_deleted'] = array();
-function getRole($role)
-{
-    return $role === 'admin' ? $GLOBALS['ep_admin'] : false;
-}
-function daocall($name, $method, $args)
-{
-    if ($name === 'vhost' && $method === 'getVhost') {
-        return $GLOBALS['ep_status'] === null ? false : array('status' => $GLOBALS['ep_status']);
-    }
-    return false;
-}
-function apicall($name, $method, $args)
-{
-    if ($name === 'vhost' && $method === 'delInfo') {
-        $GLOBALS['ep_deleted'][] = $args;
-        return $GLOBALS['ep_delete_ok'];
-    }
-    return false;
-}
-$bad = array();
-$body = ep_probe_extract($src, 'private function releaseForeignDomain(');
-$add = ep_probe_extract($src, 'public function add(');
-if ($body === '') {
-    $bad[] = 'helper_missing';
-}
-else {
-    eval('class EPDomainOwnerProbe { ' . preg_replace('/private function/', 'public function', $body, 1) . ' }');
-    $probe = new EPDomainOwnerProbe();
-    $cases = array(
-        // 普通站点用户：对方无论暂停还是正常，都绝不能删除他人绑定。
-        array(false, 1, 'other', 'victim.com', 'attacker', false, 0),
-        array(false, 0, 'other', 'victim.com', 'attacker', false, 0),
-        array(false, null, 'other', 'victim.com', 'attacker', false, 0),
-        // 管理员也只可释放已暂停账号的占用，正常账号仍拒绝。
-        array(true, 1, 'other', 'victim.com', 'attacker', true, 1),
-        array(true, 0, 'other', 'victim.com', 'attacker', false, 0),
-        array(true, null, 'other', 'victim.com', 'attacker', false, 0),
-        // 同站点更新不经过删除。
-        array(false, 1, 'demo', 'demo.com', 'demo', true, 0),
-    );
-    foreach ($cases as $c) {
-        $GLOBALS['ep_admin'] = $c[0];
-        $GLOBALS['ep_status'] = $c[1];
-        $GLOBALS['ep_deleted'] = array();
-        $got = $probe->releaseForeignDomain($c[2], $c[3], $c[4]);
-        if ($got !== $c[5] || count($GLOBALS['ep_deleted']) !== $c[6]) {
-            $bad[] = 'case:' . ($c[0] ? 'admin' : 'user') . ':' . strval($c[1]);
-        }
-        if ($c[6] === 1 && ($GLOBALS['ep_deleted'][0][0] !== 'other'
-            || $GLOBALS['ep_deleted'][0][1] !== $c[3])) {
-            $bad[] = 'wrong_delete_target';
-        }
-    }
-    // 删除接口失败必须向调用方返回失败，不能继续绑定造成半完成状态。
-    $GLOBALS['ep_admin'] = true;
-    $GLOBALS['ep_status'] = 1;
-    $GLOBALS['ep_delete_ok'] = false;
-    if ($probe->releaseForeignDomain('other', '*.victim.com', 'attacker') !== false) {
-        $bad[] = 'delete_failure_ignored';
-    }
-}
-if ($add === '' || substr_count($add, 'releaseForeignDomain(') < 2) {
-    $bad[] = 'not_wired';
-}
-if (strpos($add, "apicall('vhost', 'delInfo', array(\$ret['vhost']") !== false) {
-    $bad[] = 'direct_foreign_delete';
-}
-printf("domain_owner %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
-exit($bad ? 1 : 0);
-PHPEOF
-  _domown_out="$(php "$_domown_tmp/probe.php" \
-    "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" 2>&1)"
-  _domown_rc=$?
-  rm -rf -- "$_domown_tmp"
-  if [ "$_domown_rc" -eq 0 ]; then
-    ok "普通站点用户不能解绑他人域名，管理员释放也限暂停账号"
-  else
-    bad "普通站点用户可解绑暂停账号的域名并接管"
-    printf '       domain_owner_probe_rc=%s %s\n' "$_domown_rc" "$_domown_out"
-  fi
-else
-  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名跨租户占用校验\n'
-fi
+# ── 域名绑定：实际控制器 + 内存 SQLite；外部操作只记录，不执行 ──
+# 主夹具覆盖安装表结构、真实 API、事务失败、TLS、批量部分成功与刷新顺序。
+run_offline_fixture domain_binding_integration_test 'domain_binding_integration_test: FAIL=0' \
+  '域名单条/批量事务、覆盖与配额、TLS 保留和提交后通知'
 
-# ── 泛域名绑定必须锚定在自己已绑定的主域名 ──────────────
-# 开启节点设置「允许泛绑定域名」后，普通租户可直接提交 *.victim.com：add() 的
-# findDomain() 只能查到同名记录，查不出 victim.com 归谁；绑定成功后引擎把
-# *.victim.com 指向攻击者站点，受害者所有未显式绑定的子域（www/api/mail…）流量
-# 被劫持——可窃取 Domain=.victim.com 的子域 Cookie、架设钓鱼站、并为子域申请
-# ACME HTTP-01 证书。探针执行真实 add()，以是否发生配置写入判定，同时保留
-# 「先绑主域再开泛解析」「管理员跨域泛绑定」「深层子域正常绑定」三个对照组。
-_deepwild_tmp="$(mktemp -d 2>/dev/null || true)"
-if [ -n "$_deepwild_tmp" ] && command -v php >/dev/null 2>&1; then
-  cat > "$_deepwild_tmp/probe.php" <<'PHPEOF'
+# 额外覆盖旧探针的完整角色矩阵、无后缀表、脏行和回源输入。
+# 不再抽取控制器私有方法；让两个入口都通过真实 DAO 查询各层父域。
+if command -v php >/dev/null 2>&1; then
+  _binding_out="$(php -- "$ROOT/data/kangle/nodewww/webftp" 2>&1 <<'PHPEOF'
 <?php
-function ep_probe_extract($src, $needle)
-{
-    $start = strpos($src, $needle);
-    if ($start === false) return '';
-    $open = strpos($src, '{', $start);
-    $depth = 0;
-    $len = strlen($src);
-    for ($i = $open; $i < $len; ++$i) {
-        if ($src[$i] === '{') ++$depth;
-        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
-    }
-    return '';
+$web = $argv[1];
+function load_lib($name) {}
+function load_conf($name) {}
+function needRole($role) {}
+function getRole($role) { return $role === 'admin' ? $GLOBALS['admin'] : 'shop'; }
+function ep_session_release_lock() { $GLOBALS['order'][] = 'unlock'; }
+function ep_request_str($key, $default = '', $source = null) {
+    $source = $source ?? $_REQUEST;
+    return isset($source[$key]) && is_scalar($source[$key]) ? trim(strval($source[$key])) : $default;
 }
-class EpProbeExit extends Exception {}
-function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
-function ep_session_release_lock() { return true; }
-function ep_request_str($key, $default = '')
-{
-    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
+function ep_vhost_user($name) { return $GLOBALS['plan']; }
+class Control {
+    public function __construct() {}
+    public function __destruct() {}
+    public function require_post() { $GLOBALS['order'][] = 'post'; }
 }
-function getRole($role) { return $role === 'admin' ? $GLOBALS['admin'] : 'tenant-a'; }
-function ep_vhost_user($vhost)
-{
-    return array('cdn' => 0, 'domain' => 10, 'subdir_flag' => 0, 'subdir' => 'wwwroot', 'status' => 1);
-}
-function daocall($name, $method, $args)
-{
-    if ($name === 'setting' && $method === 'get') {
-        return $args[0] === 'domain_bind' ? ($GLOBALS['domain_bind'] ? 1 : null) : false;
+class BindingExit extends Exception {}
+function notice_cdn_changed($name) { $GLOBALS['effects'][] = 'cdn:' . $name; }
+function apicall($module, $method, $args) {
+    if ($GLOBALS['db']->inTransaction()) throw new LogicException('effect before commit');
+    if (!in_array("$module::$method", array('vhost::reloadDomainBindings', 'secpreset::refreshHostGuard', 'vhost::copyIndexForUser'), true)) {
+        throw new LogicException("unexpected $module::$method");
     }
-    if ($name === 'vhostinfo' && $method === 'findDomain') {
-        $d = strval($args[0]);
-        return isset($GLOBALS['domains'][$d]) ? array('vhost' => $GLOBALS['domains'][$d]) : false;
-    }
-    if ($name === 'vhostinfo' && $method === 'getDomainCount') return 0;
-    if ($name === 'vhost' && $method === 'getVhost') return array('status' => 1);
-    return false;
-}
-function apicall($name, $method, $args)
-{
-    if ($name === 'vhost' && ($method === 'addInfo' || $method === 'updateInfo')) {
-        $GLOBALS['writes'][] = array($method, $args);
-        return true;
-    }
-    if ($name === 'vhost' && $method === 'delInfo') {
-        $GLOBALS['deletes'][] = $args;
-        return false;
-    }
+    $GLOBALS['effects'][] = $method . ':' . $args[0];
     return true;
 }
-function path_is_safe_subpath($p) { return true; }
-function load_conf($name) {}
-function notice_cdn_changed() {}
-$check_domain = ep_probe_extract(file_get_contents($argv[2]), 'function checkDomain(');
-if ($check_domain === '') {
-    fwrite(STDERR, "deep_wildcard probe_error:checkdomain_missing\n");
-    exit(2);
+function daocall($module, $method, $args) {
+    global $dao, $db, $plan, $owner, $wild, $calls, $lookup;
+    if ($module === 'setting' && $method === 'get') return $args[0] === 'domain_bind' ? $wild : false;
+    if ($module === 'vhost' && $method === 'getVhost') return $args[0] === 'shop' ? $plan : $owner;
+    if ($module !== 'vhostinfo') throw new LogicException("unexpected $module::$method");
+    if ($method !== 'begin' && !$db->inTransaction()) throw new LogicException("$method outside transaction");
+    $calls[] = $method;
+    if ($method === 'getDomainBindings' && $lookup !== null) return $lookup;
+    return $dao->$method(...$args);
 }
-eval($check_domain);
-$src = file_get_contents($argv[1]);
-$add = ep_probe_extract($src, 'public function add(');
-$rel = ep_probe_extract($src, 'private function releaseForeignDomain(');
-$main = ep_probe_extract($src, 'private function get_main_domain(');
-if ($add === '' || $rel === '' || $main === '') {
-    fwrite(STDERR, "deep_wildcard probe_error:method_missing\n");
-    exit(2);
+require $web . '/framework/lib/db.lib.php';
+require $web . '/framework/lib/pathguard.php';
+require $web . '/framework/lib/urlguard.php';
+require $web . '/framework/dao.php';
+require $web . '/framework/dao/vhostinfo.dao.php';
+$runtime = file_get_contents($web . '/framework/runtime.php');
+foreach (array('checkDomain', 'checkIp') as $fn) {
+    if (!preg_match('/^function ' . $fn . '\(.*?^\}/ms', $runtime, $match)) throw new LogicException($fn);
+    eval($match[0]);
 }
-$add = str_replace('exit(', 'ep_probe_exit(', $add);
-eval('class EPDomainWildProbe { public function require_post() {} '
-    . str_replace('private function', 'public function', $rel) . ' '
-    . str_replace('private function', 'public function', $main) . ' ' . $add . ' }');
-function run_bind_case($domain, $admin, $bind_on, $domains)
-{
-    $GLOBALS['admin'] = $admin;
-    $GLOBALS['domain_bind'] = $bind_on;
-    $GLOBALS['domains'] = $domains;
-    $GLOBALS['writes'] = array();
-    $GLOBALS['deletes'] = array();
-    $_REQUEST = array('domain' => $domain, 'subdir' => '', 'proto' => 'http', 'replace' => 0);
-    $message = '';
+// 指向未安装后缀表的路径，验证读取失败仍可正常绑定普通域名。
+$missing = sys_get_temp_dir() . '/np-no-suffix-' . bin2hex(random_bytes(8)) . '/domain.ctl.php';
+$src = file_get_contents($web . '/vhost/control/domain.ctl.php');
+eval('?>' . str_replace(array('__FILE__', 'exit('), array(var_export($missing, true), 'throw new BindingExit('), $src));
+$db = $dbs['vhs'] = new PDO('sqlite::memory:');
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$schema = file_get_contents($web . '/admin/control/kangle.sql');
+if (!preg_match('/CREATE TABLE `vhost_info`\s*\([^;]+\);/i', $schema, $match)) throw new LogicException('vhost_info');
+$db->exec($match[0]);
+$dao = new VhostinfoDAO();
+$plan = array('domain' => 10, 'cdn' => 0, 'subdir' => 'wwwroot', 'subdir_flag' => 0);
+$wild = 1;
+$lookup = null;
+$checked = 0;
+set_error_handler(function ($level, $msg, $file, $line) {
+    if (error_reporting() & $level) throw new ErrorException($msg, 0, $level, $file, $line);
+});
+function rows() {
+    return $GLOBALS['db']->query('SELECT rowid, * FROM vhost_info ORDER BY rowid')->fetchAll(PDO::FETCH_ASSOC);
+}
+function bindCase($label, $domain, $existing, $allowed, $input = 'wwwroot', $expected = 'wwwroot', $replace = 1) {
+    global $db, $batch, $effects, $calls, $order, $checked;
+    $db->exec('DELETE FROM vhost_info');
+    $insert = $db->prepare("INSERT INTO vhost_info(vhost,type,name,value) VALUES (?,0,?,'old')");
+    foreach ($existing as $name => $site) $insert->execute(array($site, $name));
+    $before = rows();
+    $effects = $calls = $order = array();
+    $row = array('domain' => $domain, 'subdir' => $input, 'proto' => 'http');
+    $_REQUEST = ($batch ? array('rows' => array($row)) : $row) + array('replace' => $replace);
     try {
-        $probe = new EPDomainWildProbe();
-        $probe->add();
-    } catch (EpProbeExit $e) {
-        $message = $e->getMessage();
+        $ctrl = new DomainControl();
+        if ($batch) $ctrl->addBatch(); else $ctrl->add();
+        throw new LogicException('missing response');
+    } catch (BindingExit $e) {
+        $msg = $e->getMessage();
+        if ($batch) {
+            $result = json_decode($msg, true);
+            if ($result['code'] !== 200 || count($result['items']) !== 1 || $result['items'][0]['domain'] !== $domain
+                || $result['items'][0]['ok'] !== $allowed) throw new LogicException("$label batch: $msg");
+            $msg = $result['items'][0]['msg'];
+        }
     }
-    return array($message, $GLOBALS['writes'], $GLOBALS['deletes']);
+    $writes = array_values(array_intersect($calls, array('addInfo', 'updateInfo', 'delInfo')));
+    $after = rows();
+    $ok = $order === array('post', 'unlock') && !$db->inTransaction() && $msg !== '' && ($msg === '成功') === $allowed;
+    if (!$allowed) {
+        $ok = $ok && !$writes && !$effects && $before === $after && (!$calls || end($calls) === 'rollback');
+    } else {
+        $edit = isset($existing[$domain]);
+        $ok = $ok && $writes === array($edit ? 'updateInfo' : 'addInfo') && end($calls) === 'commit'
+            && count($after) === count($before) + ($edit ? 0 : 1) && in_array('reloadDomainBindings:shop', $effects, true);
+        foreach ($before as $i => $old) {
+            if ($old['name'] === $domain) {
+                $old['vhost'] = 'shop';
+                $old['value'] = $expected;
+            }
+            $ok = $ok && $after[$i] === $old;
+        }
+        if (!$edit) {
+            $new = end($after);
+            $ok = $ok && $new['name'] === $domain && $new['vhost'] === 'shop' && $new['value'] === $expected;
+        }
+    }
+    if (!$ok) throw new LogicException(($batch ? 'batch ' : 'single ') . "$label: $msg " . implode(',', $calls));
+    ++$checked;
 }
-$bad = array();
-// 抢占攻击：他人已绑 victim.com，租户-a 绑定 *.victim.com 必须被拒且零写入。
-$attack = run_bind_case('*.victim.com', false, true, array('victim.com' => 'tenant-b'));
-if (count($attack[1]) !== 0) $bad[] = 'wildcard_apex_hijack';
-// 深层子域：他人持有 *.victim.com 时，绑定 a.b.victim.com 同样不得落入其泛解析。
-$deep = run_bind_case('a.b.victim.com', false, true, array('*.victim.com' => 'tenant-b'));
-if (count($deep[1]) !== 0) $bad[] = 'deep_subdomain_hijack';
-// 合法：已绑主域后开启自己的泛解析。
-$own = run_bind_case('*.demo.com', false, true, array('demo.com' => 'tenant-a'));
-if ($own[0] !== '成功' || count($own[1]) !== 1) $bad[] = 'own_wildcard_rejected';
-// 合法：普通多级子域绑定（无他人泛解析占用）。
-$plain = run_bind_case('a.b.demo.com', false, true, array('demo.com' => 'tenant-a'));
-if ($plain[0] !== '成功' || count($plain[1]) !== 1) $bad[] = 'plain_subdomain_rejected';
-// 合法：管理员可为任意父域开启泛解析。
-$admin = run_bind_case('*.victim.com', true, true, array('victim.com' => 'tenant-b'));
-if ($admin[0] !== '成功' || count($admin[1]) !== 1) $bad[] = 'admin_wildcard_rejected';
-// 既有行为：未开启泛绑定设置时普通租户仍不能绑定泛域名。
-$off = run_bind_case('*.demo.com', false, false, array('demo.com' => 'tenant-a'));
-if (count($off[1]) !== 0) $bad[] = 'wildcard_bind_off_bypass';
-printf("deep_wildcard %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
-exit($bad ? 1 : 0);
+foreach (array(false, true) as $batch) {
+    foreach (array(false, true) as $admin) {
+        foreach (array(false, array(), array('status' => array(1)), array('status' => 0), array('status' => 1)) as $i => $owner) {
+            bindCase('owner status ' . $i, 'move.test', array('move.test' => 'other'), $admin && !$batch && $i === 4);
+        }
+        bindCase('explicit transfer only', 'move.test', array('move.test' => 'other'), false, 'wwwroot', 'wwwroot', 0);
+        bindCase('own edit', 'own.test', array('own.test' => 'shop'), true);
+        bindCase('other apex', '*.demo.test', array('demo.test' => 'other'), $admin);
+        bindCase('own apex', '*.demo.test', array('demo.test' => 'shop'), true);
+        bindCase('ordinary deep name', 'a.b.demo.test', array('demo.test' => 'shop'), true);
+        foreach (array('*.b.a.test', '*.a.test') as $parent) {
+            bindCase('exact ancestor ' . $parent, 'a.b.a.test', array($parent => 'other'), $admin);
+        }
+    }
+    $admin = false;
+    $wild = 0;
+    bindCase('wildcard disabled', '*.demo.test', array('demo.test' => 'shop'), false);
+    $wild = 1;
+    $regular = $plan;
+    unset($plan['domain']);
+    bindCase('missing quota', 'shop.test', array(), false);
+    $plan = $regular;
+    $plan['subdir'] = array('bad');
+    bindCase('dirty default directory', 'shop.test', array(), true, 'ignored', '');
+    $plan['subdir_flag'] = 1;
+    bindCase('invalid directory', 'shop.test', array(), false, '../other');
+    $plan['cdn'] = 1;
+    foreach (array('127.0.0.1', '169.254.169.254', 'server://nodes=127.0.0.1:8080:0:1', 'http://127.0.0.1:8080/admin') as $input) {
+        bindCase('invalid origin ' . $input, 'cdn.test', array(), false, $input);
+    }
+    $ip = '8.8.8.8';
+    $value = 'server://nodes=8.8.8.8:80:0:1';
+    bindCase('public origin', 'cdn.test', array(), true, $ip, $value);
+    $lookup = false;
+    bindCase('binding query failed', 'cdn.test', array(), false, $ip);
+    $lookup = array(array('name' => 'cdn.test', 'vhost' => 'shop'));
+    bindCase('missing certificate value', 'cdn.test', array('cdn.test' => 'shop'), true, $ip, $value);
+    $lookup = null;
+    $admin = true;
+    bindCase('admin origin', 'cdn.test', array(), true, '127.0.0.1', 'server://nodes=127.0.0.1:80:0:1');
+    $plan = $regular;
+}
+echo "binding matrix: $checked passed\n";
 PHPEOF
-  _deepwild_out="$(php "$_deepwild_tmp/probe.php" \
-    "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" \
-    "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" 2>&1)"
-  _deepwild_rc=$?
-  rm -rf -- "$_deepwild_tmp"
-  if [ "$_deepwild_rc" -eq 0 ]; then
-    ok "泛域名只能开在自己已绑定的主域名下，管理员与正常子域绑定不变"
+)"
+  _binding_rc=$?
+  if [[ $_binding_rc == 0 && $_binding_out =~ ^binding\ matrix:\ [1-9][0-9]*\ passed$ ]]; then
+    ok "域名归属、泛域各级父域、无后缀表、配额与回源：$_binding_out"
   else
-    bad "普通租户可抢占他人父域名泛解析并劫持子域流量"
-    printf '       deep_wildcard_probe_rc=%s %s\n' "$_deepwild_rc" "$_deepwild_out"
+    bad "域名单条/批量绑定契约异常 (rc=$_binding_rc)：$_binding_out"
   fi
 else
-  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过泛域名抢占校验\n'
+  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过域名绑定矩阵\n'
 fi
 
 # ── 站点端 SSO 签名不能成为管理员登录的签名预言机 ──────────────
@@ -1630,119 +1585,6 @@ PHPEOF
   fi
 else
   printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 SSO 签名预言机校验\n'
-fi
-
-# ── CDN 站点回源不得由普通租户指向节点内网 ──────────────
-# 界面契约是“源站 IP[:端口]”。旧实现既接受私网 IP，又把带 http(s):// 或
-# server:// 的伪造输入当成已格式化回源串直接写入 vhost_info；reload_vh 后，
-# kangle 会以节点网络身份访问该地址。探针执行真实 add()，以是否发生配置写入
-# 判定漏洞，同时保留公网 IP 与管理员私有回源两个必须成功的对照组。
-_cdnorigin_tmp="$(mktemp -d 2>/dev/null || true)"
-if [ -n "$_cdnorigin_tmp" ] && command -v php >/dev/null 2>&1; then
-  cat > "$_cdnorigin_tmp/probe.php" <<'PHPEOF'
-<?php
-function ep_probe_extract($src, $needle)
-{
-    $start = strpos($src, $needle);
-    if ($start === false) return '';
-    $open = strpos($src, '{', $start);
-    $depth = 0;
-    $len = strlen($src);
-    for ($i = $open; $i < $len; ++$i) {
-        if ($src[$i] === '{') ++$depth;
-        elseif ($src[$i] === '}' && --$depth === 0) return substr($src, $start, $i - $start + 1);
-    }
-    return '';
-}
-class EpProbeExit extends Exception {}
-function ep_probe_exit($msg = '') { throw new EpProbeExit(strval($msg)); }
-function ep_session_release_lock() { return true; }
-function getRole($role)
-{
-    return $role === 'admin' ? $GLOBALS['admin'] : 'tenant-a';
-}
-function ep_request_str($key, $default = '')
-{
-    return isset($_REQUEST[$key]) && is_scalar($_REQUEST[$key]) ? trim(strval($_REQUEST[$key])) : $default;
-}
-function ep_vhost_user($vhost)
-{
-    return array('cdn' => 1, 'domain' => 10, 'subdir_flag' => 1, 'max_subdir' => 10, 'subdir' => 'wwwroot');
-}
-function daocall($name, $method, $args)
-{
-    if ($name === 'setting' && $method === 'get') return false;
-    if ($name === 'vhostinfo' && $method === 'findDomain') return false;
-    if ($name === 'vhostinfo' && $method === 'getDomainCount') return 0;
-    return false;
-}
-function apicall($name, $method, $args)
-{
-    if ($name === 'vhost' && ($method === 'addInfo' || $method === 'updateInfo')) {
-        $GLOBALS['writes'][] = array($method, $args);
-    }
-    return true;
-}
-function checkDomain($domain) { return true; }
-function checkIp($ip) { return filter_var($ip, FILTER_VALIDATE_IP) !== false; }
-function load_conf($name) {}
-function notice_cdn_changed() {}
-require $argv[2];
-$add = ep_probe_extract(file_get_contents($argv[1]), 'public function add(');
-if ($add === '') {
-    fwrite(STDERR, "cdn_origin probe_error:method_missing\n");
-    exit(2);
-}
-$add = str_replace('exit(', 'ep_probe_exit(', $add);
-eval('class EpCdnOriginProbe { public function require_post() {} ' . $add . ' }');
-function run_origin_case($subdir, $admin)
-{
-    $GLOBALS['admin'] = $admin;
-    $GLOBALS['writes'] = array();
-    $_REQUEST = array('domain' => 'tenant.example.com', 'subdir' => $subdir, 'proto' => 'http', 'replace' => 0);
-    $message = '';
-    try {
-        $probe = new EpCdnOriginProbe();
-        $probe->add();
-    } catch (EpProbeExit $e) {
-        $message = $e->getMessage();
-    }
-    return array($message, $GLOBALS['writes']);
-}
-$bad = array();
-$deny = array(
-    'loopback_ip' => '127.0.0.1',
-    'metadata_ip' => '169.254.169.254',
-    'raw_server' => 'server://nodes=127.0.0.1:8080:0:1',
-    'raw_http' => 'http://127.0.0.1:8080/admin',
-);
-foreach ($deny as $label => $subdir) {
-    $result = run_origin_case($subdir, false);
-    if (count($result[1]) !== 0) $bad[] = $label . '_written';
-}
-$public = run_origin_case('8.8.8.8', false);
-if ($public[0] !== '成功' || count($public[1]) !== 1
-    || $public[1][0][1][3] !== 'server://nodes=8.8.8.8:80:0:1') {
-    $bad[] = 'public_ip_rejected';
-}
-$admin = run_origin_case('127.0.0.1', true);
-if ($admin[0] !== '成功' || count($admin[1]) !== 1) $bad[] = 'admin_private_rejected';
-printf("cdn_origin %s\n", $bad ? 'BAD:' . implode(',', $bad) : 'all_ok');
-exit($bad ? 1 : 0);
-PHPEOF
-  _cdnorigin_out="$(php "$_cdnorigin_tmp/probe.php" \
-    "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" \
-    "$ROOT/data/kangle/nodewww/webftp/framework/lib/urlguard.php" 2>&1)"
-  _cdnorigin_rc=$?
-  rm -rf -- "$_cdnorigin_tmp"
-  if [ "$_cdnorigin_rc" -eq 0 ]; then
-    ok "普通 CDN 租户仅可配置公网回源，管理员保留私有回源能力"
-  else
-    bad "普通 CDN 租户可写入节点内网回源（SSRF）"
-    printf '       cdn_origin_probe_rc=%s %s\n' "$_cdnorigin_rc" "$_cdnorigin_out"
-  fi
-else
-  printf '\033[1;33m[SKIP]\033[0m 无 php，跳过 CDN 内网回源校验\n'
 fi
 
 # ── Access 文本模型不得闭合 CDATA 注入 root 解析的站点配置 ──────────────
@@ -6813,6 +6655,8 @@ grep -Fq '首次登录会生成 node.cfg.php' "$ROOT/data/kangle/nodewww/webftp/
   && ok "首次登录写节点配置失败会中止" \
   || bad "node.cfg.php 写失败仍继续安装"
 
+run_offline_fixture backup_controller_test 'backup controller and Windows fallback: [1-9][0-9]*/[1-9][0-9]* passed' \
+  '恢复页只读、全站/单站命令、站点列表及备份提示'
 grep -Fq 'PHP 8 直接抛 TypeError' "$ROOT/data/kangle/nodewww/webftp/admin/control/backup.ctl.php" \
   && ok "FTP 连接失败不再把 false 传给 ftp_login" \
   || bad "ftp_connect 失败时 ftp_login 触发 TypeError"
@@ -7382,9 +7226,6 @@ grep -Fq "\$li['slaves'] = array();" "$ROOT/data/kangle/nodewww/webftp/admin/con
   && ok "服务器列表为无辅服务器的行补空 slaves" \
   || bad "无辅服务器时服务器列表仍会 count(null) 500"
 
-grep -Fq 'explode(false)' "$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php" \
-  && ok "域名后缀文件读取失败不再 TypeError" \
-  || bad "get_main_domain 仍直接 explode(file_get_contents)"
 
 grep -Fq 'daddslashes((string) $domain)' "$ROOT/data/kangle/nodewww/webftp/framework/dao/records.dao.php" \
   && grep -Fq '二次哈希' "$ROOT/data/kangle/nodewww/webftp/framework/dao/vhost.dao.php" \
@@ -7722,6 +7563,8 @@ grep -Fq '导致整条路径参数被丢弃' "$ROOT/data/kangle/nodewww/webftp/f
 grep -Fq '改记错误日志，不再向客户端回显' "$ROOT/data/kangle/nodewww/webftp/framework/runtime.php" \
   && ok "runtime BaseCall 不再用 debug_print_backtrace 泄露调用栈" \
   || bad "runtime 仍用 debug_print_backtrace 向响应输出绝对路径栈"
+run_offline_fixture certtask_scan_test 'PHP certtask_scan_test: PASS=[1-9][0-9]* FAIL=0' \
+  '证书扫描单次索引、节点去重与密钥更新时间'
 grep -Fq '误伤 ..x/a..b 等合法文件名' "$ROOT/data/kangle/nodewww/webftp/framework/api/certtask.api.php" \
   && ok "certtask certFileMtime 按段拒绝 ..（不误伤 ..x 证书文件）" \
   || bad "certtask certFileMtime 仍用 strpos 子串匹配 .."
@@ -8470,7 +8313,7 @@ grep -Fq 'private function validUser' "$WEBROOT/vhost/control/httpauth.ctl.php" 
   || bad "HTTP 认证用户名仍可注入 htpasswd 字段"
 
 # 绑定域名的子目录会拼进 doc_root：copyIndexForUser 复制、伪静态 .htaccess 读写删。
-grep -Fq 'path_is_safe_subpath(strval($subdir))' "$WEBROOT/vhost/control/domain.ctl.php" \
+grep -Fq 'path_is_safe_subpath($subdir)' "$WEBROOT/vhost/control/domain.ctl.php" \
   && grep -Fq 'path_is_safe_subpath($dir)' "$WEBROOT/framework/api/vhost.api.php" \
   && grep -Fq 'path_is_safe_subpath($value)' "$WEBROOT/vhost/control/rewrites.ctl.php" \
   && ok "绑定子目录拒绝 ..（覆盖复制 index 与 .htaccess 读写删）" \
@@ -8711,12 +8554,6 @@ grep -Fq "isset(\$user['port']) && strpos(\$user['port'], 's')" "$WEBROOT/vhost/
   && ok "域名页 SSL 判断先判端口" \
   || bad "域名页仍对缺失 port 调用 strpos"
 
-# 泛域名冲突检查：必须逐级上溯所有父域（a.b.a.com 也要查 *.a.com）。
-# 全局 str_replace 首段会算成 `*.*.com`，只查最左一段又会漏掉更高层泛绑定。
-grep -Fq "\$domain2 = '*.' . implode('.', array_slice(\$labels, \$i))" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ! grep -Fq 'str_replace(substr($domain' "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "二级域名冲突检查逐级上溯全部父域泛绑定" \
-  || bad "泛域名冲突检查仍全局替换首段或只查最左一段（漏检高层泛解析）"
 grep -Fq "ep_vhost_user(\$vhost)" "$WEBROOT/vhost/control/tplenv.ctl.php" \
   && grep -Fq "isset(\$user['templete'])" "$WEBROOT/vhost/control/tplenv.ctl.php" \
   && ok "模板变量页会话读取判空" \
@@ -8747,10 +8584,6 @@ grep -Fq "\$doc_root === ''" "$WEBROOT/vhost/control/rewrites.ctl.php" \
 grep -Fq "is_array(\$ret) && !empty(\$ret[0])" "$WEBROOT/vhost/control/domain.ctl.php" \
   && ok "域名信息查询结果判空" \
   || bad "域名信息仍对 false 取 [0]"
-grep -Fq "!is_array(\$info) || !isset(\$info['status'])" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && grep -Fq "intval(\$info['status']) !== 1" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "域名释放先校验站点行并失败关闭" \
-  || bad "域名释放仍对 false 取 status 或未限制暂停账号"
 # 数据库容量刷新：会话缺失时不能把有额度的站点判成「无需刷新」。
 grep -Fq '$db_quota = isset($user['"'"'db_quota'"'"'])' "$WEBROOT/vhost/control/index.ctl.php" \
   && ok "容量刷新读取站点额度判空" \
@@ -8853,10 +8686,6 @@ grep -Fq "is_array(\$port_ok) && !empty(\$port_ok['ok'])" "$WEBROOT/vhost/contro
 grep -Fq "is_array(\$info) && !empty(\$info[0]) && isset(\$info[0]['value'])" "$WEBROOT/vhost/control/hsts.ctl.php" \
   && ok "HSTS 域名信息首行判空" \
   || bad "hsts 仍对 false 取 info[0]"
-# 域名替换分支读取证书绑定时同样要判空。
-grep -Fq "is_array(\$ret) && !empty(\$ret[0]) && isset(\$ret[0]['value'])" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "域名替换证书绑定判空" \
-  || bad "domain 仍对 false 取 ret[0]"
 
 # 无规则时模板仍遍历 $sql；站点行缺失时 doc_root 不能退化为根目录。
 grep -Fq '$sql = array();' "$WEBROOT/vhost/control/antisql.ctl.php" \
@@ -8874,9 +8703,6 @@ grep -Fq "\$filename_attr = isset(\$ch['filename'])" "$WEBROOT/vhost/control/ant
 grep -Fq '$start === false || $end === false || $end2 === false' "$WEBROOT/vhost/control/domain.ctl.php" \
   && ok "回源串不完整时不再截断" \
   || bad "domain 仍用 false 偏移截断回源串"
-grep -Fq "!isset(\$user['domain'])" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "绑定域名配额键判空" \
-  || bad "domain 仍直接读 user[domain]"
 # 未绑定 PHP 时 php_name 为空，原实现拼出 /vhs/kangle/ext//php-templete.ini。
 grep -Fq "\$this->php_name = (is_array(\$vhostinfo)" "$WEBROOT/vhost/control/phpset.ctl.php" \
   && ok "PHP 版本取值判空" \
@@ -8933,10 +8759,6 @@ grep -Fq "if (!is_object(\$result))" "$WEBROOT/api/control/cdn.ctl.php" \
 grep -Fq "is_array(\$vhost) && 0 < \$vhost['db_quota']" "$WEBROOT/framework/lib/product.lib.php" \
   && ok "产品重建读取站点行判空" \
   || bad "product.sell 仍直接取 vhost[db_quota]"
-# 赠送域名删除：getVhost 失败返回 false，recordid 下标需判空。
-grep -Fq "is_array(\$vhostinfo) && 0 < \$vhostinfo['recordid']" "$WEBROOT/vhost/control/domain.ctl.php" \
-  && ok "赠送域名删除读取 recordid 判空" \
-  || bad "domain 仍直接取 vhostinfo[recordid]"
 # DNS DUN 解析：getAll 只含已配置键，dnsdundomain 等可选键缺失时 PHP 8 报缺键告警，需补齐默认空串。
 grep -Fq "array_merge(array('dnsdundomain'" "$WEBROOT/framework/api/record.api.php" \
   && ok "DNS DUN 配置缺键补齐" \
@@ -9547,15 +9369,6 @@ grep -Fq "if (!daocall('slaves', 'slaveDel', array(\$server)))" \
        "$WEBROOT/framework/api/server.api.php" \
   && ok "serverDel 有辅服务器时仍重建 bind 配置" \
   || bad "serverDel 有辅服务器时跳过 bindInit"
-
-# 添加子域名时若父域泛绑定被占用，必须把实际冲突的泛域名（$domain2）
-# 交给唯一授权入口；不能误传精确域名，也不能绕过授权直接 delInfo。
-wildcard_body=$(grep -A22 "\$domain2 = '\*.' . implode('.', array_slice(\$labels, \$i))" "$WEBROOT/vhost/control/domain.ctl.php")
-body_has "$wildcard_body" "releaseForeignDomain(\$ret['vhost'], \$domain2, \$vhost)" \
-  && ! body_has "$wildcard_body" "releaseForeignDomain(\$ret['vhost'], \$domain, \$vhost)" \
-  && ! body_has "$wildcard_body" "apicall('vhost', 'delInfo'" \
-  && ok "泛域名占用按实际冲突域名走统一授权释放" \
-  || bad "泛域名占用仍误传精确域名或绕过统一授权"
 
 # ── CDN 节点：区域分组 / 主备 IP / 版本与一键升级 ──────────
 # 历史库 manynode 只有基础列，新增列必须请求内惰性迁移，否则未跑 upgrade.sql
@@ -13467,7 +13280,6 @@ R117_AS="$ROOT/data/kangle/nodewww/webftp/vhost/control/antisql.ctl.php"
 R117_AU="$ROOT/data/kangle/nodewww/webftp/vhost/control/antiupload.ctl.php"
 R117_FL="$ROOT/data/kangle/nodewww/webftp/vhost/control/flow.ctl.php"
 R117_IX="$ROOT/data/kangle/nodewww/webftp/vhost/control/index.ctl.php"
-R117_DM="$ROOT/data/kangle/nodewww/webftp/vhost/control/domain.ctl.php"
 R117_UTH="$ROOT/data/kangle/nodewww/webftp/framework/api/utils.api.php"
 R117_CAP="$ROOT/data/kangle/nodewww/webftp/vhost/control/capability.ctl.php"
 R117_H3="$ROOT/data/kangle/nodewww/webftp/vhost/control/http3.ctl.php"
@@ -13498,12 +13310,9 @@ grep -A6 'public function antisqlFrom()' "$R117_AS" | grep -Fq 'ep_session_relea
   && grep -A6 'public function domainDel()' "$R117_ADM" | grep -Fq 'ep_session_release_lock();' \
   && ok "antisql/antiupload/flow/top 只读页与 admin 保留域名写操作先释放会话锁" \
   || bad "只读页仍占锁阻塞同浏览器并发，或写保留域名未释放会话锁"
-grep -Fq '$owner !== strval($vhost)' "$R117_DM" \
-  && grep -Fq "if (is_array(\$vhostinfo) && (!isset(\$vhostinfo['recordid']) || !is_scalar(\$vhostinfo['recordid']))) {" "$R117_DM" \
-  && grep -Fq "releaseForeignDomain(\$ret['vhost'], \$domain2, \$vhost)" "$R117_DM" \
-  && grep -Fq "\$subdir = (isset(\$user['subdir']) && is_scalar(\$user['subdir'])) ? strval(\$user['subdir']) : '';" "$R117_DM" \
-  && ok "domain 控制器对脏归属 fail-closed、recordid/子目录标量归一且保留泛域授权" \
-  || bad "domain 控制器仍可能被脏 vhostinfo 行绕过归属校验或触发数组告警"
+# 脏归属、缺 recordid、标量 ID 的真实控制器调用；子目录与泛域另见绑定事务夹具。
+run_offline_fixture vhost_readonly_msg_domain_test 'PHP vhost_readonly_msg_domain_test: PASS=[1-9][0-9]* FAIL=0' \
+  '域名页、归属与赠送域名删除的脏返回、会话锁和模板回归'
 grep -Fq '$b_off !== $b_len' "$R117_UTH" \
   && grep -Fq '$h_off !== $h_len' "$R117_UTH" \
   && grep -Fq 'private function formatItemConfig($node, $keyname, $cfg_name)' "$R117_UTH" \

@@ -92,16 +92,23 @@ function sys_linux()
 
 function sys_windows()
 {
-	if (5 <= PHP_VERSION) {
-		$objLocator = new COM('WbemScripting.SWbemLocator');
-		$wmi = $objLocator->ConnectServer();
-		$prop = $wmi->get('Win32_PnPEntity');
-	}
-	else {
+	// Windows PHP 未安装 com_dotnet 或 WMI 服务不可用时，与 Linux 采集失败一致返回 false。
+	if (!class_exists('COM', false)) {
 		return false;
 	}
-
-	$sysinfo = GetWMI($wmi, 'Win32_OperatingSystem', array('LastBootUpTime', 'TotalVisibleMemorySize', 'FreePhysicalMemory'));
+	try {
+		$objLocator = new COM('WbemScripting.SWbemLocator');
+		$wmi = $objLocator->ConnectServer();
+		$sysinfo = GetWMI($wmi, 'Win32_OperatingSystem', array('LastBootUpTime', 'TotalVisibleMemorySize', 'FreePhysicalMemory'));
+		$loadinfo = GetWMI($wmi, 'Win32_Processor', array('LoadPercentage'));
+	}
+	catch (Throwable $e) {
+		return false;
+	}
+	if (empty($sysinfo[0]['LastBootUpTime']) || !is_numeric($sysinfo[0]['TotalVisibleMemorySize'] ?? null)
+		|| !is_numeric($sysinfo[0]['FreePhysicalMemory'] ?? null)) {
+		return false;
+	}
 	$res['uptime'] = $sysinfo[0]['LastBootUpTime'];
 	$sys_ticks = 3600 * 8 + time() - strtotime(substr($res['uptime'], 0, 14));
 	$min = $sys_ticks / 60;
@@ -127,8 +134,7 @@ function sys_windows()
 	// WMI 查询失败/权限不足时 TotalVisibleMemorySize 可能缺失或为 0；
 	// PHP 8 下整数除零抛 DivisionByZeroError（致命），与 sys_linux() 同款兜底。
 	$res['memPercent'] = floatval($res['memTotal']) != 0 ? round($res['memUsed'] / $res['memTotal'] * 100, 2) : 0;
-	$loadinfo = GetWMI($wmi, 'Win32_Processor', array('LoadPercentage'));
-	$res['loadAvg'] = $loadinfo[0]['LoadPercentage'] . '%';
+	$res['loadAvg'] = is_numeric($loadinfo[0]['LoadPercentage'] ?? null) ? $loadinfo[0]['LoadPercentage'] . '%' : '';
 	return $res;
 }
 
@@ -140,24 +146,15 @@ function GetWMI($wmi, $strClass, $strValue = array())
 	$arrWEBMCol = $objWEBM->Instances_();
 
 	foreach ($arrWEBMCol as $objItem) {
-		@reset($arrProp);
 		$arrInstance = array();
-
 		foreach ($arrProp as $propItem) {
-			// 用动态属性访问替代 eval；属性名先做标识符校验，避免把外部字符串当代码执行
-			$value = null;
-			if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $propItem->Name)) {
-				$value = $objItem->{$propItem->Name};
+			$name = $propItem->Name;
+			if (!is_string($name) || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $name)
+				|| (!empty($strValue) && !in_array($name, $strValue, true))) {
+				continue;
 			}
-
-			if (empty($strValue)) {
-				$arrInstance[$propItem->Name] = trim($value);
-			}
-			else {
-				if (in_array($propItem->Name, $strValue)) {
-					$arrInstance[$propItem->Name] = trim($value);
-				}
-			}
+			$value = $objItem->{$name};
+			$arrInstance[$name] = is_scalar($value) ? trim(strval($value)) : '';
 		}
 
 		$arrData[] = $arrInstance;

@@ -377,9 +377,24 @@ class CerttaskAPI extends API
 			return 0;
 		}
 
+		// 同一轮扫描只处理一次逻辑节点，防止重复清单对同一索引快照反复写入。
+		$nodeNames = array();
+		foreach ($nodes as $node) {
+			if (!is_array($node) || !isset($node['name']) || !is_scalar($node['name'])) {
+				continue;
+			}
+			$name = strval($node['name']);
+			if ($name !== '') {
+				$nodeNames[$name] = $name;
+			}
+		}
+		if (!$nodeNames) {
+			return 0;
+		}
+
 		$vhosts = daocall('vhost', 'listVhostNotcdn', array());
 
-		if (!is_array($vhosts)) {
+		if (!is_array($vhosts) || !$vhosts) {
 			return 0;
 		}
 
@@ -394,7 +409,10 @@ class CerttaskAPI extends API
 		$touched = 0;
 
 		foreach ($vhosts as $vh) {
-			if (empty($vh['certificate']) || empty($vh['certificate_key'])) {
+			if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name']) || strval($vh['name']) === ''
+				|| empty($vh['doc_root']) || !is_string($vh['doc_root'])
+				|| empty($vh['certificate']) || !is_string($vh['certificate'])
+				|| empty($vh['certificate_key']) || !is_string($vh['certificate_key'])) {
 				continue;
 			}
 
@@ -406,27 +424,18 @@ class CerttaskAPI extends API
 				continue; // 证书文件不在，等钩子/手动路径处理
 			}
 
-			foreach ($nodes as $node) {
-				if (!is_array($node) || !isset($node['name']) || $node['name'] === '') {
-					continue;
-				}
-
-				$key = strval($vh['name']) . "\x1f" . strval($node['name']);
+			$prefix = strval($vh['name']) . "\x1f";
+			foreach ($nodeNames as $nodeName) {
+				$key = $prefix . $nodeName;
 				$row = isset($index[$key]) ? $index[$key] : null;
-
-				if (!$row) {
-					// 首次发现持证站点：建任务把当前证书补发过去（幂等，重复推无害）
-					if ($this->upsertTask($vh['name'], $node['name'])) {
-						++$touched;
-					}
+				// 新任务，或文件有更新的终态任务，才需要写入。
+				if ($row && (!isset($row['status'], $row['mtime'])
+					|| !in_array($row['status'], array('success', 'abandoned'), true)
+					|| $latest <= intval($row['mtime']))) {
 					continue;
 				}
-
-				if (in_array($row['status'], array('success', 'abandoned'), true)
-					&& $latest > intval($row['mtime'])) {
-					if ($this->upsertTask($vh['name'], $node['name'])) {
-						++$touched;
-					}
+				if ($this->upsertTask($vh['name'], $nodeName)) {
+					++$touched;
 				}
 			}
 		}
@@ -481,7 +490,8 @@ class CerttaskAPI extends API
 
 		$real = realpath($path);
 
-		if ($real === false || strpos($real, $base . '/') !== 0) {
+		// realpath 在 Windows 返回反斜线；使用本机分隔符匹配完整目录。
+		if ($real === false || strpos($real, $base . DIRECTORY_SEPARATOR) !== 0) {
 			return false;
 		}
 

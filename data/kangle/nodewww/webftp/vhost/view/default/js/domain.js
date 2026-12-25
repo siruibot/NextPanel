@@ -1,6 +1,8 @@
 var replace = 0;
 var domain_import_dlg = null;
 var domain_import_first_err = null;
+var domain_import_pending = false;
+var domain_edit_revision = 0;
 function ep_domain_alert(msg) {
 	if (typeof show_sync == 'function') {
 		/* 部分页面定义 show_sync 打开同步进度层，提示类错误统一走 toast */
@@ -29,6 +31,7 @@ function domain_add()
 	$.ajax({
 		type:'POST',
 		url: '?c=domain&a=add',
+		timeout: 120000,
 		data: {domain: domain, subdir: subdir, proto: proto, replace: replace},
 		success:function(msg){
 			if (msg != "成功"){
@@ -40,6 +43,7 @@ function domain_add()
 		},
 		error:function() {
 			$btn.prop('disabled', false);
+			ep_domain_alert('未收到完整结果，请先核对域名绑定情况再重试');
 		},
 		complete:function(jqXHR) {
 			if (jqXHR && jqXHR.status === 0) {
@@ -59,6 +63,9 @@ function ep_domain_import()
 }
 function domain_import()
 {
+	if (domain_import_pending) {
+		return false;
+	}
 	var values = $("#domain_import_value").val();
 	var replace = $("#replace").prop('checked');
 	var dialog = domain_import_dlg;
@@ -68,6 +75,7 @@ function domain_import()
 		error.text('请输入要导入的域名');
 		return false;
 	}
+	domain_import_pending = true;
 	controls.prop('disabled', true);
 	if (window.epToast) {
 		window.epToast('正在批量导入，请稍候...', 'info');
@@ -84,6 +92,12 @@ function domain_import()
 		var addmsg = '';
 		if (!ret || ret.code !== 200 || !Array.isArray(ret.items) || !ret.items.length) {
 			error.text((ret && ret.msg) || '批量导入没有可处理的域名');
+			return;
+		}
+		if (!ret.items.every(function(item) {
+			return item && typeof item.ok === 'boolean' && typeof item.domain === 'string' && typeof item.msg === 'string';
+		})) {
+			error.text('未收到完整结果，请先核对域名绑定情况再重试');
 			return;
 		}
 		if (dialog && dialog === domain_import_dlg) {
@@ -112,6 +126,7 @@ function domain_import()
 	}).fail(function() {
 		error.text('未收到完整结果，请先核对域名绑定情况再重试');
 	}).always(function() {
+		domain_import_pending = false;
 		controls.prop('disabled', false);
 	});
 }
@@ -138,12 +153,15 @@ function domain_del(val, id)
 }
 function domain_edit(val)
 {
+	// 仅最后一次编辑操作可以回填表单。取消编辑也会让未返回的读取失效。
+	var revision = ++domain_edit_revision;
 	$.ajax({
 		type:'GET',
 		url: '?c=domain&a=info&domain=' + encodeURIComponent(val),
 		dataType: "json",
 		success:function(data){
-			if(data.code == 0){
+			if (revision !== domain_edit_revision) return;
+			if(data && data.code == 0){
 				$("#domain").val(val);
 				$("#domain").prop("disabled", true);
 				$("#subdir").val(data.subdir);
@@ -153,16 +171,17 @@ function domain_edit(val)
 				replace = 1;
 				document.nodeform.scrollIntoView({block: 'center'});
 			}else{
-				ep_domain_alert(data.msg ? data.msg : '读取域名信息失败');
+				ep_domain_alert(data && data.msg ? data.msg : '读取域名信息失败');
 			}
 		},
 		error:function() {
-			ep_domain_alert('读取域名信息失败：网络或服务器错误');
+			if (revision === domain_edit_revision) ep_domain_alert('读取域名信息失败：网络或服务器错误');
 		}
 	});
 }
 function cancel_edit(val)
 {
+	++domain_edit_revision;
 	$("#domain").val("");
 	$("#domain").prop("disabled", false);
 	$("#subdir").val(function(){ return this.defaultValue; });

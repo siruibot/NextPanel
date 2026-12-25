@@ -132,32 +132,44 @@ class VhostinfoDAO extends DAO
 		return $ret['count'];
 	}
 
-	public function checkDomainSubdir($vhost, $subdir, $max_subdir)
+	public function checkDomainSubdir($vhost, $subdir, $max_subdir, $editing = null)
 	{
-		$max_subdir = intval($max_subdir);
-
-		if ($max_subdir <= 0) {
+		$limit = intval($max_subdir);
+		if ($limit <= 0) {
 			return true;
 		}
 
-		$ret = $this->select(array('value'), $this->getFieldValue2('vhost', $vhost) . ' AND ' . $this->getFieldValue2('value', $subdir) . ' AND ' . $this->getFieldValue2('type', 0), 'row');
-
-		if ($ret) {
-			return true;
+		// 编辑时只排除当前域名；其它域名共享的旧目录仍占一个名额。
+		$where = $this->getFieldValue2('vhost', $vhost) . ' AND `type`=0';
+		if ($editing !== null) {
+			$where .= ' AND `name`<>' . $this->getFieldValue('name', $editing);
 		}
+		$sql = 'SELECT COUNT(DISTINCT `value`) AS count, MAX(' . $this->getFieldValue2('value', $subdir)
+			. ') AS reused FROM ' . $this->_TABLE . ' WHERE ' . $where;
+		$row = $this->executex($sql, 'row');
+		return isset($row['count']) && (!empty($row['reused']) || intval($row['count']) < $limit);
+	}
 
-		$sql = 'SELECT COUNT(DISTINCT value) as count FROM ' . $this->_TABLE . ' WHERE ' . $this->getFieldValue2('vhost', $vhost) . ' AND ' . $this->getFieldValue2('type', 0);
-		$ret = $this->executex($sql, 'row');
-
-		if (!$ret) {
-			return true;
+	/** 一条查询读取确切域名及关联的主域/各级泛域，区分无记录与查询失败。 */
+	public function getDomainBindings($vhost, $domain, $admin)
+	{
+		$names = array($this->getFieldValue('name', $domain));
+		if (!$admin && strncmp($domain, '*.', 2) === 0) {
+			$names[] = $this->getFieldValue('name', substr($domain, 2));
+		} elseif (!$admin) {
+			$parent = $domain;
+			while (($dot = strpos($parent, '.')) !== false) {
+				$parent = substr($parent, $dot + 1);
+				if (strpos($parent, '.') === false) break;
+				$names[] = $this->getFieldValue('name', '*.' . $parent);
+			}
 		}
-
-		if ($max_subdir <= $ret['count']) {
-			return false;
+		$where = '`type`=0 AND `name` IN (' . implode(',', $names) . ')';
+		// 管理员通配占位只在本站内判断是否已绑定。
+		if ($domain === '*') {
+			$where .= ' AND ' . $this->getFieldValue2('vhost', $vhost);
 		}
-
-		return true;
+		return $this->select(array('name', 'vhost', 'value'), $where, 'rows');
 	}
 
 	public function findDomain($domain, $vhost = null)

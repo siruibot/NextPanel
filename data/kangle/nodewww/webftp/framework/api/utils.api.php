@@ -253,7 +253,12 @@ class UtilsAPI extends API
 			/* 符号链接只删除链接本身，绝不 is_dir() 跟随进入目标目录：
 			 * 编译缓存目录若被放入指向 /etc 的软链，root 递归清理会删穿系统。 */
 			if (is_link($path)) {
-				if (!@unlink($path)) {
+				// Windows 目录链接需要 rmdir；仅移除链接本身，不递归进入目标。
+				$removed = @unlink($path);
+				if (!$removed && DIRECTORY_SEPARATOR === '\\' && is_link($path)) {
+					$removed = @rmdir($path);
+				}
+				if (!$removed) {
 					$ok = false;
 				}
 				continue;

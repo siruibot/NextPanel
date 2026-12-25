@@ -202,12 +202,19 @@ r148_check('secpreset hostAllowPattern 泛域名不再清空白名单（continue
 /* ── 5. 高并发/低负载与分页 ────────────────────────────────────── */
 $domainCtl = r148_src($web . '/vhost/control/domain.ctl.php');
 
-r148_check('domain.ctl 新增 addBatch/addOneRow 批量绑定（POST、200 行上限、逐行汇总 items）',
-	strpos($domainCtl, 'public function addBatch()') !== false
-	&& strpos($domainCtl, 'private function addOneRow($vhost, $user, $domain, $subdir, $proto, $replace)') !== false
-	&& strpos($domainCtl, 'ep_session_release_lock();') !== false
-	&& strpos($domainCtl, '$limit = 200;') !== false && strpos($domainCtl, 'count($rows) > $limit') !== false
-	&& strpos($domainCtl, "'items' => array()") !== false);
+$batchStart = strpos($domainCtl, 'public function addBatch()');
+$batchEnd = $batchStart === false ? false : strpos($domainCtl, "\n\t}", $batchStart);
+$batchBody = $batchEnd === false ? '' : substr($domainCtl, $batchStart, $batchEnd - $batchStart);
+
+r148_check('domain.ctl 单条与批量绑定共享 addOneRow（批量显式传 true）',
+	strpos($domainCtl, 'private function addOneRow($vhost, $user, $domain, $subdir, $proto, $replace, $batch = false)') !== false
+	&& strpos($batchBody, '$this->addOneRow($vhost, $user, $d, $subdir, $proto, $replace, true)') !== false);
+r148_check('domain.ctl addBatch 批量绑定（POST、200 行上限、逐行汇总 items）',
+	strpos($batchBody, '$this->require_post();') !== false
+	&& strpos($batchBody, 'ep_session_release_lock();') !== false
+	&& strpos($batchBody, '$limit = 200;') !== false && strpos($batchBody, 'count($rows) > $limit') !== false
+	&& strpos($batchBody, "'items' => array()") !== false
+	&& strpos($batchBody, "\$out['items'][]") !== false);
 
 $webappCtl = r148_src($web . '/vhost/control/webapp.ctl.php');
 $webappDao = r148_src($web . '/framework/dao/vhostwebapp.dao.php');
