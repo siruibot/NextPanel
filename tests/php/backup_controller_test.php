@@ -25,10 +25,14 @@ function apicall($api, $method, $args = []) {
         case 'restore.listLocalDirFile':
         case 'restore.listFtpDirFile':
             $listing = [$method, $args];
+            if ($dirs instanceof Exception) throw $dirs;
             return $dirs;
         case 'process.get_easypanel_shell':
             return $shell;
         case 'vhost.get':
+            if ($mode === 'exception') throw new RuntimeException('fixture lookup failed');
+            if ($mode === 'empty') return [];
+            if ($mode === 'duplicate') return [['name'=>'a'], ['name'=>'a'], ['name'=>'2'], ['name'=>'a']];
             return $mode === 'none' ? false : [
                 5 => ['name' => 'site-1'], null, ['bad' => 'row'], ['name' => ['nested']],
                 ['name' => ''], ['name' => 'site two'], ['name' => '0'], ['name' => 'site.3'],
@@ -52,7 +56,7 @@ set_error_handler(function ($level, $message, $file, $line) {
 
 // Invoke the real exit(json_encode(...)) endpoints in a fresh PHP CLI process.
 if ($mode !== '') {
-    if ($mode === 'vhosts' || $mode === 'none') $ctl->getVhosts();
+    if (in_array($mode, ['vhosts', 'none', 'empty', 'exception', 'duplicate'], true)) $ctl->getVhosts();
     if ($mode === 'missing') $shell = false;
     if ($mode === 'blank') $shell = '   ';
     if ($mode === 'encoding') $shell = "php\xff";
@@ -114,12 +118,14 @@ try {
     $prefix = DIRECTORY_SEPARATOR === '\\' ? '' : 'nohup ';
     $full = $prefix . $shell . ' restore ' . escapeshellarg('20260101f');
     checkBackup('full restore uses the panel CLI command', $v['cmd'] === $full && $v['dir'] === '20260101f');
+    checkBackup('full scope is explicit', ($v['restore_site'] ?? null) === '' && ($v['restore_error'] ?? null) === '');
     $settings['backup_save_place'] = 'r';
     $settings['ftp_dir'] = 'archives';
     $_REQUEST['vhost'] = 'shop-1.test';
     $v = $ctl->restore();
     checkBackup('remote listing', $listing === ['listFtpDirFile', ['archives']]);
     checkBackup('single restore retains target', $v['cmd'] === $full . ' ' . escapeshellarg('shop-1.test'));
+    checkBackup('selected single site is explicit', ($v['restore_site'] ?? null) === 'shop-1.test');
     foreach (['', '0', 'not a site', ['site']] as $i => $invalid) {
         $_REQUEST['vhost'] = $invalid;
         checkBackup("invalid target $i never becomes a full restore", $ctl->restore()['cmd'] === '');
@@ -130,6 +136,20 @@ try {
     $dirs = false;
     $v = $ctl->restore();
     checkBackup('listing failed', $v['cmd'] === '' && $v['listdir'] === []);
+    checkBackup('failed directory listing is not empty success', !empty($v['restore_error']) && ($v['restore_site'] ?? null) === '');
+    foreach (['l', 'r'] as $place) {
+        $settings['backup_save_place'] = $place;
+        $dirs = new RuntimeException('offline listing fixture');
+        $result = null;
+        try {
+            $result = $ctl->restore();
+        } catch (RuntimeException $e) {
+            // A storage outage must render a retryable state rather than abort the request.
+        }
+        checkBackup("$place: failed listing cannot retain a previous command", is_array($result)
+            && $result['dir'] === '' && $result['cmd'] === '' && $result['restore_site'] === ''
+            && !empty($result['restore_error']) && $result['listdir'] === []);
+    }
     $dirs = ['nested/archive'];
     $_REQUEST = ['dir' => 'nested/archive'];
     checkBackup('CLI accepts single-level names only', $ctl->restore()['cmd'] === '');
@@ -137,6 +157,11 @@ try {
     $_REQUEST = ['dir' => '20260101f'];
     $shell = false;
     checkBackup('missing restore command', $ctl->restore()['cmd'] === '');
+    checkBackup('missing command reports a configuration error', !empty($ctl->restore()['restore_error']));
+    $_REQUEST = [];
+    $dirs = [];
+    $v = $ctl->restore();
+    checkBackup('fresh empty view clears previous errors', ($v['restore_error'] ?? null) === '' && $v['cmd'] === '');
     $shell = "'php' -f '/panel files/framework/shell.php'";
     unset($GLOBALS['node_cfg']);
     $v = $ctl->addForm();
@@ -155,7 +180,13 @@ foreach (['missing', 'blank', 'encoding'] as $mode) {
 }
 $r = endpoint('vhosts');
 checkBackup('valid contiguous vhost list', $r === ['vhs' => [['name' => 'site-1'], ['name' => 'site.3']], 'count' => 2]);
-checkBackup('failed vhost list', endpoint('none') === ['vhs' => [], 'count' => 0]);
+foreach (['none', 'exception'] as $mode) {
+    $r = endpoint($mode);
+    checkBackup("$mode: preserve empty list contract and identify failure",
+        $r === ['vhs' => [], 'count' => 0, 'error' => 'LIST_UNAVAILABLE']);
+}
+checkBackup('empty vhost list is not a query failure', endpoint('empty') === ['vhs'=>[], 'count'=>0]);
+checkBackup('unique vhosts in original order', endpoint('duplicate') === ['vhs'=>[['name'=>'a'],['name'=>'2']], 'count'=>2]);
 // Use only a local fixture when WMI is unavailable; never query the host's real WMI service.
 require $web . '/framework/lib/sysinfo.lib.php';
 if (!class_exists('COM', false)) {

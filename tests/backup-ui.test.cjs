@@ -166,3 +166,69 @@ test('command: preserve a final response when the same transport completes twice
     assert.equal(view.heading,'备份命令已生成，尚未执行');
     assert.equal(view.body.label,'current command');
 });
+
+
+const restoreTemplate = fs.readFileSync(path.join(__dirname, '../data/kangle/nodewww/webftp/admin/view/default/backup/restore.html'), 'utf8');
+const restoreScript = restoreTemplate.match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^var dir = .*;$/m, "var dir = '20260102.01';");
+function wizard() {
+    const requests = [], dialogs = [], button = {prop(k, v){this[k] = v;}}, status = {text(v){this.value=v;}};
+    function $(key) {
+        if (key === '#restore_pick_site') return button;
+        if (key === '#restore_status') return status;
+        return {text(value){this.value=value;return this;},html(){return this.value;}};
+    }
+    $.ajax = opts => requests.push(opts);
+    const ctx = {$, confirm:()=>true, alert:()=>{}, art:{dialog(opts){dialogs.push(opts);return opts;}}};
+    vm.runInNewContext(restoreScript,ctx);
+    return {ctx,requests,dialogs,button,status,show:ctx.show_vhost};
+}
+const twoSites = {vhs:[{name:'shop-1.test'},{name:'2'}],count:2};
+
+test('restore: cancellation and missing backup do not issue a lookup', () => {
+    const {ctx,requests,show}=wizard();
+    ctx.confirm=()=>false;show();ctx.confirm=()=>true;ctx.dir='';show();
+    assert.equal(requests.length,0);
+});
+
+test('restore: one lookup, explicit single-site links and no stale completion', () => {
+    const {show,requests,dialogs,button}=wizard();show();show();
+    assert.equal(requests.length,1);assert.equal(button.disabled,true);
+    assert.equal(requests[0].url,'?c=backup&a=getVhosts');
+    requests[0].success(twoSites);requests[0].success(twoSites);
+    assert.equal(button.disabled,false);assert.equal(dialogs.length,1);
+    const hrefs=Array.from(dialogs[0].content.matchAll(/href="([^"]+)"/g), m=>m[1]);
+    assert.deepEqual(hrefs,['shop-1.test','2'].map(n=>'?c=backup&a=restore&dir=20260102.01&vhost='+n));
+});
+
+test('restore: timeout can be retried; a late reply cannot replace the retry', () => {
+    const {show,requests,dialogs,button,status}=wizard();show();
+    assert.equal(requests[0].timeout,30000);requests[0].error({},'timeout');
+    assert.equal(button.disabled,false);assert.match(status.value,/超时/);show();
+    requests[0].success(twoSites);assert.equal(dialogs.length,0);assert.equal(button.disabled,true);
+    requests[1].success(twoSites);assert.equal(dialogs.length,1);assert.equal(button.disabled,false);
+});
+
+test('restore: empty inventory and failed lookup are distinct', () => {
+    const {show,requests,dialogs,status}=wizard();show();requests[0].success({count:0,vhs:[]});
+    assert.match(status.value,/没有/);show();requests[1].success({error:'LIST_UNAVAILABLE',count:0,vhs:[]});
+    assert.match(status.value,/失败/);assert.equal(dialogs.length,0);
+});
+
+test('restore: invalid responses never emit partial or full-site links', () => {
+    for (const value of [null, {}, {vhs:[],count:5}, {vhs:[null],count:1}, {vhs:[{name:'0'}],count:1},
+        {vhs:[{name:'a'},{name:'a'}],count:2}, {vhs:[{name:'a'},{}],count:2}]) {
+        const {show,requests,dialogs,status,button}=wizard();show();
+        assert.doesNotThrow(()=>requests[0].success(value));assert.equal(dialogs.length,0);
+        assert.match(status.value,/重试|重新读取/);assert.equal(button.disabled,false);
+    }
+});
+
+test('restore: startup errors, changed selection and dialog failure allow retry', () => {
+    const {ctx,requests,dialogs,button,show,status}=wizard();const start=ctx.$.ajax;
+    ctx.$.ajax=()=>{throw new Error('offline');};assert.doesNotThrow(show);assert.equal(button.disabled,false);
+    ctx.$.ajax=start;show();ctx.dir='20260103f';requests[0].success(twoSites);
+    assert.equal(dialogs.length,0);assert.match(status.value,/变化/);
+    ctx.art.dialog=()=>{throw new Error('dialog');};show();requests[1].success(twoSites);
+    assert.equal(button.disabled,false);assert.match(status.value,/重试/);
+});

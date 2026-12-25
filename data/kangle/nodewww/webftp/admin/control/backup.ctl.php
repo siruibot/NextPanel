@@ -39,15 +39,20 @@ class BackupControl extends control
 		// 远程备份目录列举需等待 FTP 连接/列表返回，只读会话：先释放文件会话锁。
 		ep_session_release_lock();
 
-		if ($backup_save_place === 'r') {
-			$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
-		}
-		else {
-			// 只读向导：目录由备份任务创建，不由查看页面的请求创建。
-			$listdir = apicall('restore', 'listLocalDirFile', array($backup_dir));
+		// 目录由备份任务创建。读取异常和失败返回值都应清空上一次的选择。
+		try {
+			if ($backup_save_place === 'r') {
+				$listdir = apicall('restore', 'listFtpDirFile', array($ftp_dir));
+			} else {
+				$listdir = apicall('restore', 'listLocalDirFile', array($backup_dir));
+			}
+		} catch (Exception $e) {
+			$listdir = false;
 		}
 
+		$listingFailed = false;
 		if (!is_array($listdir)) {
+			$listingFailed = true;
 			$listdir = array();
 		}
 
@@ -70,20 +75,29 @@ class BackupControl extends control
 		 * 先给空串兜底，携带 dir 的分支再覆盖。 */
 		$this->_tpl->assign('dir', '');
 		$this->_tpl->assign('cmd', '');
+		$this->_tpl->assign('restore_site', '');
+		$this->_tpl->assign('restore_error', '');
+		if ($listingFailed) {
+			$this->_tpl->assign('restore_error', '读取备份目录失败，请检查存储配置后重试。');
+			return $this->fetch('backup/restore.html');
+		}
 
-		if (!empty($_REQUEST['dir'])) {
+		if (array_key_exists('dir', $_REQUEST)) {
 			// 与 RestoreAPI::restore 的单层目录约束一致，过期选择或列举失败时不提供命令。
 			$dir = ep_request_str('dir');
 			if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/D', $dir)
-				|| strpos($dir, '..') !== false || !in_array($dir, $listdir, true)) {
+				|| $dir === '0' || strpos($dir, '..') !== false || !in_array($dir, $listdir, true)) {
+				$this->_tpl->assign('restore_error', '所选备份不存在或已过期，请重新选择。');
 				return $this->fetch('backup/restore.html');
 			}
 
+			$vhost = '';
 			$vhost_arg = '';
 			if (array_key_exists('vhost', $_REQUEST)) {
 				$vhost = ep_request_str('vhost');
 				// 仅完全省略 vhost 才表示全站；无效选择不能扩大恢复范围。
 				if (!$this->validRestoreVhost($vhost)) {
+					$this->_tpl->assign('restore_error', '网站选择无效，未生成恢复命令。');
 					return $this->fetch('backup/restore.html');
 				}
 				$vhost_arg = ' ' . escapeshellarg($vhost);
@@ -91,6 +105,7 @@ class BackupControl extends control
 
 			$cmd = $this->panelShell();
 			if ($cmd === false) {
+				$this->_tpl->assign('restore_error', '未能生成恢复命令，请检查面板 CLI 配置。');
 				return $this->fetch('backup/restore.html');
 			}
 			if (strncasecmp(PHP_OS, 'WIN', 3) != 0) {
@@ -99,6 +114,7 @@ class BackupControl extends control
 			$cmd .= ' restore ' . escapeshellarg($dir) . $vhost_arg;
 			$this->_tpl->assign('dir', $dir);
 			$this->_tpl->assign('cmd', $cmd);
+			$this->_tpl->assign('restore_site', $vhost);
 		}
 
 		return $this->fetch('backup/restore.html');
@@ -118,17 +134,22 @@ class BackupControl extends control
 
 	public function getVhosts()
 	{
-		$rows = apicall('vhost', 'get', array(null, 'rows', array('name')));
+		try {
+			$rows = apicall('vhost', 'get', array(null, 'rows', array('name')));
+		} catch (Exception $e) {
+			$rows = false;
+		}
+		// 失败不能伪装成“没有网站”。保留旧客户端依赖的数组和计数。
+		if (!is_array($rows)) {
+			exit(json_encode(array('vhs' => array(), 'count' => 0, 'error' => 'LIST_UNAVAILABLE')));
+		}
 		$vhs = array();
-		// 重新编号，确保 JSON 始终为前端可按 length 遍历的数组。
-		if (is_array($rows)) {
-			foreach ($rows as $row) {
-				if (is_array($row) && isset($row['name']) && $this->validRestoreVhost($row['name'])) {
-					$vhs[] = array('name' => $row['name']);
-				}
+		foreach ($rows as $row) {
+			if (is_array($row) && isset($row['name']) && $this->validRestoreVhost($row['name'])) {
+				$vhs[$row['name']] = array('name' => $row['name']);
 			}
 		}
-		exit(json_encode(array('vhs' => $vhs, 'count' => count($vhs))));
+		exit(json_encode(array('vhs' => array_values($vhs), 'count' => count($vhs))));
 	}
 
 	public function addForm()

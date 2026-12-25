@@ -1,37 +1,80 @@
 {{include file='common/head.html'}}
 <script>
 var dir = '{{$dir|escape:'javascript'}}';
+var restoreRequest = null;
 function show_vhost()
 {
-	if (confirm("恢复单个网站必需是已经存在的账号，并且有数据库需创建好数据库")=== false) {
-		return ;
-	}	
-	$.ajax({
-		url:'?c=backup&a=getVhosts',
-		dataType:'json',
-		success:function(ret) {
-			var vhs = ret['vhs'] || [];
-			if (vhs.length === 0) {
-				alert("没有网站");
+	if (restoreRequest || !dir) return;
+	if (!confirm('恢复单个网站前，请确认账号已存在；如需恢复数据库，请先创建数据库。')) return;
+	var request = {dir: dir};
+	var button = $('#restore_pick_site');
+	var status = $('#restore_status');
+	restoreRequest = request;
+	button.prop('disabled', true);
+	status.text('正在读取网站列表…');
+
+	function finish(message) {
+		if (restoreRequest !== request) return false;
+		restoreRequest = null;
+		button.prop('disabled', false);
+		status.text(message);
+		return true;
+	}
+	function receive(ret) {
+		if (restoreRequest !== request) return;
+		if (dir !== request.dir) {
+			finish('备份选择已变化，请重新读取网站列表。');
+			return;
+		}
+		if (!ret || ret.error || !Array.isArray(ret.vhs) || ret.count !== ret.vhs.length) {
+			finish('读取网站列表失败，请重试。');
+			return;
+		}
+		if (!ret.count) {
+			finish('没有可供恢复的网站。');
+			return;
+		}
+		var seen = Object.create(null);
+		var links = [];
+		var prefix = '?c=backup&a=restore&dir=' + encodeURIComponent(request.dir) + '&vhost=';
+		for (var i = 0; i < ret.vhs.length; i++) {
+			var row = ret.vhs[i];
+			var name = row && row.name;
+			if (typeof name !== 'string' || !name || name === '0' || /[^A-Za-z0-9._-]/.test(name) || seen[name]) {
+				finish('网站列表不完整，请重新读取。');
 				return;
 			}
-			var html = '<ul class="epdlg-list">';
-			for (var i = 0; i < vhs.length; i++) {
-				var name = String(vhs[i]['name']);
-				html += '<li><a href="?c=backup&a=restore&dir=' + encodeURIComponent(dir) +
-					'&vhost=' + encodeURIComponent(name) + '">' +
-					$('<div>').text(name).html() + '</a></li>';
-			}
-			html += '</ul>';
-			art.dialog({id:'restore_vhost', title:'选择要恢复的网站', content: html, icon: 'question', lock: true});
+			seen[name] = true;
+			links.push('<li><a href="' + prefix + encodeURIComponent(name) + '">' + $('<div>').text(name).html() + '</a></li>');
 		}
-	});
+		try {
+			var dialog = art.dialog({id:'restore_vhost', title:'选择要恢复的网站',
+				content:'<ul class="epdlg-list">' + links.join('') + '</ul>', icon:'question', lock:true});
+			finish(dialog ? '' : '未能打开网站列表，请重试。');
+		} catch (err) {
+			finish('未能打开网站列表，请重试。');
+		}
+	}
+	try {
+		$.ajax({
+			url:'?c=backup&a=getVhosts', dataType:'json', timeout:30000,
+			success:receive,
+			error:function(xhr, reason) {
+				finish(reason === 'timeout' ? '读取网站列表超时，请重试。' : '读取网站列表失败，请重试。');
+			}
+		});
+	} catch (err) {
+		finish('未能发出请求，请重试。');
+	}
 }
 </script>
 <div class="ep-content">
   <div class="ep-card" id='restore'>
     <div class="ep-card-header"><h3>自动恢复向导</h3></div>
     <div class="ep-card-body">
+      {{if $restore_error|default:''}}
+      <p role="alert" class="ep-text-danger">{{$restore_error|escape}}</p>
+      {{/if}}
       {{if $listdir && count($listdir) > 0}}
       <div class="ep-table-responsive">
         <table class="table" cellpadding="0" cellspacing="0">
@@ -50,7 +93,7 @@ function show_vhost()
           </tbody>
         </table>
       </div>
-      {{else}}
+      {{elseif !($restore_error|default:'')}}
       <div class="ep-empty">
         <div class="ep-empty-icon"><i data-lucide="archive-x"></i></div>
         <h4>暂无备份文件</h4>
@@ -66,9 +109,10 @@ function show_vhost()
   {{if $cmd}}
   <div class="ep-card">
     <div class="ep-card-body">
-      <p class="ep-text-danger">由于恢复数据时运行时间超过PHP限制，请在命令行下运行以下命令来恢复
-        <button type="button" class="ep-linklike" data-ep-call="show_vhost">恢复单个网站</button>
-      </p>
+      <p class="ep-text-danger">{{if $restore_site|default:''}}恢复单个网站：{{$restore_site|escape}}{{else}}恢复范围：全部网站{{/if}}</p>
+      <p>以下命令尚未执行。请先核对备份和恢复范围，再到命令行运行。</p>
+      <button type="button" class="ep-linklike" id="restore_pick_site" data-ep-call="show_vhost">恢复单个网站</button>
+      <p id="restore_status" role="status" aria-live="polite"></p>
       <pre class="ep-code-panel"><code>{{$cmd|escape}}</code></pre>
     </div>
   </div>

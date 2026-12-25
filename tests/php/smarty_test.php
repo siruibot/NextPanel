@@ -153,6 +153,35 @@ foreach (array('admin', 'vhost') as $app) {
 		}
 		smarty_test_check($app . ' ' . $label . ' 无告警且内容正确', !$issues && strpos($html, $marker) !== false, implode('; ', array_unique($issues)));
 	}
+	if ($app === 'admin') {
+		// Render the production wizard in successive states, not just its compiled form.
+		foreach (array(
+			array('全站', 'restore demo', '', '', '恢复范围：全部网站', '恢复单个网站：'),
+			array('单站', 'restore demo shop-1', 'shop-1', '', '恢复单个网站：shop-1', '恢复范围：全部网站'),
+			array('读取失败', '', '', '目录读取失败', '目录读取失败', '暂无备份文件'),
+			array('无备份', '', '', '', '暂无备份文件', '恢复范围：全部网站'),
+		) as $state) {
+			list($label, $command, $site, $message, $visible, $absent) = $state;
+			$smarty->assign(array('cmd' => $command, 'restore_site' => $site, 'restore_error' => $message,
+				'dir' => $command ? '20260101f' : '', 'listdir' => $command ? array('20260101f') : array(),
+				'backup_dir' => '/backup/', 'backup_save_place' => 'l'));
+			$issues = array();
+			set_error_handler(function ($level, $message) use (&$issues) {
+				$issues[] = $message;
+				return true;
+			});
+			try {
+				$html = $smarty->fetch('backup/restore.html');
+			} finally {
+				restore_error_handler();
+			}
+			smarty_test_check('恢复向导：' . $label, !$issues && strpos($html, $visible) !== false
+				&& strpos($html, $absent) === false
+				&& (strpos($html, 'id="restore_pick_site"') !== false) === ($command !== '')
+				&& (strpos($html, '<code>restore demo') !== false) === ($command !== ''),
+				implode('; ', array_unique($issues)));
+		}
+	}
 	$smarty->assign('lang', array('header_menu_toggle' => '<Menu>', 'role_vhost_user' => '<User>'));
 	$html = $smarty->fetch('common/head.html');
 	smarty_test_check($app . ' 菜单和角色备用文案转义', strpos($html, 'aria-label="&lt;Menu&gt;"') !== false
