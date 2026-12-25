@@ -77,9 +77,23 @@ class BackupControl extends control
 		$this->_tpl->assign('cmd', '');
 		$this->_tpl->assign('restore_site', '');
 		$this->_tpl->assign('restore_error', '');
+		$this->_tpl->assign('restore_invalid_site', false);
 		if ($listingFailed) {
 			$this->_tpl->assign('restore_error', '读取备份目录失败，请检查存储配置后重试。');
 			return $this->fetch('backup/restore.html');
+		}
+
+		// 切换备份时也要保留单站范围，不能依赖上一条命令是否生成成功。
+		$vhost_arg = '';
+		if (array_key_exists('vhost', $_REQUEST)) {
+			$vhost = is_string($_REQUEST['vhost']) ? ep_request_str('vhost') : '';
+			if (!$this->validRestoreVhost($vhost)) {
+				$this->_tpl->assign('restore_invalid_site', true);
+				$this->_tpl->assign('restore_error', '网站选择无效，未生成恢复命令。');
+				return $this->fetch('backup/restore.html');
+			}
+			$this->_tpl->assign('restore_site', $vhost);
+			$vhost_arg = ' ' . escapeshellarg($vhost);
 		}
 
 		if (array_key_exists('dir', $_REQUEST)) {
@@ -89,18 +103,6 @@ class BackupControl extends control
 				|| $dir === '0' || strpos($dir, '..') !== false || !in_array($dir, $listdir, true)) {
 				$this->_tpl->assign('restore_error', '所选备份不存在或已过期，请重新选择。');
 				return $this->fetch('backup/restore.html');
-			}
-
-			$vhost = '';
-			$vhost_arg = '';
-			if (array_key_exists('vhost', $_REQUEST)) {
-				$vhost = ep_request_str('vhost');
-				// 仅完全省略 vhost 才表示全站；无效选择不能扩大恢复范围。
-				if (!$this->validRestoreVhost($vhost)) {
-					$this->_tpl->assign('restore_error', '网站选择无效，未生成恢复命令。');
-					return $this->fetch('backup/restore.html');
-				}
-				$vhost_arg = ' ' . escapeshellarg($vhost);
 			}
 
 			$cmd = $this->panelShell();
@@ -114,7 +116,6 @@ class BackupControl extends control
 			$cmd .= ' restore ' . escapeshellarg($dir) . $vhost_arg;
 			$this->_tpl->assign('dir', $dir);
 			$this->_tpl->assign('cmd', $cmd);
-			$this->_tpl->assign('restore_site', $vhost);
 		}
 
 		return $this->fetch('backup/restore.html');

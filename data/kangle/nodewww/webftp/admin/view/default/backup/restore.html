@@ -75,6 +75,13 @@ function show_vhost()
       {{if $restore_error|default:''}}
       <p role="alert" class="ep-text-danger">{{$restore_error|escape}}</p>
       {{/if}}
+      {{if $restore_site|default:''}}
+      <p>当前仅恢复网站 <strong>{{$restore_site|escape}}</strong>，切换备份会保留此范围。
+        <a href="?c=backup&amp;a=restore">清除单站选择，重新选择全站备份</a>
+      </p>
+      {{elseif $restore_invalid_site|default:false}}
+      <p><a href="?c=backup&amp;a=restore">清除无效选择，返回备份列表</a></p>
+      {{/if}}
       {{if $listdir && count($listdir) > 0}}
       <div class="ep-table-responsive">
         <table class="table" cellpadding="0" cellspacing="0">
@@ -84,7 +91,13 @@ function show_vhost()
           <tbody>
             {{for $i=0;$i < count($listdir);$i++}}
             <tr>
-              <td><a href='?c=backup&a=restore&dir={{$listdir[$i]|escape:'url'}}'>{{$listdir[$i]|escape}}</a></td>
+              <td>
+                {{if $restore_invalid_site|default:false}}
+                {{$listdir[$i]|escape}}
+                {{else}}
+                <a href="?c=backup&amp;a=restore&amp;dir={{$listdir[$i]|escape:'url'}}{{if $restore_site|default:''}}&amp;vhost={{$restore_site|escape:'url'}}{{/if}}">{{$listdir[$i]|escape}}</a>
+                {{/if}}
+              </td>
               <td>{{substr($listdir[$i],0,4)}}-{{substr($listdir[$i],4,2)}}-{{substr($listdir[$i],6,2)}}
                 {{if substr($listdir[$i],-1)!='f'}}.{{intval(substr($listdir[$i],9))}}H{{/if}}</td>
               <td>{{if substr($listdir[$i],-1)=='f'}}全备份{{else}}增量备份{{/if}}</td>

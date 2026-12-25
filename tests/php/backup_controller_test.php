@@ -126,6 +126,31 @@ try {
     checkBackup('remote listing', $listing === ['listFtpDirFile', ['archives']]);
     checkBackup('single restore retains target', $v['cmd'] === $full . ' ' . escapeshellarg('shop-1.test'));
     checkBackup('selected single site is explicit', ($v['restore_site'] ?? null) === 'shop-1.test');
+    $_REQUEST = ['vhost' => 'shop-1.test'];
+    $v = $ctl->restore();
+    checkBackup('a site can be selected before an archive', $v['cmd'] === '' && $v['restore_site'] === 'shop-1.test');
+    $_REQUEST['dir'] = 'expired';
+    $v = $ctl->restore();
+    checkBackup('expired archive retains site but no command', $v['cmd'] === '' && $v['restore_site'] === 'shop-1.test' && $v['restore_error'] !== '');
+    $_REQUEST['dir'] = '20260102.01';
+    $v = $ctl->restore();
+    checkBackup('new backup still targets the same site', $v['cmd'] === $prefix . $shell . ' restore '
+        . escapeshellarg('20260102.01') . ' ' . escapeshellarg('shop-1.test'));
+    $savedShell = $shell;
+    $shell = false;
+    $v = $ctl->restore();
+    checkBackup('missing CLI does not change scope', $v['cmd'] === '' && $v['restore_site'] === 'shop-1.test');
+    $shell = $savedShell;
+    foreach ([true, 1, null, [], '0', ''] as $target) {
+        $_REQUEST['vhost'] = $target;
+        $v = $ctl->restore();
+        checkBackup('invalid scope blocks archive navigation', $v['cmd'] === '' && !empty($v['restore_invalid_site']) && $v['restore_site'] === '');
+    }
+    $_REQUEST = [];
+    $v = $ctl->restore();
+    checkBackup('reset drops scope without generating a command', $v['cmd'] === '' && $v['restore_site'] === '' && empty($v['restore_invalid_site']));
+    $_REQUEST = ['dir' => '20260101f'];
+    checkBackup('full restore still requires an archive', $ctl->restore()['cmd'] === $full);
     foreach (['', '0', 'not a site', ['site']] as $i => $invalid) {
         $_REQUEST['vhost'] = $invalid;
         checkBackup("invalid target $i never becomes a full restore", $ctl->restore()['cmd'] === '');

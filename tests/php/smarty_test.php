@@ -154,6 +154,39 @@ foreach (array('admin', 'vhost') as $app) {
 		smarty_test_check($app . ' ' . $label . ' 无告警且内容正确', !$issues && strpos($html, $marker) !== false, implode('; ', array_unique($issues)));
 	}
 	if ($app === 'admin') {
+		// Parse the actual navigation URLs, including HTML entity and query decoding.
+		$archives = array('20260101f', '20260102.01');
+		foreach (array(
+			array('单站', 'shop-1.test', false, ''),
+			array('单站旧备份已失效', 'shop-1.test', false, '过期'),
+			array('数字站点', '2', false, ''),
+			array('无效选择', '', true, '无效'),
+			array('全站', '', false, ''),
+		) as $scope) {
+			list($label, $site, $invalid, $error) = $scope;
+			$smarty->assign(array('dir' => '', 'cmd' => '', 'listdir' => $archives,
+				'restore_site' => $site, 'restore_invalid_site' => $invalid, 'restore_error' => $error,
+				'backup_dir' => '/backup/', 'backup_save_place' => 'l'));
+			$html = $smarty->fetch('backup/restore.html');
+			preg_match_all('~<a\s+href=["\x27]([^"\x27]+)["\x27]~i', $html, $links);
+			$targets = array();
+			$reset = false;
+			foreach ($links[1] as $link) {
+				$query = parse_url(html_entity_decode($link, ENT_QUOTES, 'UTF-8'), PHP_URL_QUERY);
+				if (!is_string($query)) continue;
+				parse_str($query, $params);
+				if (($params['c'] ?? '') !== 'backup' || ($params['a'] ?? '') !== 'restore') continue;
+				if (isset($params['dir'])) {
+					$targets[] = array($params['dir'], $params['vhost'] ?? null);
+				} elseif (!isset($params['vhost'])) {
+					$reset = true;
+				}
+			}
+			$expected = array();
+			if (!$invalid) foreach ($archives as $archive) $expected[] = array($archive, $site === '' ? null : $site);
+			smarty_test_check('恢复切换：' . $label, $targets === $expected
+				&& (!$invalid && $site === '' || $reset), json_encode($targets));
+		}
 		// Render the production wizard in successive states, not just its compiled form.
 		foreach (array(
 			array('全站', 'restore demo', '', '', '恢复范围：全部网站', '恢复单个网站：'),
