@@ -75,6 +75,20 @@ function domain_import()
 		error.text('请输入要导入的域名');
 		return false;
 	}
+	// Match the controller's nonblank lines and preserve duplicate domains in order.
+	var expected = [];
+	var lines = /[^\r\n]+/g;
+	var line;
+	while ((line = lines.exec(values)) !== null) {
+		var text = line[0].replace(/^[ \t\v\0]+/, '');
+		if (!text) continue;
+		if (expected.length === 200) {
+			error.text('每次最多导入 200 行，请分批提交');
+			return false;
+		}
+		var name = text.split(/[ \t]/, 1)[0].replace(/[\v\0]+$/, '');
+		expected.push(name.replace(/[A-Z]/g, function(c) { return c.toLowerCase(); }));
+	}
 	domain_import_pending = true;
 	controls.prop('disabled', true);
 	if (window.epToast) {
@@ -94,8 +108,9 @@ function domain_import()
 			error.text((ret && ret.msg) || '批量导入没有可处理的域名');
 			return;
 		}
-		if (!ret.items.every(function(item) {
-			return item && typeof item.ok === 'boolean' && typeof item.domain === 'string' && typeof item.msg === 'string';
+		if (ret.items.length !== expected.length || !ret.items.every(function(item, index) {
+			return item && typeof item.ok === 'boolean' && item.domain === expected[index]
+				&& typeof item.msg === 'string' && item.msg.trim() !== '';
 		})) {
 			error.text('未收到完整结果，请先核对域名绑定情况再重试');
 			return;
@@ -161,7 +176,7 @@ function domain_edit(val)
 		dataType: "json",
 		success:function(data){
 			if (revision !== domain_edit_revision) return;
-			if(data && data.code == 0){
+			if (data && (data.code === 0 || data.code === '0') && typeof data.subdir === 'string') {
 				$("#domain").val(val);
 				$("#domain").prop("disabled", true);
 				$("#subdir").val(data.subdir);

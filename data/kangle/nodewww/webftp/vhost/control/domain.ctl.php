@@ -357,7 +357,9 @@ class DomainControl extends Control
 		$last_ip = '';
 
 		foreach ($rows as $row) {
+			// Structured clients correlate results by position, including invalid rows.
 			if (!is_array($row)) {
+				$out['items'][] = array('domain' => '', 'ok' => false, 'msg' => '绑定行格式错误');
 				continue;
 			}
 
@@ -367,6 +369,7 @@ class DomainControl extends Control
 			$proto = $proto === '' ? 'http' : $proto;
 
 			if ($d === '') {
+				$out['items'][] = array('domain' => '', 'ok' => false, 'msg' => '域名不能为空');
 				continue;
 			}
 

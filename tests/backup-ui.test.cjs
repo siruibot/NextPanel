@@ -20,6 +20,7 @@ function setup(confirm = true) {
     };
     const api={$, confirm:()=>confirm,art:{dialog(options) {view.initial=options;return view;}}};
     vm.runInNewContext(script,api,{filename:'backup/index.html'});
+    view.request = api.backup_now;
     api.backup_now();
     return view;
 }
@@ -43,4 +44,16 @@ test('empty and error responses are never displayed as success',()=>{
 });
 test('network failure does not imply a failed backup operation',()=>{
     const v=setup();v.reject();assert.equal(v.heading,'生成备份命令失败');assert.equal(v.esc,true);
+});
+
+test('a late command or error cannot overwrite a newer backup dialog', () => {
+    const v = setup();
+    const lateSuccess = v.receive;
+    const lateFailure = v.reject;
+    v.request();
+    v.receive({result:true, code:'OK', msg:'current command'});
+    lateSuccess({result:true, code:'OK', msg:'obsolete command'});
+    lateFailure();
+    assert.equal(v.body.label,'current command');
+    assert.equal(v.heading,'备份命令已生成，尚未执行');
 });

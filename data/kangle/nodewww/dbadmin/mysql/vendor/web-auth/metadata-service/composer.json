@@ -24,15 +24,13 @@
         "psr/http-factory": "^1.0",
         "psr/log": "^1.1"
     },
-    "suggest": {
-        "psr/log-implementation": "Recommended to receive logs from the library"
-    },
     "autoload": {
         "psr-4": {
             "Webauthn\\MetadataService\\": "src/"
         }
     },
     "suggest": {
+        "psr/log-implementation": "Recommended to receive logs from the library",
         "web-token/jwt-key-mgmt": "Mandatory for fetching Metadata Statement from distant sources",
         "web-token/jwt-signature-algorithm-ecdsa": "Mandatory for fetching Metadata Statement from distant sources"
     }

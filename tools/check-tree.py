@@ -28,7 +28,32 @@ DIAG = re.compile(r'^\s*(?:(?:PHP )?(?:Warning|Fatal error|Parse error|Notice|De
 
 
 ANSI_COLOR = re.compile(r'\x1b\[[0-9;]*m')
-FAILED_COUNT = re.compile(r'(?:\bFAIL\s*=\s*[1-9]\d*\b|(?:^|,\s*)[1-9]\d*\s+FAIL\s*$)', re.M)
+# Counter summaries can contain both failures and skips, in either order.
+# Only parse counts in test output; a syntax tool may quote the checked source.
+def counter_pattern(label: str) -> re.Pattern[str]:
+    return re.compile(
+        rf'\b{label}[ \t]*[:=][ \t]*0*[1-9]\d*\b|'
+        rf'(?:^|[:,])[ \t]*0*[1-9]\d*[ \t]+{label}\b(?=[ \t]*(?:,|\r?$))',
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+
+FAILED_COUNT = counter_pattern(r'FAIL(?:ED)?')
+SKIPPED_COUNT = counter_pattern(r'SKIP(?:PED)?')
+FAIL_LABEL = re.compile(r'^[ \t]*FAIL(?:ED)?:', re.IGNORECASE | re.MULTILINE)
+ZERO_COUNTER = re.compile(
+    r'^[ \t]*(?:FAIL(?:ED)?|SKIP(?:PED)?)[ \t]*[:=][ \t]*0+[ \t]*\r?$',
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f'duplicate JSON key: {key[:100]!r}')
+        obj[key] = value
+    return obj
 
 
 def reject_constant(value: str) -> None:
@@ -44,13 +69,20 @@ def inventory(root: Path) -> list[str]:
 
 
 def classify(code: int, output: str, test: bool) -> str:
+    if code:
+        return 'fail'
     output = ANSI_COLOR.sub('', output)
-    if code or DIAG.search(output) or (test and FAILED_COUNT.search(output)):
-        return 'fail' if code else 'diagnostic'
-    if test and SKIP.search(output):
-        return 'skip-or-partial'
-    if test and not output.strip():
+    if DIAG.search(output):
+        return 'diagnostic'
+    if not test:
+        return 'pass'
+    if not output.strip():
         return 'silent-zero'
+    summary = ZERO_COUNTER.sub('', output)
+    if FAIL_LABEL.search(summary) or FAILED_COUNT.search(summary):
+        return 'diagnostic'
+    if SKIP.search(summary) or SKIPPED_COUNT.search(summary):
+        return 'skip-or-partial'
     return 'pass'
 
 
@@ -110,7 +142,8 @@ def main() -> int:
             if kind == 'python':
                 compile(path.read_bytes(),name,'exec',dont_inherit=True)
             elif kind == 'json':
-                json.loads(path.read_text(encoding='utf-8-sig'), parse_constant=reject_constant)
+                json.loads(path.read_text(encoding='utf-8-sig'), parse_constant=reject_constant,
+                           object_pairs_hook=unique_object)
             else:
                 args = {'php':['-n','-d','short_open_tag=1','-l'], 'shell':['-n','--'], 'js':['--check'],
                         'test':['-d','display_errors=1','-d','log_errors=0']}[kind]
@@ -131,7 +164,8 @@ def main() -> int:
         row = {'kind':kind,'file':name,'status':status,'exit':code,'ms':round(1000*(time.monotonic()-start))}
         if status != 'pass' or kind == 'test':
             output = output.replace(str(root),'<root>').strip()
-            details = [line for line in output.splitlines() if SKIP.match(line) or DIAG.match(line)]
+            details = [line for line in output.splitlines()
+                       if classify(0, line, kind == 'test') in ('diagnostic', 'skip-or-partial')]
             row['output'] = ('\n'.join(details) or output)[-1600:]
         return row
 

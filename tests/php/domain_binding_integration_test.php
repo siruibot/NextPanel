@@ -151,6 +151,20 @@ $db->exec("UPDATE vhost SET cdn=0,subdir_flag=1,max_subdir=1,domain=2 WHERE name
 verifyBinding('sole directory can be renamed at capacity', saveBinding('one.test','www') === '成功' && saveBinding('one.test','other') === '成功');
 verifyBinding('shared directory still counted', saveBinding('two.test','other') === '成功' && rejectedBinding('one.test','third'));
 verifyBinding('reusing directory at both limits', saveBinding('two.test','other') === '成功');
+// Structured callers align the result with the input row, including malformed rows.
+$invalid = array(null, array(), 'not a row', array('domain' => ''), array('domain' => array('bad')));
+$snapshot = bindingRows();
+$result = submitBinding('addBatch', array('rows' => $invalid));
+verifyBinding('structured: every invalid row gets a result', $result['code'] === 200 && count($result['items']) === count($invalid));
+verifyBinding('structured: no writes or reloads for invalid rows', !$events && $snapshot === bindingRows());
+verifyBinding('structured: every error has a reason', array_column($result['items'], 'ok') === array_fill(0, 5, false)
+    && array_column($result['items'], 'domain') === array_fill(0, 5, '')
+    && count(array_filter(array_column($result['items'], 'msg'), function ($msg) { return is_string($msg) && trim($msg) !== ''; })) === 5);
+$mixed = array(null, array('domain' => 'ONE.TEST', 'subdir' => 'other'), array(), array('domain' => 'two.test'));
+$result = submitBinding('addBatch', array('rows' => $mixed, 'replace' => 1));
+verifyBinding('structured: errors retain positions and do not discard last successful directory',
+    array_column($result['items'], 'domain') === array('', 'one.test', '', 'two.test')
+    && array_column($result['items'], 'ok') === array(false, true, false, true));
 $db->exec("UPDATE vhost SET domain=0 WHERE name='shop'");
 verifyBinding('disabled plan still forbids edits', rejectedBinding('one.test','other'));
 echo "domain_binding_integration_test: FAIL=$failed\n";

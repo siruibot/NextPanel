@@ -25,11 +25,14 @@ function check_binlog()
 		}
 	});
 }
+var backup_command_revision = 0;
 function backup_now()
 {
 	if (confirm("生成全量备份命令？生成后还需在容器内手动执行。") !== true) {
 		return;
 	}
+	// The dialog ID is reused if the user closes and reopens it during a request.
+	var revision = ++backup_command_revision;
 	var dlog = art.dialog({
 		id: 'backup_now',
 		title: '生成备份命令',
@@ -38,6 +41,7 @@ function backup_now()
 		esc: false
 	});
 	function showResult(ok, message) {
+		if (revision !== backup_command_revision) return;
 		dlog.esc = true;
 		dlog.title(ok ? '备份命令已生成，尚未执行' : '生成备份命令失败');
 		var body = $(ok ? '<pre>' : '<div>').text(message);

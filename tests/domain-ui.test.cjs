@@ -85,3 +85,53 @@ test('single: a network failure releases the button and reports an unknown outco
     assert.equal($('#button_import').disabled, false);
     assert.match(notices.join(' '), /核对/);
 });
+
+
+test('batch: never dismiss input for missing, extra, swapped or empty results', () => {
+    const a = {domain:'a.test', ok:true, msg:'成功'};
+    const b = {domain:'b.test', ok:false, msg:'冲突'};
+    for (const items of [[a], [a,b,a], [b,a], [a,a], [a,{...b,msg:''}]]) {
+        const {context, $, requests, results} = setup();
+        const input = ' A.TEST www\r\n\t\r\nb.test\tother ';
+        let closed = 0;
+        context.domain_import_dlg = {close(){closed++;}};
+        $('#domain_import_value').val(input);
+        context.domain_import();
+        requests[0].ok({code:200,items});
+        requests[0].end();
+        assert.equal(closed, 0);
+        assert.equal(results.length, 0);
+        assert.match($('#domain_import_error').message, /核对/);
+        assert.equal($('#domain_import_value').val(), input);
+        context.domain_import();
+        requests[1].ok({code:200,items:[a,b]});
+        requests[1].end();
+        assert.equal(closed, 1);
+        assert.equal(results.length, 1);
+    }
+});
+
+test('batch: limit is 200 nonblank lines, duplicates are significant', () => {
+    const {context, $, requests, results} = setup();
+    const input = 'a.test www\n\n'.repeat(200);
+    $('#domain_import_value').val(input + 'b.test other');
+    context.domain_import();
+    assert.equal(requests.length, 0);
+    assert.match($('#domain_import_error').message, /200/);
+    $('#domain_import_value').val(input);
+    context.domain_import();
+    assert.equal(requests.length, 1);
+    requests[0].ok({code:200,items:Array.from({length:200}, () => ({domain:'a.test',ok:true,msg:'成功'}))});
+    requests[0].end();
+    assert.equal(results.length, 1);
+});
+
+test('a malformed edit response preserves the previous selection', () => {
+    const {context, $, requests, notices} = setup();
+    $('#domain').val('previous.test');
+    context.domain_edit('broken.test');
+    requests[0].options.success({code:0,subdir:null});
+    assert.equal($('#domain').val(),'previous.test');
+    assert.equal(context.replace,0);
+    assert.equal(notices.length,1);
+});
