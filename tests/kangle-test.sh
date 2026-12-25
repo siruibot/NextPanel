@@ -12462,8 +12462,9 @@ grep -Fq "daocall('views', 'viewsAddNext'" "$R90_VIEWS" \
   && grep -Fq '$list = is_array($list) ? $list : array();' "$R90_VIEWS" \
   && ok "DNS 线路单条 INSERT SELECT 原子分配 id，同步非法 step 报错并兜底分页数组" \
   || bad "DNS 线路仍 MAX(id)+1 并发覆盖或非法 step 报成功"
-grep -Fq 'public function claimTask($id, $now = null)' "$R90_CDAO" \
-  && grep -Fq 'AND `next_run`<=' "$R90_CDAO" \
+# 直接调用两参数领取和手动重试，避免新增可选参数时把兼容改动误判为回归。
+run_offline_fixture cache_views_certtask_test 'PHP cache_views_certtask_test: PASS=[1-9][0-9]* FAIL=0' '证书任务领取到期条件、重试互斥与未匹配更新'
+grep -Fq 'AND `next_run`<=' "$R90_CDAO" \
   && grep -Fq "任务正在执行中，请稍后查看执行日志" "$R90_CERTAPI" \
   && grep -Fq "重置任务状态失败，请稍后重试" "$R90_CERTAPI" \
   && ok "证书任务 claimTask 校验 next_run 到期，manualRetry 不抢占运行中任务" \
