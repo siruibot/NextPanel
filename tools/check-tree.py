@@ -27,6 +27,14 @@ SKIP = re.compile(r'^\s*(?:\[(?:SKIP|跳过)\]|SKIP(?:PED)?(?:\s|:|$)|跳过[:�
 DIAG = re.compile(r'^\s*(?:(?:PHP )?(?:Warning|Fatal error|Parse error|Notice|Deprecated|Fatal|Error):|\[(?:FAIL|ERROR)\])', re.I | re.M)
 
 
+ANSI_COLOR = re.compile(r'\x1b\[[0-9;]*m')
+FAILED_COUNT = re.compile(r'(?:\bFAIL\s*=\s*[1-9]\d*\b|(?:^|,\s*)[1-9]\d*\s+FAIL\s*$)', re.M)
+
+
+def reject_constant(value: str) -> None:
+    raise ValueError(f'non-standard JSON literal: {value}')
+
+
 def inventory(root: Path) -> list[str]:
     if (root / '.git').exists():
         files = subprocess.check_output(['git','ls-files','--cached','--others','--exclude-standard','-z'],cwd=root)
@@ -36,7 +44,8 @@ def inventory(root: Path) -> list[str]:
 
 
 def classify(code: int, output: str, test: bool) -> str:
-    if code or DIAG.search(output):
+    output = ANSI_COLOR.sub('', output)
+    if code or DIAG.search(output) or (test and FAILED_COUNT.search(output)):
         return 'fail' if code else 'diagnostic'
     if test and SKIP.search(output):
         return 'skip-or-partial'
@@ -101,7 +110,7 @@ def main() -> int:
             if kind == 'python':
                 compile(path.read_bytes(),name,'exec',dont_inherit=True)
             elif kind == 'json':
-                json.loads(path.read_text(encoding='utf-8-sig'))
+                json.loads(path.read_text(encoding='utf-8-sig'), parse_constant=reject_constant)
             else:
                 args = {'php':['-n','-d','short_open_tag=1','-l'], 'shell':['-n','--'], 'js':['--check'],
                         'test':['-d','display_errors=1','-d','log_errors=0']}[kind]
@@ -117,7 +126,7 @@ def main() -> int:
                     output = proc.stdout.decode('utf-8','replace')
                 code = proc.returncode
                 status = classify(code,output,kind=='test')
-        except (OSError,ValueError,subprocess.TimeoutExpired,SyntaxError) as exc:
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired, SyntaxError) as exc:
             code, output, status = -1,str(exc),'fail'
         row = {'kind':kind,'file':name,'status':status,'exit':code,'ms':round(1000*(time.monotonic()-start))}
         if status != 'pass' or kind == 'test':

@@ -622,7 +622,19 @@ class ShellAPI extends API
 
 	public function restore($params)
 	{
-		return apicall('restore', 'restore', array($params[0], $params[1]));
+		// Only an omitted site selects a full restore; never widen a malformed request.
+		if (!is_array($params) || !isset($params[0]) || !is_string($params[0]) || trim($params[0]) === '') {
+			return false;
+		}
+		$site = null;
+		if (count($params) !== 1) {
+			if (count($params) !== 2 || !isset($params[1]) || !is_string($params[1])
+				|| trim($params[1]) === '' || trim($params[1]) === '0') {
+				return false;
+			}
+			$site = $params[1];
+		}
+		return apicall('restore', 'restore', array($params[0], $site));
 	}
 
 	public function backup($argv = null)

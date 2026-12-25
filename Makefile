@@ -209,7 +209,7 @@ PHP_TEST_CHAIN = \
 		php tests/php/setting_add_many_test.php && php tests/php/dns_dao_query_test.php && \
 		php tests/php/geo_cache_test.php && php tests/php/migrate_php_guard_test.php && php tests/php/webftp_upload_atomic_test.php && \
 		php tests/php/dns_views_atomic_test.php && php tests/php/cert_pair_atomic_test.php && \
-		php tests/php/backup_ftp_guard_test.php && php tests/php/backup_controller_test.php && php tests/php/vhostinfo_addbind_test.php && \
+		php tests/php/backup_ftp_guard_test.php && php tests/php/backup_controller_test.php && php tests/php/restore_dispatch_test.php && php tests/php/vhostinfo_addbind_test.php && \
 		php tests/php/domain_binding_integration_test.php && \
 		php tests/php/certtask_sqlite_test.php && \
 		php tests/php/node_config_guard_test.php && php tests/php/certtask_deltask_test.php && \

@@ -38,6 +38,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: 前端交互与质量检查器回归
+        run: |
+          node --test tests/*.test.cjs
+          python3 -B tests/check_tree_test.py
+
       - name: 安装 shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
@@ -58,6 +63,13 @@ jobs:
 
       - name: DNS 纯函数夹具测试
         run: tests/dns-test.sh
+
+      - name: 准备离线 SQLite 夹具
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: sqlite3, pdo_sqlite, mbstring
+          coverage: none
 
       - name: Kangle 入口/健康检查回归
         run: tests/kangle-test.sh
@@ -87,20 +99,24 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
+          extensions: sqlite3, pdo_sqlite, mbstring
           coverage: none
 
-      - name: php -l（框架与面板代码）
+      - name: php -l（框架、面板与回归用例）
         run: |
-          find data/kangle/nodewww/webftp \
+          set -eo pipefail
+          find data/kangle/nodewww/webftp tests/php \
             \( -path '*/smarty/*' -o -path '*/dbadmin/*' \) -prune -o \
             -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
           echo "PHP 语法检查通过"
 
-      - name: PHP 纯函数与安全传输回归
-        run: make php-test
+      - name: 核对 PHP 测试清单及 Smarty 测试登记
+        run: |
+          make -s php-test-list > "$RUNNER_TEMP/php-tests.txt"
+          grep -Fxq 'tests/php/smarty_test.php' "$RUNNER_TEMP/php-tests.txt"
 
-      - name: Smarty 全量模板编译与渲染回归
-        run: php tests/php/smarty_test.php
+      - name: PHP 纯函数、安全传输与 Smarty 全量模板回归
+        run: make php-test
 
   compose:
     name: Compose 编排校验
