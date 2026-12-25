@@ -71,46 +71,78 @@ class CerttaskAPI extends API
 	 *
 	 * 铁律：本函数在面板热路径（每次站点变更）执行，必须：
 	 *   - 任何异常都不外抛（调用方另有 try/catch(Throwable) 兜底）；
-	 *   - 无辅节点、无证书时 O(1) 返回，不产生任何写入。
+	 *   - 无有效辅节点或证书配置不完整时不写入任务。
 	 *
 	 * @param mixed $vh vhost 名或 vhost 行数组（沿用 notice_cdn_changed 入参）
-	 * @return int 新建/重置的任务行数
+	 * @return int 已接受事件的不同节点数，含已在执行或去抖中的任务
 	 */
 	public function onCertOrCdnChanged($vh = null)
 	{
-		$name = $this->resolveVhostName($vh);
-
-		if ($name === '') {
-			return 0;
-		}
-
-		$vhost = daocall('vhost', 'getVhost', array($name));
-
-		// 只给「配置了证书的主节点站点」建分发任务；
-		// 辅节点镜像行（@ 前缀 / cdn=1）不分发，避免环回。
-		if (!$vhost || !is_array($vhost) || $vhost['cdn'] || strncmp($vhost['name'], '@', 1) === 0) {
-			return 0;
-		}
-
-		if (empty($vhost['certificate']) && empty($vhost['certificate_key'])) {
-			return 0;
-		}
-
-		$nodes = daocall('manynode', 'get', array());
-
-		if (!is_array($nodes) || count($nodes) <= 0) {
+		try {
+			$name = $this->resolveVhostName($vh);
+			if ($name === '' || $name[0] === '@') {
+				return 0;
+			}
+			$vhost = daocall('vhost', 'getVhost', array($name));
+			if (!is_array($vhost) || !isset($vhost['name'], $vhost['cdn']) || $vhost['cdn']
+				|| !is_scalar($vhost['name']) || is_bool($vhost['name']) || !self::hasCertPair($vhost)) {
+				return 0;
+			}
+			$name = trim(strval($vhost['name']));
+			if ($name === '' || $name[0] === '@') {
+				return 0;
+			}
+			$nodes = $this->distributionNodes();
+		} catch (Throwable $e) {
+			error_log('certtask: change event lookup failed');
 			return 0;
 		}
 
 		$count = 0;
-
+		$failed = 0;
 		foreach ($nodes as $node) {
-			if ($this->upsertTask($vhost['name'], $node['name'])) {
-				++$count;
+			// 单个节点写入失败不能中断面板操作，也不能阻止后续节点入队。
+			try {
+				if ($this->upsertTask($name, $node)) {
+					++$count;
+				} else {
+					++$failed;
+				}
+			} catch (Throwable $e) {
+				++$failed;
 			}
 		}
-
+		if ($failed) {
+			error_log('certtask: change event failed for ' . $failed . ' node(s)');
+		}
 		return $count;
+	}
+
+	private static function hasCertPair($vhost)
+	{
+		return isset($vhost['certificate'], $vhost['certificate_key'])
+			&& is_string($vhost['certificate']) && trim($vhost['certificate']) !== ''
+			&& is_string($vhost['certificate_key']) && trim($vhost['certificate_key']) !== '';
+	}
+
+	// 钩子和扫描都按入队时使用的名称去重，保留首次出现的顺序。
+	private function distributionNodes()
+	{
+		$nodes = daocall('manynode', 'get', array());
+		$names = array();
+		if (!is_array($nodes)) {
+			return $names;
+		}
+		foreach ($nodes as $node) {
+			if (!is_array($node) || !isset($node['name']) || !is_scalar($node['name']) || is_bool($node['name'])) {
+				continue;
+			}
+			$name = trim(strval($node['name']));
+			if ($name !== '') {
+				$names[$name] = $name;
+			}
+		}
+		return $names;
 	}
 
 	/**
@@ -119,9 +151,13 @@ class CerttaskAPI extends API
 	private function resolveVhostName($vh)
 	{
 		if (is_array($vh)) {
-			return isset($vh['name']) ? trim(strval($vh['name'])) : '';
+			return isset($vh['name']) && is_scalar($vh['name']) && !is_bool($vh['name'])
+				? trim(strval($vh['name'])) : '';
 		}
 
+		if ($vh !== null && (!is_scalar($vh) || is_bool($vh))) {
+			return '';
+		}
 		$vh = trim(strval($vh));
 
 		if ($vh !== '') {
@@ -130,7 +166,7 @@ class CerttaskAPI extends API
 
 		if (function_exists('getRole')) {
 			$role = getRole('vhost');
-			return is_scalar($role) ? trim(strval($role)) : '';
+			return is_scalar($role) && !is_bool($role) ? trim(strval($role)) : '';
 		}
 
 		return '';
@@ -378,24 +414,7 @@ class CerttaskAPI extends API
 	 */
 	private function scanCertChanges()
 	{
-		$nodes = daocall('manynode', 'get', array());
-
-		if (!is_array($nodes) || count($nodes) <= 0) {
-			return 0;
-		}
-
-		// 同一轮扫描只处理一次逻辑节点，防止重复清单对同一索引快照反复写入。
-		$nodeNames = array();
-		foreach ($nodes as $node) {
-			if (!is_array($node) || !isset($node['name']) || !is_scalar($node['name'])) {
-				continue;
-			}
-			// 和 upsertTask 使用相同的键，避免名称两端的空白让扫描漏掉退避中的任务。
-			$name = trim(strval($node['name']));
-			if ($name !== '') {
-				$nodeNames[$name] = $name;
-			}
-		}
+		$nodeNames = $this->distributionNodes();
 		if (!$nodeNames) {
 			return 0;
 		}
@@ -411,15 +430,14 @@ class CerttaskAPI extends API
 		$touched = 0;
 
 		foreach ($vhosts as $vh) {
-			if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name'])
+			if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name']) || is_bool($vh['name'])
 				|| empty($vh['doc_root']) || !is_string($vh['doc_root'])
-				|| empty($vh['certificate']) || !is_string($vh['certificate'])
-				|| empty($vh['certificate_key']) || !is_string($vh['certificate_key'])) {
+				|| !self::hasCertPair($vh)) {
 				continue;
 			}
 
 			$name = trim(strval($vh['name']));
-			if ($name === '' || isset($scanned[$name])) {
+			if ($name === '' || $name[0] === '@' || !empty($vh['cdn']) || isset($scanned[$name])) {
 				continue;
 			}
 			$certMtime = $this->certFileMtime($vh['doc_root'], $vh['certificate']);

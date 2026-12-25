@@ -178,3 +178,84 @@ test('delete: cancelling or removing another domain preserves a current edit req
     assert.equal($('#domain').val(), 'a.test');
     assert.equal($('#subdir').val(), 'current');
 });
+
+
+test('save: the same domain cannot be deleted until the write settles', () => {
+    const {context, $, requests} = setup();
+    context.confirm = () => true;
+    $('#domain').val(' A.TEST '); $('#subdir').val('www');
+    context.domain_add();
+    context.domain_del('a.test');
+    context.domain_edit('a.test');
+    assert.equal(requests.length, 1);
+    requests[0].options.error();
+    context.domain_del('a.test');
+    assert.equal(requests.length, 2);
+});
+
+test('delete: block a conflicting save but allow a different domain', () => {
+    const {context, $, requests} = setup();
+    context.confirm = () => true;
+    context.domain_del('A.TEST');
+    $('#domain').val(' a.test '); $('#subdir').val('www');
+    context.domain_add();
+    assert.equal(requests.length, 1);
+    $('#domain').val('b.test'); context.domain_add();
+    assert.equal(requests[1].options.data.domain, 'b.test');
+});
+
+test('save: late edit cannot replace submitted values even after a business error', () => {
+    const {context, $, requests} = setup();
+    context.domain_edit('old.test');
+    $('#domain').val('new.test'); $('#subdir').val('typed');
+    context.domain_add();
+    requests[1].options.success('失败');
+    requests[0].options.success({code:0,subdir:'stale'});
+    assert.equal($('#domain').val(), 'new.test');
+    assert.equal($('#subdir').val(), 'typed');
+    assert.equal(context.replace, 0);
+});
+
+test('save: duplicate calls are suppressed even without the import button', () => {
+    const {context, $, requests} = setup();
+    $('#button_import').length = 0;
+    $('#domain').val('a.test'); $('#subdir').val('www');
+    context.domain_add(); context.domain_add();
+    assert.equal(requests.length, 1);
+    requests[0].options.success('失败');
+    context.domain_add();
+    assert.equal(requests.length, 2);
+});
+
+test('mutation: an array response cannot be coerced into a successful save or delete', () => {
+    for (const action of ['domain_add', 'domain_del']) {
+        const {context, $, requests, notices} = setup();
+        context.confirm = () => true;
+        let syncs = 0;
+        context.show_sync = () => syncs++;
+        context.window.location = {reload(){}};
+        $('#domain').val('a.test'); $('#subdir').val('www');
+        context[action]('a.test');
+        requests[0].options.success(['成功']);
+        assert.equal(syncs, 0);
+        assert.match(notices.join(' '), /核对/);
+        context[action]('a.test');
+        assert.equal(requests.length, 2);
+        requests[1].options.success('成功\r\n');
+        assert.equal(syncs, 1);
+    }
+});
+
+test('save: a previous completion cannot unlock an immediate retry for the same name', () => {
+    const {context, $, requests} = setup();
+    $('#domain').val('a.test'); $('#subdir').val('www');
+    context.domain_add();
+    requests[0].options.error();
+    context.domain_add();
+    requests[0].options.complete({status:0});
+    context.domain_add();
+    assert.equal(requests.length, 2);
+    assert.equal($('#button_import').disabled, true);
+    requests[1].options.error();
+    assert.equal($('#button_import').disabled, false);
+});

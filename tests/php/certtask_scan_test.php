@@ -36,6 +36,10 @@ if (!function_exists('daocall')) {
 	{
 		$GLOBALS['cts_calls'][] = $module . '.' . $method;
 
+		if ($module === 'vhost' && $method === 'getVhost') {
+			if (!empty($GLOBALS['cts_lookup_error'])) throw new RuntimeException('fixture lookup');
+			return $GLOBALS['cts_event_vhost'];
+		}
 		if ($module === 'manynode' && $method === 'get') {
 			return $GLOBALS['cts_nodes'];
 		}
@@ -50,6 +54,10 @@ if (!function_exists('daocall')) {
 
 		if ($module === 'certtask' && $method === 'findByVhostNode') {
 			++$GLOBALS['cts_find_calls'];
+			if (isset($GLOBALS['cts_event_pairs'])) {
+				$GLOBALS['cts_event_pairs'][] = $args;
+				if ($args[1] === 'broken') throw new RuntimeException('fixture node');
+			}
 			$key = strval($args[0]) . "\x1f" . strval($args[1]);
 			return isset($GLOBALS['cts_index'][$key]) ? $GLOBALS['cts_index'][$key] : false;
 		}
@@ -299,6 +307,60 @@ cts_reset_counters();
 cts_check('空节点清单不读取站点或任务表', $m->invoke($api) === 0
     && !in_array('vhost.listVhostNotcdn', $GLOBALS['cts_calls'], true)
     && !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true));
+
+// 即时事件入口：只记录调用，不接触实际节点。
+$eventSite = array_merge($valid, array('name'=>' vh1 ', 'cdn'=>0));
+$GLOBALS['cts_event_vhost'] = $eventSite;
+$GLOBALS['cts_nodes'] = array(array('name'=>' one '), array('name'=>'one'), array('name'=>'two'));
+$GLOBALS['cts_index'] = array();
+function cts_event($api, $site) {
+	cts_reset_counters();
+	$GLOBALS['cts_event_pairs'] = array();
+	set_error_handler(function ($level, $message) { throw new ErrorException($message, 0, $level); });
+	try {
+		return $api->onCertOrCdnChanged($site);
+	} catch (Throwable $e) {
+		return -1;
+	} finally {
+		restore_error_handler();
+	}
+}
+cts_check('变更钩子按归一化名称只调度一次', cts_event($api, array('name'=>' vh1 ')) === 2
+	&& $GLOBALS['cts_event_pairs'] === array(array('vh1','one'),array('vh1','two')) && $GLOBALS['cts_insert_calls'] === 2);
+$GLOBALS['cts_nodes'] = array(null, array(), 'bad', array('name'=>array()), array('name'=>true), array('name'=>'  '), array('name'=>'two'));
+cts_check('异常节点记录不遮蔽后续有效节点', cts_event($api, 'vh1') === 1 && $GLOBALS['cts_event_pairs'] === array(array('vh1','two')));
+$GLOBALS['cts_nodes'] = array(array('name'=>'broken'),array('name'=>'two'));
+cts_check('单节点异常不阻止后续入队', cts_event($api, 'vh1') === 1 && $GLOBALS['cts_find_calls'] === 2 && $GLOBALS['cts_insert_calls'] === 1);
+$GLOBALS['cts_lookup_error'] = true;
+cts_check('查询异常不从钩子外抛', cts_event($api, 'vh1') === 0 && !$GLOBALS['cts_find_calls']);
+$GLOBALS['cts_lookup_error'] = false;
+$GLOBALS['cts_nodes'] = array(array('name'=>'one'));
+foreach (array(array('certificate'=>''), array('certificate_key'=>" \t"), array('certificate'=>array()),
+	array('name'=>' @mirror '), array('cdn'=>1)) as $i => $change) {
+	$GLOBALS['cts_event_vhost'] = array_merge($eventSite, $change);
+	cts_check('无效证书配置或镜像行不读取节点清单 ' . $i, cts_event($api, 'vh1') === 0
+		&& !in_array('manynode.get', $GLOBALS['cts_calls'], true) && !$GLOBALS['cts_find_calls']);
+}
+$GLOBALS['cts_event_vhost'] = $eventSite;
+cts_check('嵌套名称不触发站点查询', cts_event($api, array('name'=>array('bad'))) === 0 && !$GLOBALS['cts_calls']);
+$GLOBALS['cts_index'] = array("vh1\x1fone"=>array('id'=>13,'status'=>'running','mtime'=>time()));
+cts_check('执行中任务不产生重置写入', cts_event($api, 'vh1') === 1 && !$GLOBALS['cts_update_calls'] && !$GLOBALS['cts_insert_calls']);
+unset($GLOBALS['cts_event_pairs']);
+$GLOBALS['cts_vhosts'] = array(array_merge($valid, array('name'=>' @mirror ')), array_merge($valid, array('cdn'=>1)));
+cts_reset_counters();
+cts_check('扫描不为镜像站点读取索引', $m->invoke($api) === 0 && !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true));
+
+// 布尔值不能作为站点标识，但数字字符串 0 应保留。
+$GLOBALS['cts_event_vhost'] = array_merge($eventSite, array('name'=>true));
+cts_check('布尔站点名不转换为数字站点', cts_event($api, 'vh1') === 0 && !$GLOBALS['cts_event_pairs']);
+$GLOBALS['cts_event_vhost'] = $eventSite;
+$GLOBALS['cts_nodes'] = array(array('name'=>0), array('name'=>' 0 '), array('name'=>false));
+$GLOBALS['cts_index'] = array();
+cts_check('数字零名称保留并去重', cts_event($api, 'vh1') === 1 && $GLOBALS['cts_event_pairs'] === array(array('vh1','0')));
+$GLOBALS['cts_vhosts'] = array(array_merge($valid, array('name'=>true)));
+cts_reset_counters();
+cts_check('扫描忽略布尔站点名', $m->invoke($api) === 0 && !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true));
+unset($GLOBALS['cts_event_pairs']);
 
 // A transient index error must cost one read, not a per-pair lookup or write storm.
 $GLOBALS['cts_nodes'] = array();

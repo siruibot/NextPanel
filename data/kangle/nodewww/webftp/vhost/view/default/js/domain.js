@@ -5,6 +5,10 @@ var domain_import_pending = false;
 var domain_edit_revision = 0;
 var domain_edit_target = null;
 var domain_deleting = Object.create(null);
+var domain_saving = null;
+function domain_key(val) {
+	return String(val == null ? '' : val).trim().toLowerCase();
+}
 function ep_domain_alert(msg) {
 	if (typeof show_sync == 'function') {
 		/* 部分页面定义 show_sync 打开同步进度层，提示类错误统一走 toast */
@@ -19,37 +23,53 @@ function domain_add()
 	var domain = $("#domain").val();
 	var subdir = $("#subdir").val();
 	var proto = $("#proto").val();
-	if(domain == ''){
+	var key = domain_key(domain);
+	if (!key) {
 		return ep_domain_alert('域名不能为空');
 	}
 	if($("#proto").length>0 && subdir==''){
 		return ep_domain_alert('源站IP不能为空');
 	}
 	var $btn = $("#button_import");
-	if ($btn.length && $btn.prop('disabled')) {
-		return;
+	if (domain_saving !== null || ($btn.length && $btn.prop('disabled'))) {
+		return false;
 	}
+	if (domain_deleting[key]) {
+		return ep_domain_alert('该域名正在删除，请稍后再试');
+	}
+	// 保存已使用当前表单内容，先前发出的编辑读取不应再覆盖它。
+	++domain_edit_revision;
+	domain_edit_target = null;
+	domain_saving = key;
 	$btn.prop('disabled', true);
+	// error 和 complete 可能先后到达；旧请求不得释放重试请求的锁。
+	var released = false;
+	function release() {
+		if (released) return;
+		released = true;
+		domain_saving = null;
+		$btn.prop('disabled', false);
+	}
 	$.ajax({
 		type:'POST',
 		url: '?c=domain&a=add',
 		timeout: 120000,
 		data: {domain: domain, subdir: subdir, proto: proto, replace: replace},
 		success:function(msg){
-			if (msg != "成功"){
-				$btn.prop('disabled', false);
-				return ep_domain_alert(msg);
+			if (typeof msg !== 'string' || msg.trim() !== '成功') {
+				release();
+				return ep_domain_alert(typeof msg === 'string' && msg.trim() ? msg : '未收到完整结果，请先核对域名绑定情况再重试');
 			}
 			show_sync();
 			window.location = window.location;
 		},
 		error:function() {
-			$btn.prop('disabled', false);
+			release();
 			ep_domain_alert('未收到完整结果，请先核对域名绑定情况再重试');
 		},
 		complete:function(jqXHR) {
-			if (jqXHR && jqXHR.status === 0) {
-				$btn.prop('disabled', false);
+			if (jqXHR && jqXHR.status === 0 && domain_saving === key) {
+				release();
 			}
 		}
 	});
@@ -149,8 +169,11 @@ function domain_import()
 }
 function domain_del(val, id)
 {
-	var key = String(val).toLowerCase();
-	if (domain_deleting[key] || !confirm("确定要删除?")) {
+	var key = domain_key(val);
+	if (key === domain_saving) {
+		return ep_domain_alert('该域名正在保存，请稍后再试');
+	}
+	if (!key || domain_deleting[key] || !confirm("确定要删除?")) {
 		return;
 	}
 	domain_deleting[key] = true;
@@ -165,9 +188,9 @@ function domain_del(val, id)
 		timeout: 120000,
 		data: {domain: val},
 		success:function(msg){
-			if(msg != "成功"){
+			if (typeof msg !== 'string' || msg.trim() !== '成功') {
 				delete domain_deleting[key];
-				return ep_domain_alert(msg);
+				return ep_domain_alert(typeof msg === 'string' && msg.trim() ? msg : '未收到完整结果，请先核对域名绑定情况再重试');
 			}
 			show_sync();
 			window.location.reload();
@@ -181,8 +204,8 @@ function domain_del(val, id)
 function domain_edit(val)
 {
 	// 仅最后一次编辑操作可以回填表单。取消编辑也会让未返回的读取失效。
-	var key = String(val).toLowerCase();
-	if (domain_deleting[key]) return;
+	var key = domain_key(val);
+	if (!key || domain_saving !== null || domain_deleting[key]) return;
 	domain_edit_target = key;
 	var revision = ++domain_edit_revision;
 	$.ajax({
