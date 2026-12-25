@@ -166,7 +166,8 @@ function domain_import()
 	}
 	function receive(ret) {
 		if (domain_import_pending !== pending) return;
-		if (ret && ret.code === 400 && typeof ret.msg === 'string' && ret.msg.trim()) {
+		if (ret && ret.code === 400 && (!('items' in ret) || (Array.isArray(ret.items) && !ret.items.length))
+			&& typeof ret.msg === 'string' && ret.msg.trim()) {
 			report(ret.msg);
 			return;
 		}
@@ -181,9 +182,6 @@ function domain_import()
 		if (dialog !== domain_import_dlg) {
 			return ep_domain_alert('上一批导入已返回，请先核对域名绑定情况');
 		}
-		if (dialog && typeof dialog.close === 'function') {
-			dialog.close();
-		}
 		var addmsg = '';
 		ret.items.forEach(function(it) {
 			var ok = !!it.ok;
@@ -197,7 +195,15 @@ function domain_import()
 			window.epToast('部分或全部域名导入失败', 'danger');
 		}
 		addmsg += '<div class="ep-flex ep-gap-2 ep-mt-4"><input type="button" class="btn btn-primary" value="关闭" data-ep-call="ep_reload"></div>';
-		art.dialog({id:'domain_import_msg', title:'批量导入', content: addmsg, icon: 'face-smile', esc:false});
+		// 先展示结果；若弹窗创建失败，保留原表单供用户核对，避免盲目重试。
+		var result = art.dialog({id:'domain_import_msg', title:'批量导入', content: addmsg, icon: 'face-smile', esc:false});
+		if (!result) {
+			report('导入结果展示失败，请先核对域名绑定情况');
+			return;
+		}
+		if (dialog && dialog === domain_import_dlg && typeof dialog.close === 'function') {
+			dialog.close();
+		}
 	}
 	var request;
 	try {
@@ -218,8 +224,10 @@ function domain_import()
 			receive(ret);
 		} catch (err) {
 			// 结果展示失败不代表服务端未写入，也不能让页面一直处于提交中。
+			var message = '导入结果展示失败，请先核对域名绑定情况';
 			release();
-			ep_domain_alert('导入结果展示失败，请先核对域名绑定情况');
+			if (dialog === domain_import_dlg && error.length) error.text(message);
+			ep_domain_alert(message);
 		}
 	}).fail(uncertain).always(release);
 }

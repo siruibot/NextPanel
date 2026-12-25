@@ -164,6 +164,52 @@ class CheckTreeTest(unittest.TestCase):
         self.assertEqual(CLASSIFY(0, 'FAIL: 0\r\nSKIPPED: 0\r\n', True), 'pass')
         self.assertEqual(CLASSIFY(1, 'PASS=2 FAIL=0', True), 'fail')
 
+    def test_whole_counter_lines_in_any_order(self):
+        for summary in ('FAIL: 0, SKIP: 0', 'SKIPPED: 00; PASS: 4; FAILED: 0',
+                        ' fail : 0  pass=5 skip:0 ', '\033[32mFAIL: 0, PASS: 3\033[0m\r\n'):
+            with self.subTest(summary=summary):
+                self.assertEqual(CLASSIFY(0, summary, True), 'pass')
+        for summary in ('FAIL: 0 assertions ran', 'SKIP: 0; FAIL: 2',
+                        'SKIP: 3\r\nFAIL: 0, FAIL: 1', 'PASS=0\nFAIL: missing fixtures'):
+            self.assertEqual(CLASSIFY(0, summary, True), 'diagnostic')
+        self.assertEqual(CLASSIFY(7, 'PASS=1', True), 'fail')
+
+    def test_explicit_empty_summary_is_not_a_test_pass(self):
+        for summary in ('PASS=0 FAIL=0', 'SKIP: 0, PASSED: 00, FAIL: 0',
+                        'PASS=0', 'PASS=8 FAIL=0\r\nPASS=0 FAIL=0'):
+            with self.subTest(summary=summary):
+                self.assertEqual(CLASSIFY(0, summary, True), 'skip-or-partial')
+        self.assertEqual(CLASSIFY(0, 'PASS=0 FAIL=0', False), 'pass')
+        self.assertEqual(CLASSIFY(0, 'PASS=12 FAIL=0', True), 'pass')
+        self.assertEqual(CLASSIFY(0, 'FAIL=0', True), 'pass')
+
+    @unittest.skipUnless(shutil.which('php'), 'PHP CLI not installed')
+    def test_summary_status_is_visible_in_cli_report(self):
+        fixtures = {'clean_test': 'FAIL: 0, SKIP: 0', 'empty_test': 'PASS=0 FAIL=0',
+                    'mixed_test': 'SKIP: 1, FAIL: 2'}
+        for name, summary in fixtures.items():
+            (self.root / 'tests/php' / (name + '.php')).write_text(
+                "<?php echo '" + summary + "';", encoding='utf8')
+        proc = self.invoke('--tests-only', '--tests', *fixtures)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        result = json.loads(self.report.read_bytes())
+        rows = {Path(row['file']).stem: row for row in result['checks']}
+        self.assertEqual(rows['clean_test']['status'], 'pass')
+        self.assertEqual(rows['empty_test']['status'], 'skip-or-partial')
+        self.assertEqual(rows['mixed_test']['status'], 'diagnostic')
+        self.assertEqual(rows['empty_test']['output'], fixtures['empty_test'])
+
+    def test_named_and_number_first_summaries(self):
+        for text in ('PHP certtask_scan_test: PASS=0 FAIL=0', 'Result: 0 PASS, 0 FAIL',
+                     'Summary: 0 passed; 0 failed; 0 skipped', '0 PASS, 0 FAIL'):
+            with self.subTest(text=text):
+                self.assertEqual(CLASSIFY(0, text, True), 'skip-or-partial')
+        self.assertEqual(CLASSIFY(0, 'PHP certtask_scan_test: PASS=47 FAIL=0', True), 'pass')
+        self.assertEqual(CLASSIFY(0, 'Result: 2 PASS, 0 FAIL, 1 SKIP', True), 'skip-or-partial')
+        self.assertEqual(CLASSIFY(0, 'Summary: 3 passed; 1 failed; 0 skipped', True), 'diagnostic')
+        self.assertEqual(CLASSIFY(0, 'Result: 0 PASS, 0 FAIL\n[FAIL] broken', True), 'diagnostic')
+        self.assertEqual(CLASSIFY(0, '[PASS] example: PASS=0 FAIL=0', True), 'pass')
+
     def test_success_counters(self):
         for text in ('PASS=3 FAIL=0', 'Result: 41 PASS, 0 FAIL', '[PASS] failed request handled'):
             self.assertEqual(CLASSIFY(0, text, True), 'pass')

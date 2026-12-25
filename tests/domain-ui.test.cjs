@@ -389,3 +389,57 @@ test('batch: a closed form sends the failure to the page, not a detached element
     assert.match(notices.join(' '), /核对/);
     assert.equal(field.message, '');
 });
+
+
+test('batch: never discard the only copy of the draft when the results dialog fails', () => {
+    for (const mode of ['throw', 'no-dialog']) {
+        const {context, $, requests} = setup();
+        const draft = 'a.test www';
+        let closed = 0;
+        context.domain_import_dlg = {close(){closed++; $('#domain_import_value').val('');}};
+        context.art.dialog = () => {
+            if (mode === 'throw') throw new Error('cannot render');
+            return null;
+        };
+        context.window.epToast = null;
+        $('#domain_import_value').val(draft);
+        context.domain_import();
+        requests[0].ok({code:200,items:[{domain:'a.test',ok:true,msg:'成功'}]});
+        requests[0].end();
+        assert.equal(closed, 0);
+        assert.equal($('#domain_import_value').val(), draft);
+        assert.match($('#domain_import_error').message, /核对/);
+        assert.equal(requests.length, 1);
+        assert.equal($('#domain_import_value, #replace, [data-ep-call="domain_import"]').disabled, false);
+    }
+});
+
+test('batch: display a complete mixed receipt before closing the editor', () => {
+    const {context, $, requests} = setup();
+    const steps = [];
+    context.domain_import_dlg = {close(){steps.push('close');}};
+    context.art.dialog = options => {steps.push(options.id); return {};};
+    $('#domain_import_value').val('a.test www\nb.test www');
+    context.domain_import();
+    requests[0].ok({code:200,items:[{domain:'a.test',ok:true,msg:'成功'},
+        {domain:'b.test',ok:false,msg:'冲突'}]});
+    requests[0].end();
+    assert.deepEqual(steps,['domain_import_msg','close']);
+});
+
+test('batch: contradictory rejection with row results is not a definite rejection', () => {
+    const {context, $, requests} = setup();
+    $('#domain_import_value').val('a.test www');
+    context.domain_import();
+    requests[0].ok({code:400,msg:'拒绝',items:[{domain:'a.test',ok:true,msg:'成功'}]});
+    requests[0].end();
+    assert.match($('#domain_import_error').message,/核对/);
+    context.domain_import();
+    requests[1].ok({code:400,msg:'拒绝',items:null});
+    requests[1].end();
+    assert.match($('#domain_import_error').message,/核对/);
+    context.domain_import();
+    requests[2].ok({code:400,msg:'超出行数',items:[]});
+    requests[2].end();
+    assert.equal($('#domain_import_error').message,'超出行数');
+});

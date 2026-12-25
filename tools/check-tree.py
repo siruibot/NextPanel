@@ -44,10 +44,48 @@ def counter_pattern(label: str) -> re.Pattern[str]:
 FAILED_COUNT = counter_pattern(r'FAIL(?:ED)?')
 SKIPPED_COUNT = counter_pattern(r'SKIP(?:PED)?')
 FAIL_LABEL = re.compile(r'^[ \t]*FAIL(?:ED)?:', re.IGNORECASE | re.MULTILINE)
-ZERO_COUNTER = re.compile(
-    r'^[ \t]*(?:FAIL(?:ED)?|SKIP(?:PED)?)[ \t]*[:=][ \t]*0+[ \t]*\r?$',
-    re.IGNORECASE | re.MULTILINE,
-)
+# Only consume whole counter lines: "FAIL: 0 assertions ran" is still a failure.
+COUNTER_PREFIX = re.compile(
+    r'^(?:(?:PHP[ \t]+)?[\w.-]+_test(?:\.php)?|result|summary)[ \t]*:[ \t]*', re.I)
+COUNTER_NAME = r'(PASS(?:ED)?|FAIL(?:ED)?|SKIP(?:PED)?)'
+COUNTER_FIELD = re.compile(COUNTER_NAME + r'[ \t]*[:=][ \t]*([0-9]+)', re.I)
+COUNT_FIRST = re.compile(r'([0-9]+)[ \t]+' + COUNTER_NAME, re.I)
+COUNTER_SEPARATOR = re.compile(r'[ \t]*[,;][ \t]*|[ \t]+')
+
+
+def numeric_summary(line: str) -> str | None:
+    """Return None for free text so ordinary failure and skip labels still apply."""
+    line = COUNTER_PREFIX.sub('', line.strip(), count=1)
+    pos = 0
+    present = set()
+    nonzero = set()
+    while pos < len(line):
+        field = COUNTER_FIELD.match(line, pos)
+        if field:
+            name, count = field.groups()
+        else:
+            field = COUNT_FIRST.match(line, pos)
+            if not field:
+                return None
+            count, name = field.groups()
+        label = name[:4].upper()
+        present.add(label)
+        if count.strip('0'):
+            nonzero.add(label)
+        pos = field.end()
+        if pos == len(line):
+            break
+        separator = COUNTER_SEPARATOR.match(line, pos)
+        if not separator or separator.end() == len(line):
+            return None
+        pos = separator.end()
+    if not present:
+        return None
+    if 'FAIL' in nonzero:
+        return 'diagnostic'
+    if 'SKIP' in nonzero or ('PASS' in present and 'PASS' not in nonzero):
+        return 'skip-or-partial'
+    return 'pass'
 
 
 def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -81,12 +119,19 @@ def classify(code: int, output: str, test: bool) -> str:
         return 'pass'
     if not output.strip():
         return 'silent-zero'
-    summary = ZERO_COUNTER.sub('', output)
-    if FAIL_LABEL.search(summary) or FAILED_COUNT.search(summary):
-        return 'diagnostic'
-    if SKIP.search(summary) or SKIPPED_COUNT.search(summary):
-        return 'skip-or-partial'
-    return 'pass'
+    result = 'pass'
+    for line in output.splitlines():
+        status = numeric_summary(line)
+        if status is None:
+            if FAIL_LABEL.search(line) or FAILED_COUNT.search(line):
+                return 'diagnostic'
+            if SKIP.search(line) or SKIPPED_COUNT.search(line):
+                result = 'skip-or-partial'
+        elif status == 'diagnostic':
+            return status
+        elif status == 'skip-or-partial':
+            result = status
+    return result
 
 
 PHP_LINT_FLAGS = ('-n', '-d', 'short_open_tag=1', '-l')
