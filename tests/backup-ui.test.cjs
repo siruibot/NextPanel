@@ -57,3 +57,48 @@ test('a late command or error cannot overwrite a newer backup dialog', () => {
     assert.equal(v.body.label,'current command');
     assert.equal(v.heading,'备份命令已生成，尚未执行');
 });
+
+function binlogView() {
+    const requests = [];
+    const field = {checked: true, prop() {return this.checked;}};
+    const message = {value: '', html(s) {this.value=s;return this;}, text(s) {this.value=s;return this;}};
+    function $(key) {return key === '#mm' ? field : message;}
+    $.get = (url, done) => {
+        assert.equal(url,'?c=backup&a=check_mysql');
+        const req = {done, fail(fn) {this.reject=fn;return this;}};
+        requests.push(req);
+        return req;
+    };
+    const context = {$};
+    vm.runInNewContext(script, context);
+    return {requests,field,message,check:context.check_binlog};
+}
+
+test('binlog: disabling incremental backup invalidates pending replies', () => {
+    const {requests, field, message, check} = binlogView();
+    check();
+    field.checked = false;
+    check();
+    requests[0].done('disabled');
+    assert.equal(requests.length,1);
+    assert.equal(message.value,'');
+});
+
+test('binlog: a fresh success clears the warning and older results are ignored', () => {
+    const {requests, message, check} = binlogView();
+    check(); requests[0].done('disabled');
+    assert.match(message.value,/bin-log/);
+    check(); check();
+    requests[2].done('success');
+    requests[1].done('disabled');
+    assert.equal(message.value,'');
+});
+
+test('binlog: distinguish an unavailable probe from disabled logging', () => {
+    const {requests, message, check} = binlogView();
+    check(); check();
+    requests[1].reject();
+    assert.match(message.value,/未能确认/);
+    check(); requests[2].done('success'); requests[0].reject();
+    assert.equal(message.value,'');
+});

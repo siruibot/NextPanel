@@ -181,9 +181,9 @@ class CerttaskAPI extends API
 			$ok = daocall('certtask', 'updateTask', array(intval($row['id']), array(
 				'type' => 'cert', 'status' => 'pending', 'retry' => 0,
 				'next_run' => $now, 'error' => '', 'mtime' => $now,
-			)));
+			), $row));
 
-			if ($ok !== false) {
+			if ($ok === true || $ok === 1) {
 				daocall('certtask', 'addLog', array(intval($row['id']), 'info', 'new change event, task reset to pending'));
 				return intval($row['id']);
 			}

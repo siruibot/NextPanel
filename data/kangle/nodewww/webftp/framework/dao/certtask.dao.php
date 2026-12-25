@@ -266,9 +266,10 @@ class CerttaskDAO extends DAO
 	}
 
 	/**
-	 * 更新任务行
+	 * 事件重置传入读取时的快照，避免覆盖并发领取或新的退避计划。
+	 * 其他调用保留原来的返回值；条件更新只有匹配一行才算成功。
 	 */
-	public function updateTask($id, $arr)
+	public function updateTask($id, $arr, $expected = null)
 	{
 		$id = intval($id);
 
@@ -276,7 +277,25 @@ class CerttaskDAO extends DAO
 			return false;
 		}
 
-		return $this->update($arr, $this->getFieldValue2('id', $id));
+		$where = $this->getFieldValue2('id', $id);
+		if ($expected === null) {
+			return $this->update($arr, $where);
+		}
+		if (!is_array($expected) || !isset($expected['id'], $expected['status'], $expected['mtime'])
+			|| intval($expected['id']) !== $id || !is_string($expected['status'])
+			|| $expected['status'] === 'running') {
+			return false;
+		}
+
+		// mtime 精度为秒，同一秒内也可能已经被另一个执行器改写。
+		$where .= ' AND ' . $this->getFieldValue2('status', $expected['status']);
+		foreach (array('mtime', 'retry', 'next_run') as $field) {
+			if (!isset($expected[$field]) || !is_numeric($expected[$field])) {
+				return false;
+			}
+			$where .= ' AND ' . $this->getFieldValue2($field, intval($expected[$field]));
+		}
+		return $this->update($arr, $where) === 1;
 	}
 
 	/**

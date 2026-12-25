@@ -10,19 +10,24 @@ function test_ftp()
 		if (msg=="success") {alert("连接可用");} else { alert("连接不可用");}
 	});
 }
+var binlog_check_revision = 0;
 function check_binlog()
 {
+	var revision = ++binlog_check_revision;
+	var warning = $("#logbin").text('');
 	if (!$("#mm").prop('checked')) {
-		$("#logbin").html("");
 		return;
 	}
-	var url = "?c=backup&a=check_mysql";
-	$.get(url,function(msg){
-		if(msg =='success'){
-			return;
-		}else{
-			$("#logbin").html("<span class='text-danger'>请注意：mysql bin-log未开启，无法使用增量备份");
+	function current() {
+		return revision === binlog_check_revision && $("#mm").prop('checked');
+	}
+	$.get('?c=backup&a=check_mysql', function(msg){
+		if (!current()) return;
+		if (msg !== 'success') {
+			warning.html("<span class='text-danger'>MySQL bin-log 未开启，增量备份不可用</span>");
 		}
+	}).fail(function(){
+		if (current()) warning.text('未能确认 MySQL bin-log 状态，请重试。');
 	});
 }
 var backup_command_revision = 0;
