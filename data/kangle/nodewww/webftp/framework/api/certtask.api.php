@@ -268,16 +268,20 @@ class CerttaskAPI extends API
 		 * pending，随后 claimTask 会与正在推送的 cron/另一请求并发处理同一
 		 * 任务，产生重复推送与状态互相覆盖。卡死超过阈值（mtime 过旧）时
 		 * 仍允许接管，与 runOnce 的 reclaimStuckRunning 口径一致。 */
+		$now = time();
+		$stuckBefore = $now - self::STUCK_SECONDS;
 		if (isset($task['status']) && $task['status'] === 'running'
-			&& (time() - intval($task['mtime'])) < self::STUCK_SECONDS) {
+			&& (!isset($task['mtime']) || intval($task['mtime']) >= $stuckBefore)) {
 			$ret['msg'] = '任务正在执行中，请稍后查看执行日志';
 			return $ret;
 		}
 
-		if (daocall('certtask', 'updateTask', array($id, array(
-			'status' => 'pending', 'retry' => 0, 'next_run' => time(),
-			'error' => '', 'mtime' => time(),
-		))) === false) {
+		// 读取到写入之间任务可能已被领取，或已产生新的退避计划。
+		$updated = daocall('certtask', 'updateTask', array($id, array(
+			'status' => 'pending', 'retry' => 0, 'next_run' => $now,
+			'error' => '', 'mtime' => $now,
+		), $task, $stuckBefore));
+		if ($updated !== true && $updated !== 1) {
 			$ret['msg'] = '重置任务状态失败，请稍后重试';
 			return $ret;
 		}
@@ -327,18 +331,21 @@ class CerttaskAPI extends API
 		$fail = 0;
 		$consecutive = 0;
 		$skipped = 0;
+		$unclaimed = 0;
 
 		foreach ($due as $task) {
 			if ($consecutive >= self::FAIL_STOP) {
-				$skipped = count($due) - $ok - $fail;
+				$skipped = count($due) - $ok - $fail - $unclaimed;
 				break;
 			}
 
-			if (!daocall('certtask', 'claimTask', array(intval($task['id'])))) {
-				continue; // 并发方已领取
+			$claimedAt = time();
+			if (!daocall('certtask', 'claimTask', array(intval($task['id']), $claimedAt, $task))) {
+				++$unclaimed;
+				continue; // 快照已变化或其他进程已领取，不能按旧重试次数处理
 			}
 
-			$result = $this->finishTask($task);
+			$result = $this->finishTask($task, $claimedAt);
 
 			if ($result['success']) {
 				++$ok;
@@ -356,7 +363,7 @@ class CerttaskAPI extends API
 		}
 
 		$line = date('Y-m-d H:i:s') . " certtask done scanned={$scanned} due=" . count($due) .
-			" ok={$ok} fail={$fail}" . ($skipped ? " deferred={$skipped}" : '') . "\n";
+			" ok={$ok} fail={$fail}" . ($unclaimed ? " unclaimed={$unclaimed}" : '') . ($skipped ? " deferred={$skipped}" : '') . "\n";
 		return $line;
 	}
 
@@ -528,19 +535,24 @@ class CerttaskAPI extends API
 	 * 执行一个已领取（running）的任务并落状态
 	 *
 	 * @param array $task 任务行
+	 * @param int $claimedAt 本次领取写入的时间戳
 	 * @return array array('success'=>bool,'error'=>string)
 	 */
-	private function finishTask($task)
+	private function finishTask($task, $claimedAt)
 	{
 		$id = intval($task['id']);
 		$result = $this->pushTask($task);
+		$task['status'] = 'running';
+		$task['mtime'] = $claimedAt;
 		$now = time();
 
 		if ($result['success']) {
-			daocall('certtask', 'updateTask', array($id, array(
+			if (!daocall('certtask', 'finishClaim', array($id, array(
 				'status' => 'success', 'retry' => 0, 'error' => '',
 				'next_run' => $now, 'mtime' => $now,
-			)));
+			), $task))) {
+				return array('success' => false, 'error' => '任务状态已变化或结果写入失败，请核对任务状态');
+			}
 			daocall('certtask', 'addLog', array($id, 'success', '[Success] pushed vhost=' . $task['vhost'] . ' to node=' . $task['node']));
 			audit('certdeploy', 'push', $task['vhost'] . '@' . $task['node'], 'success', array('task_id' => $id));
 			return $result;
@@ -550,19 +562,23 @@ class CerttaskAPI extends API
 		$retry = intval($task['retry']) + 1;
 
 		if ($retry >= self::MAX_RETRY) {
-			daocall('certtask', 'updateTask', array($id, array(
+			if (!daocall('certtask', 'finishClaim', array($id, array(
 				'status' => 'abandoned', 'retry' => $retry, 'error' => $errMsg,
 				'next_run' => $now, 'mtime' => $now,
-			)));
+			), $task))) {
+				return array('success' => false, 'error' => '任务状态已变化或结果写入失败，请核对任务状态');
+			}
 			daocall('certtask', 'addLog', array($id, 'error', '[Error] ' . $errMsg . ' | abandoned after ' . $retry . ' retries'));
 			audit('certdeploy', 'push', $task['vhost'] . '@' . $task['node'], 'error', array('task_id' => $id, 'error' => $errMsg, 'abandoned' => 1));
 		}
 		else {
 			$interval = self::backoffInterval($retry);
-			daocall('certtask', 'updateTask', array($id, array(
+			if (!daocall('certtask', 'finishClaim', array($id, array(
 				'status' => 'failed', 'retry' => $retry, 'error' => $errMsg,
 				'next_run' => $now + $interval, 'mtime' => $now,
-			)));
+			), $task))) {
+				return array('success' => false, 'error' => '任务状态已变化或结果写入失败，请核对任务状态');
+			}
 			daocall('certtask', 'addLog', array($id, 'error', '[Error] ' . $errMsg . ' | retry=' . $retry . ' next in ' . $interval . 's'));
 		}
 
@@ -580,11 +596,12 @@ class CerttaskAPI extends API
 			return array('success' => false, 'error' => '任务不存在');
 		}
 
-		if (!daocall('certtask', 'claimTask', array($id))) {
+		$claimedAt = time();
+		if (!daocall('certtask', 'claimTask', array($id, $claimedAt, $task))) {
 			return array('success' => false, 'error' => '任务正被其它进程处理，请稍后再看日志');
 		}
 
-		return $this->finishTask($task);
+		return $this->finishTask($task, $claimedAt);
 	}
 
 	/**

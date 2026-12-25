@@ -269,7 +269,7 @@ class CerttaskDAO extends DAO
 	 * 事件重置传入读取时的快照，避免覆盖并发领取或新的退避计划。
 	 * 其他调用保留原来的返回值；条件更新只有匹配一行才算成功。
 	 */
-	public function updateTask($id, $arr, $expected = null)
+	public function updateTask($id, $arr, $expected = null, $stuckBefore = null)
 	{
 		$id = intval($id);
 
@@ -277,15 +277,29 @@ class CerttaskDAO extends DAO
 			return false;
 		}
 
-		$where = $this->getFieldValue2('id', $id);
 		if ($expected === null) {
-			return $this->update($arr, $where);
+			return $this->update($arr, $this->getFieldValue2('id', $id));
 		}
-		if (!is_array($expected) || !isset($expected['id'], $expected['status'], $expected['mtime'])
-			|| intval($expected['id']) !== $id || !is_string($expected['status'])
-			|| $expected['status'] === 'running') {
+		$where = $this->snapshotWhere($id, $expected);
+		if ($where === false) {
 			return false;
 		}
+		// 仅手动重试可接管已过期的 running；和定时回收使用相同的严格小于条件。
+		if ($expected['status'] === 'running' && (!is_int($stuckBefore)
+			|| intval($expected['mtime']) >= $stuckBefore || ($arr['status'] ?? null) !== 'pending')) {
+			return false;
+		}
+		return $this->update($arr, $where) === 1;
+	}
+
+	/** 领取和重置共享同一份行快照条件，避免用旧的重试次数处理新任务。 */
+	private function snapshotWhere($id, $expected)
+	{
+		if (!is_array($expected) || !isset($expected['id'], $expected['status'])
+			|| intval($expected['id']) !== $id || !is_string($expected['status'])) {
+			return false;
+		}
+		$where = $this->getFieldValue2('id', $id);
 
 		// mtime 精度为秒，同一秒内也可能已经被另一个执行器改写。
 		$where .= ' AND ' . $this->getFieldValue2('status', $expected['status']);
@@ -295,7 +309,20 @@ class CerttaskDAO extends DAO
 			}
 			$where .= ' AND ' . $this->getFieldValue2($field, intval($expected[$field]));
 		}
-		return $this->update($arr, $where) === 1;
+		return $where;
+	}
+
+	/** 只接收本次领取的结果。超时回收、再领取或删除后，旧进程不再有写入权。 */
+	public function finishClaim($id, $arr, $expected)
+	{
+		$id = intval($id);
+		if ($id <= 0 || !is_array($arr) || !is_array($expected)
+			|| ($expected['status'] ?? null) !== 'running'
+			|| !in_array($arr['status'] ?? null, array('success', 'failed', 'abandoned'), true)) {
+			return false;
+		}
+		$where = $this->snapshotWhere($id, $expected);
+		return $where !== false && $this->update($arr, $where) === 1;
 	}
 
 	/**
@@ -308,13 +335,21 @@ class CerttaskDAO extends DAO
 	 *
 	 * @param int      $id
 	 * @param int|null $now 到期判定时间（null = 当前时间）
+	 * @param array|null $expected 列表查询取得的任务；传入时只领取未变化的任务
 	 * @return bool 抢到返回 true
 	 */
-	public function claimTask($id, $now = null)
+	public function claimTask($id, $now = null, $expected = null)
 	{
+		$id = intval($id);
+		$where = $expected === null ? '`id`=' . $id : $this->snapshotWhere($id, $expected);
+		if ($id <= 0 || $where === false) {
+			return false;
+		}
 		$now = $now === null ? time() : intval($now);
-		$sql = 'UPDATE ' . $this->_TABLE . ' SET `status`=\'running\',`mtime`=' . time() .
-			' WHERE `id`=' . intval($id) . ' AND `status` IN (\'pending\',\'failed\')'
+		// 快照调用方与写回共享同一领取时刻；旧的两参数调用仍仅以 $now 判断到期。
+		$claimedAt = $expected === null ? time() : $now;
+		$sql = 'UPDATE ' . $this->_TABLE . ' SET `status`=\'running\',`mtime`=' . $claimedAt .
+			' WHERE ' . $where . ' AND `status` IN (\'pending\',\'failed\')'
 			. ' AND `next_run`<=' . $now;
 
 		try {

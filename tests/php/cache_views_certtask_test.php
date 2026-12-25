@@ -574,6 +574,11 @@ cvt_check('manualRetry 状态重置失败时明确返回失败',
 	&& strpos($ret['msg'], '重置任务状态失败') !== false
 	&& !in_array('certtask.addLog', $calls, true));
 
+list($ret, $calls) = cvt_run_manual_retry(array('id' => 9, 'status' => 'failed', 'mtime' => 1, 'retry' => 2, 'next_run' => 100), 0);
+cvt_check('手动重置未匹配任何记录时不写成功日志也不尝试领取',
+	$ret['success'] === false && !in_array('certtask.addLog', $calls, true)
+	&& !in_array('certtask.claimTask', $calls, true));
+
 list($ret, $calls) = cvt_run_manual_retry(
 	array('id' => 9, 'status' => 'running', 'mtime' => time() - 700, 'retry' => 1),
 	true,

@@ -44,7 +44,13 @@ $beforeWrite = null;
 $events = array();
 function daocall($module, $method, $args = array()) {
     global $dao, $beforeWrite, $events;
+    if ($module === 'manynode' && $method === 'get') return array();
     if ($module !== 'certtask') throw new RuntimeException('unexpected module: ' . $module);
+    // Never send to a node in this fixture, even when testing the old implementation.
+    if ($method === 'claimTask' && isset($GLOBALS['observedClaims'])) {
+        $GLOBALS['observedClaims'][] = $args;
+        return false;
+    }
     if ($method === 'addLog') $events[] = $args[0];
     if ($method === 'updateTask' && $beforeWrite !== null) {
         $other = $beforeWrite;
@@ -84,3 +90,84 @@ checkQueue((int)$taskApi->upsertTask('sample', 'edge') === (int)$id && count($ev
 $beforeWrite = function () use ($dao, $id) { $dao->delTask($id); };
 checkQueue($taskApi->upsertTask('sample', 'edge', true) === false && !$dao->get($id)
     && count($events) === 1, 'deleted task is neither recreated nor logged as reset');
+
+// Manual retry used to perform an unconditional reset after reading the task.
+$observedClaims = array();
+$events = array();
+$id = $dao->insertTask(['vhost'=>'manual', 'node'=>'edge', 'status'=>'pending', 'next_run'=>1, 'mtime'=>1]);
+$beforeWrite = function () use ($dao, $id) {
+    checkQueue($dao->claimTask($id, 100), 'worker takes manual retry candidate first');
+};
+$ret = $taskApi->manualRetry($id);
+checkQueue(!$ret['success'] && $dao->get($id)['status'] === 'running' && !$events && !$observedClaims,
+    'stale manual retry cannot steal a live claim or append a reset log');
+$dao->updateTask($id, ['status'=>'running', 'mtime'=>1]);
+$beforeWrite = function () use ($dao, $id) {
+    $dao->updateTask($id, ['status'=>'running', 'mtime'=>time()]);
+};
+$ret = $taskApi->manualRetry($id);
+checkQueue(!$ret['success'] && $dao->get($id)['status'] === 'running' && !$events && !$observedClaims,
+    'refreshed worker wins over a stale takeover');
+$dao->updateTask($id, ['status'=>'running', 'mtime'=>1]);
+$stale = $dao->get($id);
+checkQueue($dao->updateTask($id, ['status'=>'pending'], $stale) === false,
+    'ordinary change events cannot take over running tasks');
+checkQueue($dao->updateTask($id, ['status'=>'pending'], $stale, 1) === false,
+    'a running task exactly at the cutoff is not expired');
+$ret = $taskApi->manualRetry($id);
+checkQueue(!$ret['success'] && count($observedClaims) === 1 && count($events) === 1
+    && $dao->get($id)['status'] === 'pending', 'unchanged expired worker can be reset and offered for claim');
+checkQueue(isset($observedClaims[0][2]['id']) && (int)$observedClaims[0][2]['id'] === (int)$id
+    && $observedClaims[0][2]['status'] === 'pending', 'manual execution checks the pending snapshot at claim time');
+$observedClaims = array();
+$events = array();
+$dao->updateTask($id, ['status'=>'failed', 'mtime'=>100, 'retry'=>1, 'next_run'=>100]);
+$beforeWrite = function () use ($dao, $id) {
+    $dao->updateTask($id, ['retry'=>2, 'next_run'=>200]);
+};
+$ret = $taskApi->manualRetry($id);
+$current = $dao->get($id);
+checkQueue(!$ret['success'] && (int)$current['retry'] === 2 && (int)$current['next_run'] === 200
+    && !$observedClaims && !$events, 'manual retry preserves same-second rescheduling');
+$oldDue = $dao->getDue(300)[0];
+$dao->updateTask($id, ['retry'=>3, 'next_run'=>250]);
+checkQueue(!$dao->claimTask($id, 300, $oldDue) && $dao->get($id)['status'] === 'failed',
+    'an outdated due list cannot consume a newer retry even after it becomes due');
+$newDue = $dao->getDue(300)[0];
+checkQueue(!$dao->claimTask($id, 249, $newDue) && $dao->claimTask($id, 300, $newDue)
+    && !$dao->claimTask($id, 300, $newDue), 'fresh snapshot still respects time and single claim');
+$dao->updateTask($id, ['status'=>'pending', 'mtime'=>300, 'retry'=>0, 'next_run'=>1]);
+$line = $taskApi->runOnce();
+checkQueue(count($observedClaims) === 1 && isset($observedClaims[0][2]['id'])
+    && (int)$observedClaims[0][2]['id'] === (int)$id && strpos($line, 'unclaimed=1') !== false
+    && strpos($line, 'deferred=') === false, 'cron passes the selected snapshot and separates claim misses');
+$beforeWrite = function () use ($dao, $id) { $dao->delTask($id); };
+$observedClaims = array();
+$ret = $taskApi->manualRetry($id);
+checkQueue(!$ret['success'] && !$dao->get($id) && !$events && !$observedClaims,
+    'concurrent deletion causes neither a retry nor a log entry');
+
+// Exercise result writeback with an expired worker, without contacting a node.
+$id = $dao->insertTask(['vhost'=>'lease', 'node'=>'edge', 'status'=>'pending', 'next_run'=>10, 'mtime'=>5, 'retry'=>0]);
+$pending = $dao->get($id);
+checkQueue($dao->claimTask($id, 100, $pending), 'first worker owns the row');
+$first = $dao->get($id);
+checkQueue((int)$first['mtime'] === 100 && $dao->reclaimStuckRunning(101) === 1, 'reclaim exactly the expired attempt');
+checkQueue(!$dao->finishClaim($id, ['status'=>'success'], $first), 'expired worker cannot undo recovery');
+$recovered = $dao->get($id);
+checkQueue($dao->claimTask($id, 200, $recovered), 'new worker takes recovered row');
+$second = $dao->get($id);
+foreach (['success', 'failed', 'abandoned'] as $outcome) {
+    checkQueue(!$dao->finishClaim($id, ['status'=>$outcome], $first) && $dao->get($id) === $second,
+        'stale completion cannot replace a newer worker: ' . $outcome);
+}
+checkQueue(!$dao->finishClaim($id, ['status'=>'pending'], $second), 'completion is not a reset');
+checkQueue(!$dao->finishClaim($id, ['status'=>'success'], $pending), 'only a running snapshot can finish');
+checkQueue($dao->finishClaim($id, ['status'=>'failed', 'retry'=>1, 'next_run'=>500, 'mtime'=>250], $second)
+    && !$dao->finishClaim($id, ['status'=>'success'], $second), 'one writeback per attempt');
+$retry = $dao->get($id);
+checkQueue((int)$retry['next_run'] === 500 && !$dao->claimTask($id, 499, $retry)
+    && $dao->claimTask($id, 500, $retry), 'failed completion keeps its backoff');
+$third = $dao->get($id);
+checkQueue($dao->finishClaim($id, ['status'=>'success','mtime'=>501], $third)
+    && $dao->get($id)['status'] === 'success', 'current worker can complete');
