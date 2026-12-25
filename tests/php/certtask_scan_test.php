@@ -140,6 +140,33 @@ cts_check('索引以 vhost/node 为键并保留状态与 mtime',
 cts_check('畸形行（缺字段/非数组）被跳过', is_array($idx) && count($idx) === 2);
 cts_check('getScanIndex 只发出 1 条 SELECT', count($dao->select_queries) === 1);
 
+// A successful empty query is distinct from a failed query.
+$dao->select_rows = array();
+cts_check('空索引可用于首次调度', $dao->getScanIndex() === array());
+$dao->select_rows = false;
+cts_check('查询失败不能伪装成空索引', $dao->getScanIndex() === false);
+$dao->select_rows = array(array('vhost' => 'vh1', 'node' => 'n1', 'status' => 'pending', 'mtime' => 2));
+cts_check('查询失败后下一轮可以恢复', count($dao->getScanIndex()) === 1);
+
+// PDO exception mode must not interrupt processing of already queued work.
+class ThrowingScanDAO extends CountingCerttaskDAO
+{
+	protected function executex($sql, $type = 'result')
+	{
+		if (stripos(trim($sql), 'select') === 0) {
+			throw new PDOException('fixture: index read failed');
+		}
+		return parent::executex($sql, $type);
+	}
+}
+$failure = null;
+try {
+	$failure = (new ThrowingScanDAO())->getScanIndex();
+} catch (PDOException $e) {
+	$failure = 'exception';
+}
+cts_check('数据库异常和查询返回 false 采用同一失败标记', $failure === false);
+
 /* ── B. scanCertChanges() 扫描查询次数 ─────────────────────────── */
 $tmp = sys_get_temp_dir() . '/np-ctscan-' . getmypid();
 @mkdir($tmp, 0700, true);
@@ -228,7 +255,60 @@ try {
 catch (Throwable $e) {
 	$touched = null;
 }
-cts_check('索引异常时仍返回整数并尝试补建任务', is_int($touched));
+cts_check('索引异常时跳过本轮扫描，不重置已有任务', $touched === 0
+	&& $GLOBALS['cts_find_calls'] === 0 && $GLOBALS['cts_insert_calls'] === 0 && $GLOBALS['cts_update_calls'] === 0);
+
+$valid = $GLOBALS['cts_vhosts'][0];
+$GLOBALS['cts_index'] = array();
+$GLOBALS['cts_vhosts'] = array($valid, $valid);
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('索引恢复且为空：每个站点节点组合只创建一次', $touched === 2
+	&& $GLOBALS['cts_find_calls'] === 2 && $GLOBALS['cts_insert_calls'] === 2);
+
+$missingKey = array_merge($valid, array('certificate_key' => 'not-yet-written.key'));
+$missingCert = array_merge($valid, array('certificate' => 'not-yet-written.crt'));
+$GLOBALS['cts_vhosts'] = array($missingKey, $missingCert);
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('未成对的证书文件不触发任务', $touched === 0 && !$GLOBALS['cts_find_calls'] && !$GLOBALS['cts_insert_calls']);
+cts_check('无完整文件对时不读取任务表', !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true));
+
+$GLOBALS['cts_vhosts'] = array($missingKey, $valid);
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('不完整记录不遮蔽后续有效站点', $touched === 2 && $GLOBALS['cts_insert_calls'] === 2);
+
+// A transient index error must cost one read, not a per-pair lookup or write storm.
+$GLOBALS['cts_nodes'] = array();
+$GLOBALS['cts_vhosts'] = array();
+for ($n = 0; $n < 12; ++$n) $GLOBALS['cts_nodes'][] = array('name' => 'node' . $n);
+for ($v = 0; $v < 40; ++$v) $GLOBALS['cts_vhosts'][] = array_merge($valid, array('name' => 'site' . $v));
+$GLOBALS['cts_index'] = false;
+cts_reset_counters();
+$touched = $m->invoke($api);
+printf("index-error 40x12: touched=%d lookup=%d insert=%d update=%d\n", $touched,
+	$GLOBALS['cts_find_calls'], $GLOBALS['cts_insert_calls'], $GLOBALS['cts_update_calls']);
+cts_check('40 站点与 12 节点：索引异常不放大查询', $touched === 0
+	&& count(array_keys($GLOBALS['cts_calls'], 'certtask.getScanIndex', true)) === 1
+	&& !$GLOBALS['cts_find_calls'] && !$GLOBALS['cts_insert_calls'] && !$GLOBALS['cts_update_calls']);
+// Reuse the same workload after recovery: no stale failure or per-pair reads.
+$GLOBALS['cts_index'] = array();
+foreach ($GLOBALS['cts_vhosts'] as $site) {
+	foreach ($GLOBALS['cts_nodes'] as $node) {
+		$key = $site['name'] . "\x1f" . $node['name'];
+		$GLOBALS['cts_index'][$key] = array('status' => 'success', 'mtime' => 50000);
+	}
+}
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('索引恢复后 480 个未变组合只读取一次索引，不逐对写入', $touched === 0
+	&& count(array_keys($GLOBALS['cts_calls'], 'certtask.getScanIndex', true)) === 1
+	&& !$GLOBALS['cts_find_calls'] && !$GLOBALS['cts_insert_calls'] && !$GLOBALS['cts_update_calls']);
+$GLOBALS['cts_vhosts'] = array_fill(0, 40, $missingCert);
+cts_reset_counters();
+cts_check('无候选站点不读全量索引也不写库', $m->invoke($api) === 0
+	&& !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true) && !$GLOBALS['cts_find_calls']);
 
 @unlink($tmp . '/ssl.crt');
 @unlink($tmp . '/ssl.key');

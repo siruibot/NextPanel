@@ -206,22 +206,25 @@ class CerttaskDAO extends DAO
 	 * 站点数×节点数 次 SQLite 查询；改为启动时一次全表读取建内存索引，
 	 * 只有真正需要 upsert 的组合才再查库。
 	 *
-	 * @return array [ "vhost\x1Fnode" => row ]
+	 * @return array|false [ "vhost\x1Fnode" => row ]；查询失败时返回 false，空表返回空数组。
 	 */
 	public function getScanIndex()
 	{
-		$map = array();
-
-		if (!$this->ensureTable()) {
-			return $map;
+		try {
+			if (!$this->ensureTable()) {
+				return false;
+			}
+			$fields = array('vhost', 'node', 'status', 'mtime');
+			$rows = $this->select($fields, '', 'rows');
+		} catch (PDOException $e) {
+			// 保持与 PDO 静默模式一致，由调用方区分空表和读取失败。
+			return false;
 		}
-
-		$fields = array('vhost', 'node', 'status', 'mtime');
-		$rows = $this->select($fields, '', 'rows');
-
 		if (!is_array($rows)) {
-			return $map;
+			return false;
 		}
+
+		$map = array();
 
 		foreach ($rows as $row) {
 			if (!is_array($row) || !isset($row['vhost'], $row['node'])) {

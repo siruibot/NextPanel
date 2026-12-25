@@ -365,7 +365,7 @@ class CerttaskAPI extends API
 	 *
 	 * renew_ssl.sh → apply_all_acme_certs.php 直接改站点目录里的 ssl.crt/key，
 	 * 不经过面板框架钩子；这里按「证书文件 mtime > 任务最近一次成功 mtime」
-	 * 判定证书有更新，重开 success 行 / 为首见持证站点建任务。
+	 * 判定证书有更新；证书与密钥均就绪后，重开终态任务或补建任务。
 	 *
 	 * @return int 本次新建或重开的任务数
 	 */
@@ -398,14 +398,8 @@ class CerttaskAPI extends API
 			return 0;
 		}
 
-		/* 低负载优化：一次取回任务索引，替代在「站点 × 节点」双层循环里逐对
-		 * findByVhostNode（每分钟 cron，站点/节点多时是持续的 N×M 查询）。 */
-		$index = daocall('certtask', 'getScanIndex', array());
-
-		if (!is_array($index)) {
-			$index = array();
-		}
-
+		$index = null;
+		$scanned = array();
 		$touched = 0;
 
 		foreach ($vhosts as $vh) {
@@ -416,15 +410,31 @@ class CerttaskAPI extends API
 				continue;
 			}
 
+			$name = strval($vh['name']);
+			if (isset($scanned[$name])) {
+				continue;
+			}
 			$certMtime = $this->certFileMtime($vh['doc_root'], $vh['certificate']);
+			if ($certMtime <= 0) {
+				continue;
+			}
 			$keyMtime = $this->certFileMtime($vh['doc_root'], $vh['certificate_key']);
-			$latest = max($certMtime, $keyMtime);
-
-			if ($latest <= 0) {
-				continue; // 证书文件不在，等钩子/手动路径处理
+			if ($keyMtime <= 0) {
+				continue;
 			}
 
-			$prefix = strval($vh['name']) . "\x1f";
+			// 没有可分发的文件对时不读任务表。读取失败时留到下一轮，
+			// 不能把已有任务当作缺失而逐对重置重试时间或放大数据库负载。
+			if ($index === null) {
+				$index = daocall('certtask', 'getScanIndex', array());
+				if (!is_array($index)) {
+					error_log('certtask: scan index unavailable; deferring discovery until next run');
+					return 0;
+				}
+			}
+			$scanned[$name] = true;
+			$latest = max($certMtime, $keyMtime);
+			$prefix = $name . "\x1f";
 			foreach ($nodeNames as $nodeName) {
 				$key = $prefix . $nodeName;
 				$row = isset($index[$key]) ? $index[$key] : null;
