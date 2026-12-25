@@ -320,9 +320,15 @@ php-test php-test-list:
 	done; \
 	if [[ '$@' == php-test-list ]]; then printf '%s\n' "$${files[@]}"; exit $$?; fi; \
 	for f in "$${files[@]}"; do \
+		rc=0; \
 		if [[ $$f == tests/php/process_test.php ]] && command -v timeout >/dev/null 2>&1; then \
-			timeout 60 php "$$f" || exit $$?; \
-		else php "$$f" || exit $$?; fi; \
+			timeout 60 php "$$f" || rc=$$?; \
+		else php "$$f" || rc=$$?; fi; \
+		if (( rc != 0 )); then \
+			printf 'NP_PHP_FAIL %s exit=%d\n' "$$f" "$$rc" >&2; \
+			exit "$$rc"; \
+		fi; \
+		if [[ $${GITHUB_ACTIONS:-} == true ]]; then printf 'NP_PHP_OK %s\n' "$$f" >&2; fi; \
 	done
 
 security: ## 服务器安全体检（只读：安全基线 / BBR / fail2ban / SSH）

@@ -48,21 +48,35 @@ function backup_now()
 		lock: true,
 		esc: false
 	});
+	var finished = false;
 	function showResult(ok, message) {
-		if (revision !== backup_command_revision) return;
+		if (finished || revision !== backup_command_revision) return;
+		finished = true;
 		dlog.esc = true;
 		dlog.title(ok ? '备份命令已生成，尚未执行' : '生成备份命令失败');
 		var body = $(ok ? '<pre>' : '<div>').text(message);
 		var actions = $('<div class="ep-flex ep-gap-2 ep-mt-4"><button type="button" class="btn btn-primary" data-ep-call="ep_dialog_close" data-ep-arg0="backup_now">关闭</button></div>');
 		dlog.content(body.add(actions));
 	}
-	$.post('?c=backup&a=backupNow', function(ret){
-		var msg = ret && typeof ret.msg === 'string' ? ret.msg : '';
-		var ok = ret && ret.result === true && ret.code === 'OK' && msg.trim() !== '';
-		showResult(ok, msg.trim() ? msg : '未收到有效命令，请检查面板 CLI 配置。');
-	}, 'json').fail(function(){
-		showResult(false, '请求失败，请稍后重试。');
-	});
+	// 这里只生成命令，不等待备份进程。超时和请求启动异常都必须能关闭对话框。
+	try {
+		$.ajax({
+			type: 'POST',
+			url: '?c=backup&a=backupNow',
+			dataType: 'json',
+			timeout: 30000,
+			success: function(ret) {
+				var msg = ret && typeof ret.msg === 'string' ? ret.msg : '';
+				var ok = ret && ret.result === true && ret.code === 'OK' && msg.trim() !== '';
+				showResult(ok, msg.trim() ? msg : '未收到有效命令，请检查面板 CLI 配置。');
+			},
+			error: function(xhr, reason) {
+				showResult(false, reason === 'timeout' ? '生成命令请求超时，请重试。' : '请求失败，请稍后重试。');
+			}
+		});
+	} catch (err) {
+		showResult(false, '未能发出生成命令请求，请重试。');
+	}
 }
 function hidediv()
 {

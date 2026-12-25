@@ -18,6 +18,14 @@ function setup(confirm = true) {
         view.receive=success;
         return {fail(fn){view.reject=fn;}};
     };
+    $.ajax = options => {
+        assert.equal(options.type, 'POST');
+        view.timeout = options.timeout;
+        $.post(options.url, options.success, options.dataType).fail(options.error);
+    };
+    view.failToStart = () => {
+        $.ajax = $.post = () => { throw new Error('transport unavailable'); };
+    };
     const api={$, confirm:()=>confirm,art:{dialog(options) {view.initial=options;return view;}}};
     vm.runInNewContext(script,api,{filename:'backup/index.html'});
     view.request = api.backup_now;
@@ -125,4 +133,36 @@ test('backup: only a boolean success can confirm command creation', () => {
         view.receive({result,code:'OK',msg:'unexpected response'});
         assert.equal(view.heading,'生成备份命令失败');
     }
+});
+
+test('command: a stalled request is bounded and the user can retry after timeout', () => {
+    const view = setup();
+    assert.ok(Number.isFinite(view.timeout) && view.timeout > 0 && view.timeout <= 60000);
+    view.reject({}, 'timeout');
+    assert.equal(view.esc, true);
+    assert.equal(view.heading, '生成备份命令失败');
+    assert.match(view.body.label, /超时/);
+    view.request();
+    view.receive({result:true, code:'OK', msg:'current command'});
+    assert.equal(view.body.label,'current command');
+});
+
+test('command: a request that cannot start must leave a closable dialog', () => {
+    const view = setup();
+    const obsolete = view.receive;
+    view.failToStart();
+    assert.doesNotThrow(() => view.request());
+    assert.equal(view.heading,'生成备份命令失败');
+    assert.equal(view.esc,true);
+    assert.ok(view.body.label);
+    obsolete({result:true, code:'OK', msg:'stale command'});
+    assert.equal(view.heading,'生成备份命令失败');
+});
+
+test('command: preserve a final response when the same transport completes twice', () => {
+    const view = setup();
+    view.receive({result:true,code:'OK',msg:'current command'});
+    view.reject({}, 'timeout');
+    assert.equal(view.heading,'备份命令已生成，尚未执行');
+    assert.equal(view.body.label,'current command');
 });
