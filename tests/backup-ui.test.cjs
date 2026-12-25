@@ -102,3 +102,27 @@ test('binlog: distinguish an unavailable probe from disabled logging', () => {
     check(); requests[2].done('success'); requests[0].reject();
     assert.equal(message.value,'');
 });
+
+test('binlog: an empty, malformed or legacy reply does not prove logging is disabled', () => {
+    for (const value of ['', null, 'unknown', 'falied', 'failed', {}, 'unexpected']) {
+        const {requests,message,check} = binlogView();
+        check(); requests[0].done(value);
+        assert.match(message.value, /未能确认/);
+    }
+});
+
+test('binlog: tolerate line endings and preserve the explicit disabled status', () => {
+    const {requests,message,check} = binlogView();
+    check(); requests[0].done('disabled\r\n');
+    assert.match(message.value, /未开启/);
+    check(); requests[1].done('success\r\n');
+    assert.equal(message.value, '');
+});
+
+test('backup: only a boolean success can confirm command creation', () => {
+    for (const result of [0, 1, 'true', 'false', null, undefined, {}, []]) {
+        const view = setup();
+        view.receive({result,code:'OK',msg:'unexpected response'});
+        assert.equal(view.heading,'生成备份命令失败');
+    }
+});

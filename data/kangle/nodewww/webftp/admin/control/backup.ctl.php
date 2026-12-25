@@ -357,30 +357,35 @@ class BackupControl extends control
 		ep_session_release_lock();
 		// CVE-2026-151070：固定 utf8mb4 连接字符集，规避 gb18030 下 mysqlnd 转义绕过。
 		$dsn = 'mysql:host=localhost;port=' . $port . ';charset=utf8mb4';
-		// MySQL 未启动 / 口令错误时 new PDO 会抛异常，原实现直接 500，
-		// 备份页的 bin-log 检测连「未开启」提示都显示不出来。
+		// 连接失败时 new PDO 会抛异常，查询失败与明确关闭需要分开反馈。
 		try {
 			$pdo = new PDO($dsn, $user, $passwd, array(PDO::ATTR_TIMEOUT => 5));
 		}
-		catch (Exception $e) {
-			exit('falied');
+		catch (PDOException $e) {
+			exit('unknown');
+		}
+		exit(self::binlogStatus($pdo));
+	}
+
+	private static function binlogStatus($pdo)
+	{
+		try {
+			$result = $pdo->query('SELECT @@GLOBAL.log_bin');
+			$value = $result ? $result->fetchColumn() : false;
+		}
+		catch (PDOException $e) {
+			return 'unknown';
 		}
 
-		$result = $pdo->query('SHOW VARIABLES');
-
-		if (!$result) {
-			exit('falied');
+		// fetchColumn() 的 false 是未取到行，不能按整数 0 处理。
+		if (!is_int($value) && !is_string($value)) {
+			return 'unknown';
 		}
-
-		foreach ($result as $ret) {
-			if ($ret['Variable_name'] == 'log_bin') {
-				if ($ret['Value'] == 'ON') {
-					exit('success');
-				}
-			}
+		$value = strtoupper(trim((string) $value));
+		if ($value === '1' || $value === 'ON') {
+			return 'success';
 		}
-
-		exit('falied');
+		return ($value === '0' || $value === 'OFF') ? 'disabled' : 'unknown';
 	}
 }
 

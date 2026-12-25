@@ -79,6 +79,29 @@ function checkBackup($label, $ok) {
     }
 }
 
+// Test both PDO error modes without opening a database connection.
+$probe = new ReflectionMethod(BackupControl::class, 'binlogStatus');
+if (PHP_VERSION_ID < 80100) $probe->setAccessible(true);
+$fake = new class {
+    public $value;
+    public function query($sql) {
+        if ($sql !== 'SELECT @@GLOBAL.log_bin') throw new LogicException('expected one scalar setting');
+        if ($this->value === 'query-error') throw new PDOException('query error');
+        return $this->value === 'no-statement' ? false : $this;
+    }
+    public function fetchColumn() {
+        if ($this->value === 'fetch-error') throw new PDOException('read error');
+        return $this->value;
+    }
+};
+foreach (['success' => [1, '1', 'ON', ' on '], 'disabled' => [0, '0', 'OFF', ' off '],
+          'unknown' => [false, null, '', 'other', 2, [], 'no-statement', 'query-error', 'fetch-error']] as $status => $values) {
+    foreach ($values as $i => $value) {
+        $fake->value = $value;
+        checkBackup("binlog $status case $i", $probe->invoke(null, $fake) === $status);
+    }
+}
+
 $dir = sys_get_temp_dir() . '/np-backup-test-' . bin2hex(random_bytes(8));
 $settings = ['backup_dir' => $dir, 'backup_save_place' => 'l'];
 try {

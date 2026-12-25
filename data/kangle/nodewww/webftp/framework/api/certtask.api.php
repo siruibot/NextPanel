@@ -390,7 +390,8 @@ class CerttaskAPI extends API
 			if (!is_array($node) || !isset($node['name']) || !is_scalar($node['name'])) {
 				continue;
 			}
-			$name = strval($node['name']);
+			// 和 upsertTask 使用相同的键，避免名称两端的空白让扫描漏掉退避中的任务。
+			$name = trim(strval($node['name']));
 			if ($name !== '') {
 				$nodeNames[$name] = $name;
 			}
@@ -410,15 +411,15 @@ class CerttaskAPI extends API
 		$touched = 0;
 
 		foreach ($vhosts as $vh) {
-			if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name']) || strval($vh['name']) === ''
+			if (!is_array($vh) || !isset($vh['name']) || !is_scalar($vh['name'])
 				|| empty($vh['doc_root']) || !is_string($vh['doc_root'])
 				|| empty($vh['certificate']) || !is_string($vh['certificate'])
 				|| empty($vh['certificate_key']) || !is_string($vh['certificate_key'])) {
 				continue;
 			}
 
-			$name = strval($vh['name']);
-			if (isset($scanned[$name])) {
+			$name = trim(strval($vh['name']));
+			if ($name === '' || isset($scanned[$name])) {
 				continue;
 			}
 			$certMtime = $this->certFileMtime($vh['doc_root'], $vh['certificate']);
@@ -451,7 +452,7 @@ class CerttaskAPI extends API
 					|| $latest <= intval($row['mtime']))) {
 					continue;
 				}
-				if ($this->upsertTask($vh['name'], $nodeName)) {
+				if ($this->upsertTask($name, $nodeName)) {
 					++$touched;
 				}
 			}

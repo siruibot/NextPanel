@@ -279,6 +279,27 @@ cts_reset_counters();
 $touched = $m->invoke($api);
 cts_check('不完整记录不遮蔽后续有效站点', $touched === 2 && $GLOBALS['cts_insert_calls'] === 2);
 
+// 扫描和写入按同一名称匹配，清单内重复行不得清空既有退避时间。
+$GLOBALS['cts_nodes'] = array(array('name'=>' n1 '), array('name'=>'n1'), array('name'=>'  '));
+$GLOBALS['cts_vhosts'] = array($valid, array_merge($valid, array('name'=>' vh1 ')));
+$GLOBALS['cts_index'] = array("vh1\x1fn1"=>array('id'=>11, 'status'=>'failed', 'mtime'=>1000));
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('首尾空白不重置退避中的任务', $touched === 0 && !$GLOBALS['cts_find_calls']
+    && !$GLOBALS['cts_update_calls'] && !$GLOBALS['cts_insert_calls']);
+$GLOBALS['cts_index'] = array();
+cts_reset_counters();
+$touched = $m->invoke($api);
+cts_check('缺失任务只创建一次', $touched === 1 && $GLOBALS['cts_find_calls'] === 1 && $GLOBALS['cts_insert_calls'] === 1);
+$GLOBALS['cts_vhosts'] = array(array_merge($valid, array('name'=>" \t")));
+cts_reset_counters();
+cts_check('全空白站点不读取任务表', $m->invoke($api) === 0 && !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true));
+$GLOBALS['cts_nodes'] = array(array('name'=>" \t"), array('name'=>false), array('name'=>array()), null);
+cts_reset_counters();
+cts_check('空节点清单不读取站点或任务表', $m->invoke($api) === 0
+    && !in_array('vhost.listVhostNotcdn', $GLOBALS['cts_calls'], true)
+    && !in_array('certtask.getScanIndex', $GLOBALS['cts_calls'], true));
+
 // A transient index error must cost one read, not a per-pair lookup or write storm.
 $GLOBALS['cts_nodes'] = array();
 $GLOBALS['cts_vhosts'] = array();

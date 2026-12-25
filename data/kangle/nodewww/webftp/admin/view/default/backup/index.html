@@ -23,8 +23,11 @@ function check_binlog()
 	}
 	$.get('?c=backup&a=check_mysql', function(msg){
 		if (!current()) return;
-		if (msg !== 'success') {
+		var status = typeof msg === 'string' ? msg.trim() : '';
+		if (status === 'disabled') {
 			warning.html("<span class='text-danger'>MySQL bin-log 未开启，增量备份不可用</span>");
+		} else if (status !== 'success') {
+			warning.text('未能确认 MySQL bin-log 状态，请重试。');
 		}
 	}).fail(function(){
 		if (current()) warning.text('未能确认 MySQL bin-log 状态，请重试。');
@@ -55,7 +58,7 @@ function backup_now()
 	}
 	$.post('?c=backup&a=backupNow', function(ret){
 		var msg = ret && typeof ret.msg === 'string' ? ret.msg : '';
-		var ok = ret && ret.result !== false && ret.code === 'OK' && msg.trim() !== '';
+		var ok = ret && ret.result === true && ret.code === 'OK' && msg.trim() !== '';
 		showResult(ok, msg.trim() ? msg : '未收到有效命令，请检查面板 CLI 配置。');
 	}, 'json').fail(function(){
 		showResult(false, '请求失败，请稍后重试。');
