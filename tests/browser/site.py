@@ -205,11 +205,38 @@ def check(page, db, width, password, pem, site):
     limit_rows = [f'd{i}.invalid' for i in range(200)]
     oversized = '\n'.join(limit_rows + ['extra.invalid'])
     domains.fill(oversized)
-    with page.expect_response('**/*?c=domain&a=addBatch') as rejected:
+    # The UI rejects 201 nonblank rows locally. A rejected click has no response to wait for.
+    batch_url = '?c=domain&a=addBatch'
+    sent = []
+
+    def record_batch(request):
+        if request.url.endswith(batch_url):
+            sent.append(request.method)
+
+    page.on('request', record_batch)
+    try:
         page.click('[data-ep-call=domain_import]')
+        error = page.locator('#domain_import_error')
+        expect(error).to_be_visible()
+        expect(error).to_have_text('每次最多导入 200 行，请分批提交')
+        expect(domains).to_have_value(oversized)
+        expect(domains).to_be_enabled()
+        expect(page.locator('[data-ep-call=domain_import]')).to_be_enabled()
+        assert sent == [], sent
+    finally:
+        page.remove_listener('request', record_batch)
+
+    # Independently exercise the server limit on the same local fixture. Include a
+    # valid first row so a partial write would be observable even on rejection.
+    oversized_post = '\n'.join(['first.invalid www'] + limit_rows)
+    with page.expect_response('**/*?c=domain&a=addBatch') as rejected:
+        page.evaluate("""([url, rows]) => {
+            window.jQuery.ajax({type: 'POST', url, data: {rows, replace: 0}, dataType: 'json'});
+        }""", [batch_url, oversized_post])
+    assert rejected.value.request.method == 'POST'
     result = rejected.value.json()
     assert result['code'] == 400 and result['items'] == [], (result['code'], len(result['items']))
-    expect(page.get_by_text('每次最多导入 200 行，请分批提交', exact=True)).to_be_visible()
+    assert db.execute("SELECT COUNT(*) FROM vhost_info WHERE vhost='qaweb' AND type=0").fetchone() == (0,)
     expect(domains).to_have_value(oversized)
     domains.fill('\n \t\n'.join(limit_rows))
     with page.expect_response('**/*?c=domain&a=addBatch') as batch:
