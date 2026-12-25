@@ -259,3 +259,133 @@ test('save: a previous completion cannot unlock an immediate retry for the same 
     requests[1].options.error();
     assert.equal($('#button_import').disabled, false);
 });
+
+
+test('batch: saves and deletes that can reload the page wait for the batch', () => {
+    const {context, $, requests} = setup();
+    context.confirm = () => true;
+    $('#domain_import_value').val('A.TEST www');
+    $('#domain').val('other.test'); $('#subdir').val('other');
+    context.domain_import();
+    context.domain_add(); context.domain_del('a.test'); context.domain_del('other.test');
+    assert.equal(requests.length, 1);
+    requests[0].bad(); requests[0].end();
+    context.domain_add();
+    assert.equal(requests[1].options.data.domain, 'other.test');
+});
+
+test('batch: a pending single write preserves the draft and prevents submission', () => {
+    for (const op of ['domain_add', 'domain_del']) {
+        const {context, $, requests} = setup();
+        context.confirm = () => true;
+        $('#domain').val('a.test'); $('#subdir').val('www');
+        $('#domain_import_value').val('other.test www');
+        context[op]('a.test'); context.domain_import();
+        assert.equal(requests.length, 1);
+        assert.match($('#domain_import_error').message,/等待/);
+        requests[0].options.error(); context.domain_import();
+        assert.equal(requests[1].options.data.rows, 'other.test www');
+    }
+});
+
+test('batch: stale same-row reads are invalidated, other rows remain editable', () => {
+    const {context, $, requests} = setup();
+    context.domain_edit('a.test');
+    $('#domain_import_value').val(' A.TEST www\r\n b.test other');
+    context.domain_import();
+    requests[0].options.success({code:0,subdir:'obsolete'});
+    assert.equal($('#domain').val(),'');
+    context.domain_edit(' B.TEST ');
+    assert.equal(requests.length,2);
+    context.domain_edit('c.test');
+    requests[2].options.success({code:0,subdir:'current'});
+    assert.equal($('#domain').val(),'c.test');
+    requests[1].bad(); requests[1].end();
+    context.domain_edit('a.test'); assert.equal(requests.length,4);
+});
+
+test('batch: empty success and malformed error replies keep input and report uncertainty', () => {
+    for (const reply of [null, {}, {code:200,items:[]}, {code:400,msg:[]}, {code:500,msg:'error'}]) {
+        const {context, $, requests, results} = setup();
+        $('#domain_import_value').val('a.test www'); context.domain_import();
+        requests[0].ok(reply); requests[0].end();
+        assert.match($('#domain_import_error').message, /核对/);
+        assert.equal($('#domain_import_value').val(), 'a.test www');
+        assert.equal(results.length,0);
+    }
+});
+
+test('batch: a rejected launch allows immediate retry without losing input', () => {
+    const {context, $, requests} = setup();
+    const submit = $.ajax;
+    $('#domain_import_value').val('a.test www');
+    $.ajax = () => {throw new Error('transport unavailable');};
+    assert.doesNotThrow(() => context.domain_import());
+    assert.match($('#domain_import_error').message,/核对/);
+    $.ajax = submit; context.domain_import();
+    assert.equal(requests[0].options.data.rows,'a.test www');
+});
+
+test('batch: an old completion cannot release a retry or replace the new error', () => {
+    const {context, $, requests} = setup();
+    $('#domain_import_value').val('a.test www'); context.domain_import();
+    requests[0].bad(); requests[0].end(); context.domain_import();
+    requests[1].ok({code:400,msg:'保留这条错误',items:[]});
+    requests[0].bad(); requests[0].end(); context.domain_import();
+    assert.equal(requests.length,2);
+    assert.equal($('#domain_import_error').message,'保留这条错误');
+    requests[1].end(); context.domain_import(); assert.equal(requests.length,3);
+});
+
+test('batch: reopening cannot replace a pending form and stale responses cannot close another', () => {
+    const {context, $, requests, results, notices} = setup();
+    let closed = 0;
+    context.domain_import_dlg = {close(){closed++;}};
+    $('#domain_import_value').val('a.test www'); context.domain_import();
+    context.ep_domain_import(); assert.equal(results.length,0);
+    context.domain_import_dlg = {close(){closed++;}};
+    requests[0].ok({code:200,items:[{domain:'a.test',ok:true,msg:'成功'}]}); requests[0].end();
+    assert.equal(closed,0);assert.equal(results.length,0);
+    assert.match(notices.join(' '),/核对/);
+});
+
+test('write: a synchronous transport error must not leave save or delete locked', () => {
+    for (const action of ['domain_add','domain_del']) {
+        const {context, $, requests, notices} = setup();
+        context.confirm = () => true;
+        $('#domain').val('a.test'); $('#subdir').val('www');
+        const submit = $.ajax;
+        $.ajax = () => { throw new Error('no transport'); };
+        assert.doesNotThrow(() => context[action]('a.test'));
+        assert.equal($('#button_import').disabled, false);
+        assert.ok(notices.length);
+        $.ajax = submit;
+        context[action]('a.test');
+        assert.equal(requests.length, 1);
+        requests[0].options.error();
+        $('#domain_import_value').val('a.test www'); context.domain_import();
+        assert.equal(requests.length, 2);
+    }
+});
+
+test('batch: a result-dialog exception does not strand subsequent operations', () => {
+    const {context, $, requests, notices} = setup();
+    context.art.dialog = () => { throw new Error('dialog unavailable'); };
+    $('#domain_import_value').val('a.test www'); context.domain_import();
+    assert.doesNotThrow(() => requests[0].ok({code:200,items:[{domain:'a.test',ok:true,msg:'成功'}]}));
+    assert.match(notices.join(' '), /核对/);
+    // Deferreds need not run their later callbacks when an earlier handler throws.
+    $('#domain').val('a.test'); $('#subdir').val('www'); context.domain_add();
+    assert.equal(requests.length, 2);
+});
+
+test('batch: a closed form sends the failure to the page, not a detached element', () => {
+    const {context, $, requests, notices} = setup();
+    $('#domain_import_value').val('a.test www');
+    const field = $('#domain_import_error'); field[0] = {isConnected:true};
+    context.domain_import();
+    field[0].isConnected = false;
+    requests[0].bad(); requests[0].end();
+    assert.match(notices.join(' '), /核对/);
+    assert.equal(field.message, '');
+});

@@ -1,7 +1,8 @@
 var replace = 0;
 var domain_import_dlg = null;
 var domain_import_first_err = null;
-var domain_import_pending = false;
+// 每次导入持有自己的记录。旧回调不可释放新请求，也不可刷新新表单。
+var domain_import_pending = null;
 var domain_edit_revision = 0;
 var domain_edit_target = null;
 var domain_deleting = Object.create(null);
@@ -18,8 +19,20 @@ function ep_domain_alert(msg) {
 	}
 	return false;
 }
+// 同步启动失败时 jQuery 不保证触发 error，沿用同一条解锁路径。
+function domain_write(options)
+{
+	try {
+		$.ajax(options);
+	} catch (err) {
+		options.error();
+	}
+}
 function domain_add()
 {
+	if (domain_import_pending) {
+		return ep_domain_alert('正在批量导入，请等待导入结果后再保存');
+	}
 	var domain = $("#domain").val();
 	var subdir = $("#subdir").val();
 	var proto = $("#proto").val();
@@ -50,7 +63,7 @@ function domain_add()
 		domain_saving = null;
 		$btn.prop('disabled', false);
 	}
-	$.ajax({
+	domain_write({
 		type:'POST',
 		url: '?c=domain&a=add',
 		timeout: 120000,
@@ -76,6 +89,9 @@ function domain_add()
 }
 function ep_domain_import()
 {
+	if (domain_import_pending) {
+		return ep_domain_alert('正在批量导入，请等待本次结果');
+	}
 	var html = '<div class="ep-form">';
 		html += '<div class="form-group"><label>覆盖</label><div class="controls"><input id="replace" name="replace" type="checkbox" value="1" checked> 覆盖同名记录</div></div>';
 		html += '<div class="form-group"><label>批量内容</label><div class="controls"><textarea id="domain_import_value" rows="10" cols="60" placeholder="www.cdn.com 192.168.1.2"></textarea><span class="form-hint">每次最多 200 行，域名和 IP（或目录）用空格分隔</span><div id="domain_import_error" role="alert" class="text-danger"></div></div></div>';
@@ -111,37 +127,65 @@ function domain_import()
 		var name = text.split(/[ \t]/, 1)[0].replace(/[\v\0]+$/, '');
 		expected.push(name.replace(/[A-Z]/g, function(c) { return c.toLowerCase(); }));
 	}
-	domain_import_pending = true;
+	if (!expected.length) {
+		error.text('请输入要导入的域名');
+		return false;
+	}
+	// 单条保存或删除成功时会刷新整页，即使域名不同也会丢失批量回执。
+	if (domain_saving !== null || Object.keys(domain_deleting).length) {
+		error.text('正在保存或删除域名，请等待操作完成后再导入');
+		return false;
+	}
+	var pending = {names: Object.create(null)};
+	expected.forEach(function(name) { pending.names[domain_key(name)] = true; });
+	if (domain_edit_target !== null && pending.names[domain_edit_target]) {
+		++domain_edit_revision;
+		domain_edit_target = null;
+	}
+	domain_import_pending = pending;
 	controls.prop('disabled', true);
 	if (window.epToast) {
 		window.epToast('正在批量导入，请稍候...', 'info');
 	}
 	domain_import_first_err = null;
-	// 一次提交全部行，服务端批量处理并逐行返回结果，避免逐行串行 AJAX。
-	$.ajax({
-		type: 'POST',
-		url: '?c=domain&a=addBatch',
-		data: {rows: values, replace: replace ? 1 : 0},
-		dataType: 'json',
-		timeout: 120000
-	}).done(function(ret) {
-		var addmsg = '';
-		if (!ret || ret.code !== 200 || !Array.isArray(ret.items) || !ret.items.length) {
-			error.text((ret && ret.msg) || '批量导入没有可处理的域名');
+	function release() {
+		if (domain_import_pending !== pending) return;
+		domain_import_pending = null;
+		controls.prop('disabled', false);
+	}
+	function report(message) {
+		if (domain_import_pending !== pending) return;
+		if (dialog !== domain_import_dlg || !error.length || (error[0] && error[0].isConnected === false)) {
+			ep_domain_alert(message);
+		} else {
+			error.text(message);
+		}
+	}
+	function uncertain() {
+		report('未收到完整结果，请先核对域名绑定情况再重试');
+	}
+	function receive(ret) {
+		if (domain_import_pending !== pending) return;
+		if (ret && ret.code === 400 && typeof ret.msg === 'string' && ret.msg.trim()) {
+			report(ret.msg);
 			return;
 		}
-		if (ret.items.length !== expected.length || !ret.items.every(function(item, index) {
+		if (!ret || ret.code !== 200 || !Array.isArray(ret.items) ||
+			ret.items.length !== expected.length || !ret.items.every(function(item, index) {
 			return item && typeof item.ok === 'boolean' && item.domain === expected[index]
 				&& typeof item.msg === 'string' && item.msg.trim() !== '';
 		})) {
-			error.text('未收到完整结果，请先核对域名绑定情况再重试');
+			uncertain();
 			return;
 		}
-		if (dialog && dialog === domain_import_dlg) {
+		if (dialog !== domain_import_dlg) {
+			return ep_domain_alert('上一批导入已返回，请先核对域名绑定情况');
+		}
+		if (dialog && typeof dialog.close === 'function') {
 			dialog.close();
 		}
-		var items = ret.items;
-		items.forEach(function(it) {
+		var addmsg = '';
+		ret.items.forEach(function(it) {
 			var ok = !!it.ok;
 			var text = String(it.domain || '') + String(it.msg || '');
 			addmsg += '<div class="' + (ok ? 'text-success' : 'text-danger') + '">' + $('<div>').text(text).html() + '</div>';
@@ -149,26 +193,41 @@ function domain_import()
 				domain_import_first_err = text;
 			}
 		});
-		if (!addmsg) {
-			domain_import_first_err = '批量导入没有可处理的域名';
-		}
 		if (domain_import_first_err !== null && window.epToast) {
 			window.epToast('部分或全部域名导入失败', 'danger');
 		}
-		if (!addmsg) {
-			return;
-		}
 		addmsg += '<div class="ep-flex ep-gap-2 ep-mt-4"><input type="button" class="btn btn-primary" value="关闭" data-ep-call="ep_reload"></div>';
 		art.dialog({id:'domain_import_msg', title:'批量导入', content: addmsg, icon: 'face-smile', esc:false});
-	}).fail(function() {
-		error.text('未收到完整结果，请先核对域名绑定情况再重试');
-	}).always(function() {
-		domain_import_pending = false;
-		controls.prop('disabled', false);
-	});
+	}
+	var request;
+	try {
+		request = $.ajax({
+			type: 'POST',
+			url: '?c=domain&a=addBatch',
+			data: {rows: values, replace: replace ? 1 : 0},
+			dataType: 'json',
+			timeout: 120000
+		});
+	} catch (err) {
+		uncertain();
+		release();
+		return false;
+	}
+	request.done(function(ret) {
+		try {
+			receive(ret);
+		} catch (err) {
+			// 结果展示失败不代表服务端未写入，也不能让页面一直处于提交中。
+			release();
+			ep_domain_alert('导入结果展示失败，请先核对域名绑定情况');
+		}
+	}).fail(uncertain).always(release);
 }
 function domain_del(val, id)
 {
+	if (domain_import_pending) {
+		return ep_domain_alert('正在批量导入，请等待导入结果后再删除');
+	}
 	var key = domain_key(val);
 	if (key === domain_saving) {
 		return ep_domain_alert('该域名正在保存，请稍后再试');
@@ -182,7 +241,7 @@ function domain_del(val, id)
 		++domain_edit_revision;
 		domain_edit_target = null;
 	}
-	$.ajax({
+	domain_write({
 		type:'POST',
 		url: '?c=domain&a=del',
 		timeout: 120000,
@@ -206,6 +265,9 @@ function domain_edit(val)
 	// 仅最后一次编辑操作可以回填表单。取消编辑也会让未返回的读取失效。
 	var key = domain_key(val);
 	if (!key || domain_saving !== null || domain_deleting[key]) return;
+	if (domain_import_pending && domain_import_pending.names[key]) {
+		return ep_domain_alert('该域名正在导入，请稍后再编辑');
+	}
 	domain_edit_target = key;
 	var revision = ++domain_edit_revision;
 	$.ajax({
