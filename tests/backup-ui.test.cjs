@@ -33,6 +33,7 @@ test('a generated command remains copyable and is not an execution receipt',()=>
     assert.equal(v.heading,'备份命令已生成，尚未执行');
     assert.equal(v.body.label,msg);
     assert.match(v.body.tag,/^<pre/);
+    assert.doesNotMatch(v.body.tag, /\sstyle\s*=/i);
 });
 test('empty and error responses are never displayed as success',()=>{
     for (const ret of [null,{}, {result:false,code:'SHELL_UNAVAILABLE',msg:'CLI 配置缺失'}, {result:true,code:'OK',msg:''}]){

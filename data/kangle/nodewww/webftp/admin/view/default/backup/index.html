@@ -40,7 +40,7 @@ function backup_now()
 	function showResult(ok, message) {
 		dlog.esc = true;
 		dlog.title(ok ? '备份命令已生成，尚未执行' : '生成备份命令失败');
-		var body = $(ok ? '<pre style="white-space: pre-wrap; overflow-wrap: anywhere">' : '<div>').text(message);
+		var body = $(ok ? '<pre>' : '<div>').text(message);
 		var actions = $('<div class="ep-flex ep-gap-2 ep-mt-4"><button type="button" class="btn btn-primary" data-ep-call="ep_dialog_close" data-ep-arg0="backup_now">关闭</button></div>');
 		dlog.content(body.add(actions));
 	}
