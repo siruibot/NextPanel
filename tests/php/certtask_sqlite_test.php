@@ -225,6 +225,33 @@ checkQueue($probe->reclaimStuckRunning(6) === 1 && $probe->writes === 2
     && $dao->get($boundary)['status'] === 'failed', 'recover an expired worker exactly once');
 checkQueue($probe->reclaimStuckRunning(6) === 0 && $probe->writes === 2, 'repeat sweep returns to read-only mode');
 
+// A worker that picked the same batch should not queue behind another writer
+// merely to discover that the selected snapshot is already obsolete.
+$claimProbe = new RecoveryProbeDAO();
+$candidate = $dao->insertTask(['vhost'=>'claim-probe', 'node'=>'edge', 'status'=>'failed',
+    'retry'=>1, 'next_run'=>30, 'mtime'=>20]);
+$snapshot = $dao->get($candidate);
+$dao->updateTask($candidate, ['retry'=>2]);
+checkQueue(!$claimProbe->claimTask($candidate, 30, $snapshot) && $claimProbe->writes === 0,
+    'stale same-second retry skips the claim update');
+$snapshot = $dao->get($candidate);
+checkQueue(!$claimProbe->claimTask($candidate, 29, $snapshot) && $claimProbe->writes === 0,
+    'an early snapshot does not request a write lock');
+$claimProbe->afterRead = static function () use ($dao, $candidate) {
+    $dao->updateTask($candidate, ['next_run'=>31]);
+};
+checkQueue(!$claimProbe->claimTask($candidate, 32, $snapshot) && $claimProbe->afterRead === null
+    && $claimProbe->writes === 1 && (int)$dao->get($candidate)['next_run'] === 31,
+    'even an already due reschedule between probe and update wins');
+$snapshot = $dao->get($candidate);
+checkQueue($claimProbe->claimTask($candidate, 31, $snapshot) && $claimProbe->writes === 2
+    && (int)$dao->get($candidate)['mtime'] === 31, 'a fresh snapshot takes one conditional write');
+checkQueue(!$claimProbe->claimTask($candidate, 32, $snapshot) && $claimProbe->writes === 2,
+    'a second worker skips the update for a row already claimed');
+$dao->delTask($candidate);
+checkQueue(!$claimProbe->claimTask($candidate, 32, $snapshot) && $claimProbe->writes === 2,
+    'deletion also discards the stale snapshot without a write');
+
 // A missing optional index and an engine without likely() must still return due work.
 $due = $dueIds(800, 8);
 $queueDb = $dbs['vhs'];

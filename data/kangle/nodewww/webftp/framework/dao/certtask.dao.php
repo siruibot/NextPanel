@@ -350,11 +350,17 @@ class CerttaskDAO extends DAO
 		$now = $now === null ? time() : intval($now);
 		// 快照调用方与写回共享同一领取时刻；旧的两参数调用仍仅以 $now 判断到期。
 		$claimedAt = $expected === null ? time() : $now;
-		$sql = 'UPDATE ' . $this->_TABLE . ' SET `status`=\'running\',`mtime`=' . $claimedAt .
-			' WHERE ' . $where . ' AND `status` IN (\'pending\',\'failed\')'
-			. ' AND `next_run`<=' . $now;
+		$where .= " AND `status` IN ('pending','failed') AND `next_run`<=" . $now;
 
 		try {
+			// A stale batch should not queue for SQLite's writer lock. This primary-key
+			// read is only a hint: the UPDATE must check the same snapshot again.
+			if ($expected !== null && $this->executex('SELECT 1 FROM ' . $this->_TABLE .
+				' WHERE ' . $where, 'rows') === array()) {
+				return false;
+			}
+			$sql = 'UPDATE ' . $this->_TABLE . " SET `status`='running',`mtime`=" . $claimedAt .
+				' WHERE ' . $where;
 			$ret = $this->executex($sql);
 		}
 		catch (Throwable $e) {

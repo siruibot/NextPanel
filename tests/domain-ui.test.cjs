@@ -47,6 +47,84 @@ test('editing: a late response cannot overwrite a newer selection or cancel', ()
     assert.equal(context.replace, 0);
 });
 
+test('editing: repeated clicks share only the current read, never a completed one', () => {
+    const {context, $, requests} = setup();
+    context.domain_edit('a.test');
+    for (let i = 0; i < 9; i++) context.domain_edit('A.TEST');
+    assert.equal(requests.length, 1);
+    requests[0].options.success({code:0,subdir:'first',proto:'http'});
+    assert.equal($('#domain').val(), 'a.test');
+    context.domain_edit('a.test');
+    assert.equal(requests.length, 2);
+    requests[1].options.success({code:0,subdir:'updated',proto:'https'});
+    assert.equal($('#subdir').val(), 'updated');
+});
+
+test('editing: a change to any draft field while loading prevents the entire fill', () => {
+    for (const [field, value] of [['#domain','typed.test'], ['#subdir','draft'], ['#proto','follow']]) {
+        const {context, $, requests} = setup();
+        let scrolls = 0;
+        context.document.nodeform.scrollIntoView = () => scrolls++;
+        const values = () => [$('#domain').val(), $('#subdir').val(), $('#proto').val()];
+        context.domain_edit('a.test');
+        $(field).val(value);
+        const draft = values();
+        requests[0].options.success({code:0,subdir:'server',proto:'https'});
+        assert.deepEqual(values(), draft, field);
+        assert.equal($('#domain').disabled, false);
+        assert.equal(context.replace, 0);
+        assert.equal(scrolls, 0);
+        context.domain_edit('a.test');
+        requests[1].options.success({code:0,subdir:'server',proto:'https'});
+        assert.deepEqual(values(), ['a.test','server','https']);
+        assert.equal(scrolls, 1);
+    }
+});
+
+test('editing: continuing to type on the current row keeps the original save target', () => {
+    const {context, $, requests} = setup();
+    context.domain_edit('a.test');
+    requests[0].options.success({code:0,subdir:'first',proto:'http'});
+    context.domain_edit('b.test');
+    $('#subdir').val('changed');
+    requests[1].options.success({code:0,subdir:'second',proto:'https'});
+    context.domain_add();
+    const data = requests[2].options.data;
+    assert.deepEqual([data.domain,data.subdir,data.proto,data.replace], ['a.test','changed','http',1]);
+});
+
+test('editing: timeout permits a retry and late callbacks cannot settle it', () => {
+    const {context, $, requests, notices} = setup();
+    context.domain_edit('a.test');
+    const first = requests[0].options;
+    assert.ok(first.timeout > 0 && first.timeout <= 120000);
+    first.error({}, 'timeout');
+    assert.equal(notices.length, 1);
+    context.domain_edit('a.test');
+    first.success({code:0,subdir:'old'});
+    first.error();
+    context.domain_edit('a.test');
+    assert.equal(requests.length, 2);
+    assert.equal(notices.length, 1);
+    assert.equal($('#domain').val(), '');
+    requests[1].options.success({code:0,subdir:'current'});
+    assert.equal($('#subdir').val(), 'current');
+});
+
+test('editing: transport startup and malformed replies each allow immediate retry', () => {
+    const {context, $, requests, notices} = setup();
+    const submit = $.ajax;
+    $.ajax = () => { throw new Error('no transport'); };
+    assert.doesNotThrow(() => context.domain_edit('a.test'));
+    $.ajax = submit;
+    context.domain_edit('a.test');
+    requests[0].options.success({code:0,subdir:null});
+    context.domain_edit('a.test');
+    requests[1].options.success({code:0,subdir:'ready'});
+    assert.equal($('#subdir').val(), 'ready');
+    assert.equal(notices.length, 2);
+});
+
 test('batch: repeated activation sends one request, then failure allows retry', () => {
     const {context, $, requests} = setup();
     $('#domain_import_value').val('a.test www');

@@ -3,8 +3,7 @@ var domain_import_dlg = null;
 var domain_import_first_err = null;
 // 每次导入持有自己的记录。旧回调不可释放新请求，也不可刷新新表单。
 var domain_import_pending = null;
-var domain_edit_revision = 0;
-var domain_edit_target = null;
+var domain_edit_pending = null;
 var domain_deleting = Object.create(null);
 var domain_saving = null;
 function domain_key(val) {
@@ -20,7 +19,7 @@ function ep_domain_alert(msg) {
 	return false;
 }
 // 同步启动失败时 jQuery 不保证触发 error，沿用同一条解锁路径。
-function domain_write(options)
+function domain_request(options)
 {
 	try {
 		$.ajax(options);
@@ -51,8 +50,7 @@ function domain_add()
 		return ep_domain_alert('该域名正在删除，请稍后再试');
 	}
 	// 保存已使用当前表单内容，先前发出的编辑读取不应再覆盖它。
-	++domain_edit_revision;
-	domain_edit_target = null;
+	domain_edit_pending = null;
 	domain_saving = key;
 	$btn.prop('disabled', true);
 	// error 和 complete 可能先后到达；旧请求不得释放重试请求的锁。
@@ -63,7 +61,7 @@ function domain_add()
 		domain_saving = null;
 		$btn.prop('disabled', false);
 	}
-	domain_write({
+	domain_request({
 		type:'POST',
 		url: '?c=domain&a=add',
 		timeout: 120000,
@@ -138,9 +136,8 @@ function domain_import()
 	}
 	var pending = {names: Object.create(null)};
 	expected.forEach(function(name) { pending.names[domain_key(name)] = true; });
-	if (domain_edit_target !== null && pending.names[domain_edit_target]) {
-		++domain_edit_revision;
-		domain_edit_target = null;
+	if (domain_edit_pending && pending.names[domain_edit_pending.key]) {
+		domain_edit_pending = null;
 	}
 	domain_import_pending = pending;
 	controls.prop('disabled', true);
@@ -245,11 +242,10 @@ function domain_del(val, id)
 	}
 	domain_deleting[key] = true;
 	// Only invalidate a pending read for this domain, not another row's edit.
-	if (domain_edit_target === key) {
-		++domain_edit_revision;
-		domain_edit_target = null;
+	if (domain_edit_pending && domain_edit_pending.key === key) {
+		domain_edit_pending = null;
 	}
-	domain_write({
+	domain_request({
 		type:'POST',
 		url: '?c=domain&a=del',
 		timeout: 120000,
@@ -276,14 +272,25 @@ function domain_edit(val)
 	if (domain_import_pending && domain_import_pending.names[key]) {
 		return ep_domain_alert('该域名正在导入，请稍后再编辑');
 	}
-	domain_edit_target = key;
-	var revision = ++domain_edit_revision;
-	$.ajax({
+	if (domain_edit_pending && domain_edit_pending.key === key) return;
+	var pending = {key:key, domain:$('#domain').val(), subdir:$('#subdir').val(), proto:$('#proto').val()};
+	domain_edit_pending = pending;
+	function finish() {
+		if (domain_edit_pending !== pending) return false;
+		domain_edit_pending = null;
+		return true;
+	}
+	domain_request({
 		type:'GET',
+		timeout: 30000,
 		url: '?c=domain&a=info&domain=' + encodeURIComponent(val),
 		dataType: "json",
 		success:function(data){
-			if (revision !== domain_edit_revision) return;
+			if (!finish()) return;
+			// 等待读取时可能已在新增域名或继续编辑上一行，不能只回填部分字段。
+			if (pending.domain !== $('#domain').val() || pending.subdir !== $('#subdir').val() || pending.proto !== $('#proto').val()) {
+				return ep_domain_alert('已保留当前输入。如需切换域名，请再次点击“修改”');
+			}
 			if (data && (data.code === 0 || data.code === '0') && typeof data.subdir === 'string') {
 				$("#domain").val(val);
 				$("#domain").prop("disabled", true);
@@ -298,14 +305,13 @@ function domain_edit(val)
 			}
 		},
 		error:function() {
-			if (revision === domain_edit_revision) ep_domain_alert('读取域名信息失败：网络或服务器错误');
+			if (finish()) ep_domain_alert('读取域名信息失败：网络或服务器错误，请重试');
 		}
 	});
 }
 function cancel_edit(val)
 {
-	domain_edit_target = null;
-	++domain_edit_revision;
+	domain_edit_pending = null;
 	$("#domain").val("");
 	$("#domain").prop("disabled", false);
 	$("#subdir").val(function(){ return this.defaultValue; });
