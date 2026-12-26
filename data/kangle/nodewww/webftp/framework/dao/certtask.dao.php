@@ -59,9 +59,10 @@ class CerttaskDAO extends DAO
 		$t = $this->_TABLE;
 		$lt = $this->log_table;
 
-		/* 低负载：先用只读 PRAGMA 检查两张表列与三个索引齐全，齐全时零 DDL
+		/* 低负载：先用只读 PRAGMA 检查两张表列与索引齐全，齐全时零 DDL
 		 * 直接返回，避免证书任务扫描/页面每次请求都拿 SQLite schema 写锁。 */
 		$schema_ok = true;
+		$dueReady = false;
 
 		try {
 			$need_cols = array(
@@ -115,6 +116,9 @@ class CerttaskDAO extends DAO
 						}
 					}
 
+					if ($table === $t) {
+						$dueReady = isset($idx_names['idx_certtask_due']);
+					}
 					foreach ($wanted as $idx) {
 						if (!isset($idx_names[$idx])) {
 							$schema_ok = false;
@@ -124,19 +128,11 @@ class CerttaskDAO extends DAO
 				}
 			}
 		}
-		catch (Exception $e) {
-			$schema_ok = false;
-		}
 		catch (Throwable $e) {
 			$schema_ok = false;
 		}
 
-		if ($schema_ok) {
-			$done = true;
-			return $done;
-		}
-
-		$sqls = array(
+		$sqls = $schema_ok ? array() : array(
 			'CREATE TABLE IF NOT EXISTS ' . $t . ' (' .
 				'id INTEGER PRIMARY KEY AUTOINCREMENT,' .
 				'vhost TEXT NOT NULL,' .
@@ -169,14 +165,20 @@ class CerttaskDAO extends DAO
 					return $done;
 				}
 			}
-			catch (Exception $e) {
-				return $done;
-			}
 			catch (Throwable $e) {
 				return $done;
 			}
 		}
 
+		// 存量库只补缺失的部分索引。建索引失败不影响原表的可用性。
+		if (!$dueReady) {
+			try {
+				$this->executex('CREATE INDEX IF NOT EXISTS IDX_CERTTASK_DUE ON ' . $t .
+					"(next_run) WHERE status IN ('pending','failed')");
+			} catch (Throwable $e) {
+				// 只读或旧版 SQLite 仍可使用常规查询。
+			}
+		}
 		$done = true;
 		return $done;
 	}
@@ -374,18 +376,22 @@ class CerttaskDAO extends DAO
 			return array();
 		}
 
-		$sql = 'SELECT * FROM ' . $this->_TABLE .
-			' WHERE `status` IN (\'pending\',\'failed\') AND `next_run`<=' . intval($now) .
-			' ORDER BY `next_run` ASC LIMIT ' . max(1, intval($limit));
-
-		try {
-			$rows = $this->executex($sql, 'rows');
+		// 部分索引仅含待领取行；相同 next_run 按 INTEGER PRIMARY KEY 稳定排序。
+		// likely 只提示规划器，避免强制指定索引导致旧库无法运行。
+		$states = "`status` IN ('pending','failed')";
+		$tail = ' AND `next_run`<=' . intval($now) .
+			' ORDER BY `next_run`, `id` LIMIT ' . max(1, intval($limit));
+		foreach (array("likely($states)", $states) as $filter) {
+			try {
+				$rows = $this->executex('SELECT * FROM ' . $this->_TABLE . ' WHERE ' . $filter . $tail, 'rows');
+				if (is_array($rows)) {
+					return $rows;
+				}
+			} catch (Throwable $e) {
+				// 旧 SQLite 不识别 likely 时，按同一筛选条件和顺序重试。
+			}
 		}
-		catch (Throwable $e) {
-			return array();
-		}
-
-		return is_array($rows) ? $rows : array();
+		return array();
 	}
 
 	/**
@@ -396,18 +402,18 @@ class CerttaskDAO extends DAO
 	 */
 	public function reclaimStuckRunning($before)
 	{
-		$sql = 'UPDATE ' . $this->_TABLE .
-			' SET `status`=\'failed\',`mtime`=' . time() .
-			' WHERE `status`=\'running\' AND `mtime`<' . intval($before);
-
+		$where = " WHERE `status`='running' AND `mtime`<" . intval($before);
 		try {
-			$ret = $this->executex($sql);
-		}
-		catch (Throwable $e) {
+			// SQLite 对零行 UPDATE 也要申请写锁。空闲轮只读探测，不持锁等待写入。
+			if (!$this->executex('SELECT 1 FROM ' . $this->_TABLE . $where . ' LIMIT 1', 'rows')) {
+				return 0;
+			}
+			// 探测后任务可能已经完成，写入时必须重新核对状态和时间。
+			return intval($this->executex('UPDATE ' . $this->_TABLE .
+				" SET `status`='failed',`mtime`=" . time() . $where));
+		} catch (Throwable $e) {
 			return 0;
 		}
-
-		return $ret === false ? 0 : intval($ret);
 	}
 
 	/**

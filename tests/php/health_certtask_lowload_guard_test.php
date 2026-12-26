@@ -114,6 +114,8 @@ if ($ct_ens !== '') {
 			public $log_table = "cert_task_log";
 			public $ddl = 0;
 			public $pragmas = 0;
+			public $hasDue = true;
+			public $statements = array();
 			public function executex($sql, $type = null) {
 				$sql = trim($sql);
 				if (stripos($sql, "PRAGMA table_info(cert_task)") === 0) {
@@ -129,13 +131,16 @@ if ($ct_ens !== '') {
 				}
 				if (stripos($sql, "PRAGMA index_list(cert_task)") === 0) {
 					++$this->pragmas;
-					return array(array("name" => "IDX_CERTTASK_VHOST_NODE"), array("name" => "IDX_CERTTASK_STATUS_RUN"));
+					$rows = array(array("name" => "IDX_CERTTASK_VHOST_NODE"), array("name" => "IDX_CERTTASK_STATUS_RUN"));
+					if ($this->hasDue) $rows[] = array("name" => "IDX_CERTTASK_DUE");
+					return $rows;
 				}
 				if (stripos($sql, "PRAGMA index_list(cert_task_log)") === 0) {
 					++$this->pragmas;
 					return array(array("name" => "IDX_CERTTASKLOG_TASK"));
 				}
 				++$this->ddl;
+				$this->statements[] = $sql;
 				return 0;
 			}
 			' . $ct_eval . '
@@ -159,13 +164,21 @@ if ($ct_ens !== '') {
 	');
 	$probe = new T124CerttaskReadyProbe();
 	$r = $probe->ensureTable();
-	t124_check('CerttaskDAO 表列与三索引齐全时仅 4 次只读 PRAGMA、零 DDL',
+	t124_check('CerttaskDAO 表列与四索引齐全时仅 4 次只读 PRAGMA、零 DDL',
 		$r === true && $probe->ddl === 0 && $probe->pragmas === 4);
+
+	// PHP 8.1+ 继承方法共享静态变量，用独立方法体模拟新请求。
+	eval('class T124ExistingQueue extends T124CerttaskReadyProbe {' . $ct_eval . '}');
+	$legacy = new T124ExistingQueue();
+	$legacy->hasDue = false;
+	t124_check('旧库只补一次到期索引，不重复建表', $legacy->ensureTable() && $legacy->ensureTable()
+		&& $legacy->pragmas === 4 && $legacy->ddl === 1
+		&& strpos($legacy->statements[0], 'CREATE INDEX IF NOT EXISTS IDX_CERTTASK_DUE ON cert_task') === 0);
 
 	$probe2 = new T124CerttaskMissingProbe();
 	$r2 = $probe2->ensureTable();
-	t124_check('CerttaskDAO 表缺失时回退 5 条幂等 DDL 建表',
-		$r2 === true && $probe2->ddl === 5 && $probe2->pragmas === 1);
+	t124_check('CerttaskDAO 表缺失时回退 6 条幂等 DDL 建表',
+		$r2 === true && $probe2->ddl === 6 && $probe2->pragmas === 1);
 }
 
 /* ── 2. HealthnodeDAO::ensureTable 只读预检 ───────────────────────── */

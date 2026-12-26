@@ -171,3 +171,80 @@ checkQueue((int)$retry['next_run'] === 500 && !$dao->claimTask($id, 499, $retry)
 $third = $dao->get($id);
 checkQueue($dao->finishClaim($id, ['status'=>'success','mtime'=>501], $third)
     && $dao->get($id)['status'] === 'success', 'current worker can complete');
+
+// An older failed task must not starve behind pending tasks with the same deadline.
+$expected = [];
+foreach (['failed', 'pending', 'failed', 'pending'] as $i => $status) {
+    $expected[] = $dao->insertTask(['vhost'=>'ties-' . $i, 'node'=>'edge', 'status'=>$status, 'next_run'=>800]);
+}
+$earlier = $dao->insertTask(['vhost'=>'first', 'node'=>'edge', 'status'=>'pending', 'next_run'=>700]);
+$dao->insertTask(['vhost'=>'later', 'node'=>'edge', 'status'=>'failed', 'next_run'=>801]);
+$dao->insertTask(['vhost'=>'active', 'node'=>'edge', 'status'=>'running', 'next_run'=>600, 'mtime'=>10]);
+$dueIds = static function ($now, $limit) use ($dao) {
+    return array_map('intval', array_column($dao->getDue($now, $limit), 'id'));
+};
+$expected = array_map('intval', $expected);
+array_unshift($expected, (int)$earlier);
+checkQueue($dueIds(699, 8) === [], 'running tasks and future deadlines are excluded');
+checkQueue($dueIds(800, 0) === [(int)$earlier], 'nonpositive limit still selects the first due task');
+checkQueue($dueIds(800, 3) === array_slice($expected, 0, 3), 'equal deadlines use id order across pending and failed');
+checkQueue($dueIds(800, 8) === $expected, 'both states returned exactly once with an inclusive cutoff');
+checkQueue($dao->claimTask($expected[1], 800) && $dueIds(800, 3) === [$expected[0], $expected[2], $expected[3]],
+    'claiming a tied task advances the same ordered queue');
+
+// Count actual writes, not elapsed wall time. A second writer may finish a task
+// after the idle check but before the conditional recovery statement.
+class RecoveryProbeDAO extends CerttaskDAO
+{
+    public $writes = 0;
+    public $afterRead;
+
+    protected function executex($sql, $type = 'result')
+    {
+        if (stripos($sql, 'UPDATE ') === 0) ++$this->writes;
+        $result = parent::executex($sql, $type);
+        if ($this->afterRead && stripos($sql, 'SELECT ') === 0) {
+            $callback = $this->afterRead;
+            $this->afterRead = null;
+            $callback();
+        }
+        return $result;
+    }
+}
+$probe = new RecoveryProbeDAO();
+checkQueue($probe->reclaimStuckRunning(0) === 0 && $probe->writes === 0, 'idle sweep issues no update');
+$expired = $dao->insertTask(['vhost'=>'recover', 'node'=>'edge', 'status'=>'running', 'mtime'=>4]);
+$boundary = $dao->insertTask(['vhost'=>'boundary', 'node'=>'edge', 'status'=>'running', 'mtime'=>5]);
+$probe->afterRead = static function () use ($dao, $expired) {
+    $dao->updateTask($expired, ['status'=>'success', 'mtime'=>9]);
+};
+checkQueue($probe->reclaimStuckRunning(5) === 0 && $probe->writes === 1
+    && $dao->get($expired)['status'] === 'success', 'recovery rechecks state after the read');
+checkQueue($dao->get($boundary)['status'] === 'running', 'exact cutoff is not expired');
+checkQueue($probe->reclaimStuckRunning(6) === 1 && $probe->writes === 2
+    && $dao->get($boundary)['status'] === 'failed', 'recover an expired worker exactly once');
+checkQueue($probe->reclaimStuckRunning(6) === 0 && $probe->writes === 2, 'repeat sweep returns to read-only mode');
+
+// A missing optional index and an engine without likely() must still return due work.
+$due = $dueIds(800, 8);
+$queueDb = $dbs['vhs'];
+$ddl = $queueDb->query("SELECT sql FROM sqlite_master WHERE name = 'IDX_CERTTASK_DUE'")->fetchColumn();
+checkQueue(is_string($ddl) && stripos($ddl, ' WHERE ') !== false, 'partial index exists');
+$queueDb->exec('DROP INDEX IDX_CERTTASK_DUE');
+checkQueue(count($due) > 0 && $dueIds(800, 8) === $due, 'index removal does not change results');
+class LegacyQueueProbe extends CerttaskDAO
+{
+    public $calls = 0;
+    protected function executex($sql, $type = 'result')
+    {
+        if (stripos($sql, 'SELECT ') === 0) {
+            ++$this->calls;
+            if (stripos($sql, 'likely(') !== false) throw new PDOException('legacy function');
+        }
+        return parent::executex($sql, $type);
+    }
+}
+$legacy = new LegacyQueueProbe();
+checkQueue(array_map('intval', array_column($legacy->getDue(800, 8), 'id')) === $due && $legacy->calls === 2,
+    'legacy planner fallback returns the same ordered ids');
+$queueDb->exec($ddl);

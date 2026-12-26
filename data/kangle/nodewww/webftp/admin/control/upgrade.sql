@@ -169,6 +169,7 @@ CREATE TABLE [cert_task] (
 );
 CREATE UNIQUE INDEX [IDX_CERTTASK_VHOST_NODE] ON [cert_task]([vhost],[node]);
 CREATE INDEX [IDX_CERTTASK_STATUS_RUN] ON [cert_task]([status],[next_run]);
+CREATE INDEX IF NOT EXISTS [IDX_CERTTASK_DUE] ON [cert_task]([next_run]) WHERE [status] IN ('pending','failed');
 CREATE TABLE [cert_task_log] (
 	[id] INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
 	[task_id] INTEGER NOT NULL,
