@@ -1,37 +1,62 @@
 {{include file='common/head.html'}}
 <script>
+var ftp_check_revision = 0;
 function test_ftp()
 {
-	var h = $("#host").val();
-	var u = $("#user").val();
-	var p = $("#passwd").val();
-	var po = $("#port").val();
-	$.post('?c=backup&a=testFtp', {host: h, user: u, passwd: p, port: po}, function(msg){
-		if (msg=="success") {alert("连接可用");} else { alert("连接不可用");}
-	});
+	var revision = ++ftp_check_revision;
+	var data = {host: $('#host').val(), user: $('#user').val(), passwd: $('#passwd').val(), port: $('#port').val()};
+	function finish(message) {
+		if (revision !== ftp_check_revision) return;
+		++ftp_check_revision;
+		// 只展示属于当前表单的结果，避免把旧配置的成功状态当作新配置可用。
+		if (data.host === $('#host').val() && data.user === $('#user').val() &&
+			data.passwd === $('#passwd').val() && data.port === $('#port').val()) {
+			alert(message);
+		}
+	}
+	function unavailable(xhr, reason) {
+		finish(reason === 'timeout' ? '连接检测超时，请重试。' : '未能确认连接状态，请重试。');
+	}
+	try {
+		$.ajax({
+			type: 'POST', url: '?c=backup&a=testFtp', data: data, dataType: 'text', timeout: 30000,
+			success: function(msg) {
+				var status = typeof msg === 'string' ? msg.trim() : '';
+				if (status === 'success') finish('连接可用');
+				else if (status === 'failed') finish('连接不可用');
+				else unavailable();
+			},
+			error: unavailable
+		});
+	} catch (err) {
+		unavailable();
+	}
 }
 var binlog_check_revision = 0;
 function check_binlog()
 {
 	var revision = ++binlog_check_revision;
 	var warning = $("#logbin").text('');
-	if (!$("#mm").prop('checked')) {
-		return;
-	}
-	function current() {
-		return revision === binlog_check_revision && $("#mm").prop('checked');
-	}
-	$.get('?c=backup&a=check_mysql', function(msg){
-		if (!current()) return;
+	if (!$("#mm").prop('checked')) return;
+	function finish(msg) {
+		if (revision !== binlog_check_revision) return;
+		++binlog_check_revision;
+		if (!$("#mm").prop('checked')) return;
 		var status = typeof msg === 'string' ? msg.trim() : '';
 		if (status === 'disabled') {
 			warning.html("<span class='text-danger'>MySQL bin-log 未开启，增量备份不可用</span>");
 		} else if (status !== 'success') {
 			warning.text('未能确认 MySQL bin-log 状态，请重试。');
 		}
-	}).fail(function(){
-		if (current()) warning.text('未能确认 MySQL bin-log 状态，请重试。');
-	});
+	}
+	try {
+		$.ajax({
+			type: 'GET', url: '?c=backup&a=check_mysql', dataType: 'text', timeout: 15000,
+			success: finish, error: function() { finish('unknown'); }
+		});
+	} catch (err) {
+		finish('unknown');
+	}
 }
 var backup_command_revision = 0;
 function backup_now()

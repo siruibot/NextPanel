@@ -77,6 +77,12 @@ function binlogView() {
         requests.push(req);
         return req;
     };
+    $.ajax = options => {
+        assert.equal(options.type, 'GET');
+        const req = $.get(options.url, options.success).fail(options.error);
+        req.timeout = options.timeout;
+        return req;
+    };
     const context = {$};
     vm.runInNewContext(script, context);
     return {requests,field,message,check:context.check_binlog};
@@ -231,4 +237,54 @@ test('restore: startup errors, changed selection and dialog failure allow retry'
     assert.equal(dialogs.length,0);assert.match(status.value,/变化/);
     ctx.art.dialog=()=>{throw new Error('dialog');};show();requests[1].success(twoSites);
     assert.equal(button.disabled,false);assert.match(status.value,/重试/);
+});
+
+
+test('binlog: bound the request and ignore a second answer', () => {
+    const {requests,message,check} = binlogView();
+    check(); assert.equal(requests[0].timeout, 15000);
+    requests[0].done('success'); requests[0].reject();
+    assert.equal(message.value, '');
+    check(); requests[1].reject(); requests[1].done('disabled');
+    assert.match(message.value, /未能确认/);
+});
+
+function ftpProbe() {
+    const fields = {host:'files.invalid',user:'fixture',passwd:'example',port:'21'};
+    const alerts = [], requests = [];
+    function $(key) { return {val:()=>fields[key.slice(1)]}; }
+    $.post = (url,data,success) => requests.push({url,data,success});
+    $.ajax = options => requests.push(options);
+    const context = {$, alert:message=>alerts.push(message)};
+    vm.runInNewContext(script,context);
+    return {fields,alerts,requests,check:context.test_ftp,$};
+}
+
+test('FTP: only the latest request can report status, and only once', () => {
+    const {requests,alerts,check}=ftpProbe();
+    check(); check();
+    requests[1].success('success\r\n'); requests[0].success('failed');
+    assert.deepEqual(alerts,['连接可用']);
+    requests[1].error(); assert.equal(alerts.length,1);
+});
+
+test('FTP: changes to any field invalidate an in-flight result', () => {
+    for (const field of ['host','user','passwd','port']) {
+        const {fields,requests,alerts,check}=ftpProbe(); check();
+        fields[field]+='2'; requests[0].success('success');
+        assert.equal(alerts.length,0,field);
+        check(); requests[1].success('failed'); assert.deepEqual(alerts,['连接不可用']);
+    }
+});
+
+test('FTP: timeout, ambiguous reply and failed launch allow retry', () => {
+    const {fields,requests,alerts,check,$}=ftpProbe(); check();
+    const req=requests[0];
+    assert.equal(req.type,'POST'); assert.equal(req.url,'?c=backup&a=testFtp');
+    assert.equal(req.timeout,30000); assert.deepEqual({...req.data},fields);
+    req.error({},'timeout'); assert.match(alerts.pop(),/超时/);
+    check(); requests[1].success(['success']); assert.match(alerts.pop(),/未能确认/);
+    const submit=$.ajax; $.ajax=()=>{throw new Error('offline');};
+    assert.doesNotThrow(check); assert.match(alerts.pop(),/未能确认/);
+    $.ajax=submit; check(); requests[2].success('success'); assert.deepEqual(alerts,['连接可用']);
 });

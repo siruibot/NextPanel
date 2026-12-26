@@ -116,7 +116,9 @@ jobs:
           grep -Fxq 'tests/php/smarty_test.php' "$RUNNER_TEMP/php-tests.txt"
 
       - name: PHP 纯函数、安全传输与 Smarty 全量模板回归
-        run: make php-test
+        run: |
+          set -eo pipefail
+          make php-test 2>&1 | python3 -u -B tools/check-php-receipts.py "$RUNNER_TEMP/php-tests.txt"
 
   compose:
     name: Compose 编排校验

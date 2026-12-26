@@ -15,6 +15,36 @@ GATE = Path(__file__).resolve().parents[1] / 'tools' / 'check-tree.py'
 CLASSIFY = runpy.run_path(str(GATE))['classify']
 
 
+class PhpReceiptTests(unittest.TestCase):
+    def run_gate(self, log, manifest=b'tests/php/a_test.php\ntests/php/b_test.php\n'):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'manifest.txt'
+            path.write_bytes(manifest)
+            return subprocess.run([sys.executable, '-B', str(GATE.with_name('check-php-receipts.py')), str(path)],
+                                  input=log, capture_output=True, timeout=20)
+
+    def test_preserves_output_and_checks_order(self):
+        log = b'fixture without newline\xffNP_PHP_OK tests/php/a_test.php\r\nNP_PHP_OK tests/php/b_test.php\n'
+        result = self.run_gate(log)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(result.stdout.startswith(log))
+        self.assertIn(b'2/2, ordered', result.stdout)
+
+    def test_receipt_drift_and_failure_are_not_success(self):
+        a = b'NP_PHP_OK tests/php/a_test.php\n'
+        b = b'NP_PHP_OK tests/php/b_test.php\n'
+        for log in (b'', a, b+a, a+a, a+b+b, a+b'NP_PHP_FAIL tests/php/b_test.php exit=17\n'+b,
+                    a+b'NP_PHP_OK tests/php/other_test.php\n', a+b'NP_PHP_OK invalid\n'):
+            with self.subTest(log=log):
+                result = self.run_gate(log)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stdout, log)
+
+    def test_invalid_manifest_fails_before_processing(self):
+        for manifest in (b'', b'bad\n', b'tests/php/a_test.php\ntests/php/a_test.php\n'):
+            self.assertEqual(self.run_gate(b'', manifest).returncode, 2)
+
+
 class PhpLintTests(unittest.TestCase):
     def setUp(self):
         self.gate = runpy.run_path(str(GATE))
