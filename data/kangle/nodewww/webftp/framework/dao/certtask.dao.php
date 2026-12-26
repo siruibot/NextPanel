@@ -343,14 +343,23 @@ class CerttaskDAO extends DAO
 	public function claimTask($id, $now = null, $expected = null)
 	{
 		$id = intval($id);
-		$where = $expected === null ? '`id`=' . $id : $this->snapshotWhere($id, $expected);
-		if ($id <= 0 || $where === false) {
+		if ($id <= 0) {
 			return false;
 		}
 		$now = $now === null ? time() : intval($now);
-		// 快照调用方与写回共享同一领取时刻；旧的两参数调用仍仅以 $now 判断到期。
-		$claimedAt = $expected === null ? time() : $now;
-		$where .= " AND `status` IN ('pending','failed') AND `next_run`<=" . $now;
+		if ($expected === null) {
+			// 旧入口没有快照，只能在写入时判断状态和到期时间。
+			$where = '`id`=' . $id . " AND `status` IN ('pending','failed') AND `next_run`<=" . $now;
+			$claimedAt = time();
+		} else {
+			// 读写均精确匹配 status 和 next_run，只需对快照判断一次领取资格。
+			$where = $this->snapshotWhere($id, $expected);
+			if ($where === false || !in_array($expected['status'], array('pending', 'failed'), true)
+				|| intval($expected['next_run']) > $now) {
+				return false;
+			}
+			$claimedAt = $now;
+		}
 
 		try {
 			// A stale batch should not queue for SQLite's writer lock. This primary-key

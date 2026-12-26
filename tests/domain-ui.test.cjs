@@ -324,6 +324,72 @@ test('mutation: an array response cannot be coerced into a successful save or de
     }
 });
 
+function setupWrite(action) {
+    const ui = setup();
+    const {context, $} = ui;
+    const events = [];
+    context.confirm = () => true;
+    context.show_sync = () => events.push('sync');
+    const location = {reload() { events.push('reload'); }};
+    Object.defineProperty(context.window, 'location', {
+        get: () => location,
+        set: () => events.push('assign')
+    });
+    $('#domain').val('a.test'); $('#subdir').val('www');
+    return {...ui, events, submit: () => context[action]('a.test')};
+}
+
+for (const [action, navigation] of [['domain_add', 'assign'], ['domain_del', 'reload']]) {
+    test(`${action}: callbacks from a failed write cannot affect a retry`, () => {
+        const {submit, requests, notices, events} = setupWrite(action);
+        submit();
+        const first = requests[0].options;
+        first.error({}, 'timeout');
+        assert.equal(notices.length, 1);
+        submit();
+        assert.equal(requests.length, 2);
+        first.error();
+        first.success('过期错误');
+        first.success('成功');
+        first.complete?.({status:0});
+        submit();
+        assert.equal(requests.length, 2);
+        assert.deepEqual(events, []);
+        assert.equal(notices.length, 1);
+        requests[1].options.success('域名冲突');
+        assert.equal(notices[1], '域名冲突');
+        submit();
+        assert.equal(requests.length, 3);
+    });
+
+    test(`${action}: success navigates once and stays locked until navigation`, () => {
+        const {submit, requests, notices, events} = setupWrite(action);
+        submit();
+        const write = requests[0].options;
+        write.success('成功');
+        write.success('成功');
+        write.error();
+        write.complete?.({status:0});
+        submit();
+        assert.deepEqual(events, ['sync', navigation]);
+        assert.deepEqual(notices, []);
+        assert.equal(requests.length, 1);
+    });
+}
+
+test('save: status zero alone permits retry and makes late success inert', () => {
+    const {submit, requests, events, $} = setupWrite('domain_add');
+    submit();
+    const first = requests[0].options;
+    first.complete({status:0});
+    assert.equal($('#button_import').disabled, false);
+    submit();
+    first.success('成功');
+    assert.deepEqual(events, []);
+    assert.equal($('#button_import').disabled, true);
+    assert.equal(requests.length, 2);
+});
+
 test('save: a previous completion cannot unlock an immediate retry for the same name', () => {
     const {context, $, requests} = setup();
     $('#domain').val('a.test'); $('#subdir').val('www');

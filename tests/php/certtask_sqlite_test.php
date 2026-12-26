@@ -196,11 +196,13 @@ checkQueue($dao->claimTask($expected[1], 800) && $dueIds(800, 3) === [$expected[
 // after the idle check but before the conditional recovery statement.
 class RecoveryProbeDAO extends CerttaskDAO
 {
+    public $reads = 0;
     public $writes = 0;
     public $afterRead;
 
     protected function executex($sql, $type = 'result')
     {
+        if (stripos($sql, 'SELECT ') === 0) ++$this->reads;
         if (stripos($sql, 'UPDATE ') === 0) ++$this->writes;
         $result = parent::executex($sql, $type);
         if ($this->afterRead && stripos($sql, 'SELECT ') === 0) {
@@ -251,6 +253,33 @@ checkQueue(!$claimProbe->claimTask($candidate, 32, $snapshot) && $claimProbe->wr
 $dao->delTask($candidate);
 checkQueue(!$claimProbe->claimTask($candidate, 32, $snapshot) && $claimProbe->writes === 2,
     'deletion also discards the stale snapshot without a write');
+
+// Ineligible snapshots need no SQL. Use actual matching rows so a missing
+// eligibility check cannot hide behind a stale-snapshot mismatch.
+$guard = new RecoveryProbeDAO();
+$id = $dao->insertTask(['vhost'=>'claim-guard', 'node'=>'edge', 'status'=>'pending', 'next_run'=>50]);
+$snapshot = $dao->get($id);
+checkQueue(!$guard->claimTask($id, 49, $snapshot) && !$guard->reads && !$guard->writes,
+    'a future pending snapshot skips both SQL statements');
+foreach (['running', 'success', 'abandoned', 'unknown'] as $status) {
+    $dao->updateTask($id, ['status'=>$status]);
+    $snapshot = $dao->get($id);
+    checkQueue(!$guard->claimTask($id, 50, $snapshot) && !$guard->reads && !$guard->writes
+        && $dao->get($id) === $snapshot, 'ineligible state skips both SQL statements: ' . $status);
+}
+$dao->updateTask($id, ['status'=>'pending']);
+$snapshot = $dao->get($id);
+$guard->afterRead = static function () use ($dao, $id) {
+    $dao->updateTask($id, ['status'=>'failed']);
+};
+checkQueue(!$guard->claimTask($id, 50, $snapshot) && $guard->afterRead === null
+    && $guard->writes === 1 && $dao->get($id)['status'] === 'failed',
+    'switching between two eligible states after the probe invalidates the claim');
+$snapshot = $dao->get($id);
+$snapshot['next_run'] = '50';
+checkQueue($guard->claimTask($id, 50, $snapshot) && $guard->writes === 2
+    && (int)$dao->get($id)['mtime'] === 50, 'numeric-string deadline remains inclusive');
+$dao->delTask($id);
 
 // A missing optional index and an engine without likely() must still return due work.
 $due = $dueIds(800, 8);

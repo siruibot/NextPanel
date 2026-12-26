@@ -27,6 +27,40 @@ function domain_request(options)
 		options.error();
 	}
 }
+// 每次写入只处理第一个结果。失败先解锁再提示；成功保持锁直到页面跳转。
+function domain_write(options)
+{
+	var settled = false;
+	var uncertain = '未收到完整结果，请先核对域名绑定情况再重试';
+	function finish() {
+		if (settled) return false;
+		settled = true;
+		return true;
+	}
+	domain_request({
+		type:'POST',
+		url: options.url,
+		timeout: 120000,
+		data: options.data,
+		success:function(msg) {
+			if (!finish()) return;
+			if (typeof msg !== 'string' || msg.trim() !== '成功') {
+				options.release();
+				return ep_domain_alert(typeof msg === 'string' && msg.trim() ? msg : uncertain);
+			}
+			show_sync();
+			options.navigate();
+		},
+		error:function() {
+			if (!finish()) return;
+			options.release();
+			ep_domain_alert(options.networkError || uncertain);
+		},
+		complete:function(jqXHR) {
+			if (jqXHR && jqXHR.status === 0 && finish()) options.release();
+		}
+	});
+}
 function domain_add()
 {
 	if (domain_import_pending) {
@@ -53,35 +87,15 @@ function domain_add()
 	domain_edit_pending = null;
 	domain_saving = key;
 	$btn.prop('disabled', true);
-	// error 和 complete 可能先后到达；旧请求不得释放重试请求的锁。
-	var released = false;
-	function release() {
-		if (released) return;
-		released = true;
-		domain_saving = null;
-		$btn.prop('disabled', false);
-	}
-	domain_request({
-		type:'POST',
+	domain_write({
 		url: '?c=domain&a=add',
-		timeout: 120000,
 		data: {domain: domain, subdir: subdir, proto: proto, replace: replace},
-		success:function(msg){
-			if (typeof msg !== 'string' || msg.trim() !== '成功') {
-				release();
-				return ep_domain_alert(typeof msg === 'string' && msg.trim() ? msg : '未收到完整结果，请先核对域名绑定情况再重试');
-			}
-			show_sync();
+		release:function() {
+			domain_saving = null;
+			$btn.prop('disabled', false);
+		},
+		navigate:function() {
 			window.location = window.location;
-		},
-		error:function() {
-			release();
-			ep_domain_alert('未收到完整结果，请先核对域名绑定情况再重试');
-		},
-		complete:function(jqXHR) {
-			if (jqXHR && jqXHR.status === 0 && domain_saving === key) {
-				release();
-			}
 		}
 	});
 }
@@ -245,22 +259,15 @@ function domain_del(val, id)
 	if (domain_edit_pending && domain_edit_pending.key === key) {
 		domain_edit_pending = null;
 	}
-	domain_request({
-		type:'POST',
+	domain_write({
 		url: '?c=domain&a=del',
-		timeout: 120000,
 		data: {domain: val},
-		success:function(msg){
-			if (typeof msg !== 'string' || msg.trim() !== '成功') {
-				delete domain_deleting[key];
-				return ep_domain_alert(typeof msg === 'string' && msg.trim() ? msg : '未收到完整结果，请先核对域名绑定情况再重试');
-			}
-			show_sync();
-			window.location.reload();
-		},
-		error:function() {
+		networkError: '删除失败：网络或服务器错误',
+		release:function() {
 			delete domain_deleting[key];
-			ep_domain_alert('删除失败：网络或服务器错误');
+		},
+		navigate:function() {
+			window.location.reload();
 		}
 	});
 }
