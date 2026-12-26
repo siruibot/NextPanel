@@ -8266,7 +8266,7 @@ grep -A3 'public function add()' "$WEBROOT/vhost/control/ssi.ctl.php" | grep -q 
   && ok "SSI 映射新增强制 POST" || bad "SSI 映射新增仍可 GET 写入"
 grep -B3 'a=testNode' "$WEBROOT/admin/view/default/scripts/manynode.js" | grep -q "type:'post'" \
   && grep -Fq "type:'post',url:'?c=nodes&a=testDnsdun'" "$WEBROOT/admin/view/default/nodes/addnode.html" \
-  && grep -Fq "\$.post('?c=backup&a=testFtp'" "$WEBROOT/admin/view/default/backup/index.html" \
+  && grep -Eq "type:[[:space:]]*'POST',[[:space:]]*url:[[:space:]]*'[?]c=backup&a=testFtp',[[:space:]]*data:[[:space:]]*data," "$WEBROOT/admin/view/default/backup/index.html" \
   && ok "连通性测试前端改用 POST（FTP 口令不再进 URL）" \
   || bad "连通性测试仍以 GET 携带参数"
 ! grep -Eq "type:\s*'get'" "$WEBROOT/vhost/view/default/js/banip.js" \
